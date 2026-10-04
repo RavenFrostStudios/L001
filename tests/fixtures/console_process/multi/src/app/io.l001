@@ -1,0 +1,13 @@
+module app.io;
+
+pub fn inspect() -> I32 !{io} {
+    std.console.print_usize(std.process.arg_count());
+    let argument = std.process.arg(0);
+    match move argument {
+        Some(value) => {
+            std.console.print_text(&value);
+            return 0;
+        },
+        None => { return 1; },
+    }
+}

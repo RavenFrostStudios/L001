@@ -1,0 +1,7 @@
+module m2_matrix;
+record Holder { text: Text, count: I32 }
+fn main() -> I32 {
+    let holder: Holder = Holder { text: "x", count: 1 };
+    let text: Text = move holder.text;
+    return 0;
+}

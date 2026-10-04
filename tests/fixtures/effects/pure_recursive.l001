@@ -1,0 +1,10 @@
+module effects;
+fn even(n: I32) -> Bool {
+    if n == 0 { return true; }
+    return odd(n - 1);
+}
+fn odd(n: I32) -> Bool {
+    if n == 0 { return false; }
+    return even(n - 1);
+}
+fn main() -> I32 { if even(6) { return 0; } return 1; }

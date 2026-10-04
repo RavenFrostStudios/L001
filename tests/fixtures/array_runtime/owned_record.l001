@@ -1,0 +1,12 @@
+module array_record;
+
+record Box { values: Array<I32> }
+
+fn main() -> I32 {
+    var box: Box = Box { values: [1, 2] };
+    box.values[0] = 11;
+    if box.values[0] != 11 { return 1; }
+    let moved: Box = move box;
+    if moved.values[1] != 2 { return 2; }
+    return 0;
+}

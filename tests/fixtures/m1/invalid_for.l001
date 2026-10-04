@@ -1,0 +1,5 @@
+module m1;
+fn main() -> I32 {
+    for i in 0 4 { return 1; }
+    return 0;
+}

@@ -1,0 +1,7 @@
+module text_nested;
+
+fn main() -> I32 {
+    let value: Text = std.text.concat(&std.text.concat(&"a", &"b"), &"c");
+    if std.text.byte_len(&value) != 3 { return 1; }
+    return 0;
+}

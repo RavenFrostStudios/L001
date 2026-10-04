@@ -1,0 +1,14 @@
+module option_result;
+
+fn score(value: Result<I32, Bool>) -> I32 {
+    match value {
+        Ok(number) => { return number; },
+        Err(flag) => { if flag { return 2; } return 0; },
+    }
+}
+
+fn main() -> I32 {
+    let good: Result<I32, Bool> = Ok(20);
+    let bad: Result<I32, Bool> = Err(true);
+    return score(good) + score(bad);
+}

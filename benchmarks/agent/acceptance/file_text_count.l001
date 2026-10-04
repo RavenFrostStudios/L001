@@ -1,0 +1,24 @@
+module bench;
+import task_impl;
+
+fn main() -> I32 !{io} {
+    let good = "good.txt";
+    let good_result = task_impl.text_byte_count(&good);
+    match move good_result {
+        Ok(count) => { if count != 4 { return 1; } },
+        Err(error) => { return 2; },
+    }
+    let missing = "missing.txt";
+    let missing_result = task_impl.text_byte_count(&missing);
+    match move missing_result {
+        Ok(count) => { return 3; },
+        Err(error) => { if error.code != 2 { return 4; } },
+    }
+    let bad = "bad.txt";
+    let bad_result = task_impl.text_byte_count(&bad);
+    match move bad_result {
+        Ok(count) => { return 5; },
+        Err(error) => { if error.code != 84 { return 6; } },
+    }
+    return 0;
+}

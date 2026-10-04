@@ -1,0 +1,25 @@
+module bench;
+import task_impl;
+
+fn main() -> I32 {
+    var empty: Array<I64> = [];
+    let missing = task_impl.first_sorted_index(&mut empty, 5);
+    match missing {
+        Some(index) => { return 1; },
+        None => {},
+    }
+    var values: Array<I64> = [5, 1, 5, 3];
+    let found = task_impl.first_sorted_index(&mut values, 5);
+    match found {
+        Some(index) => { if index != 2 { return 2; } },
+        None => { return 3; },
+    }
+    if values[0] != 1 || values[1] != 3 || values[2] != 5 || values[3] != 5 {
+        return 4;
+    }
+    let absent = task_impl.first_sorted_index(&mut values, 4);
+    match absent {
+        Some(index) => { return 5; },
+        None => { return 0; },
+    }
+}

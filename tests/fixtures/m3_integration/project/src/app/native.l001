@@ -1,0 +1,7 @@
+module app.native;
+
+extern "C" fn l001_integration_twice(value: I64) -> I64 !{ffi};
+
+pub fn bridge(value: I64) -> I64 !{ffi} {
+    return l001_integration_twice(value);
+}

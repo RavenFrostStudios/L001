@@ -1,0 +1,6 @@
+module app;
+import app.io;
+
+fn main() -> I32 !{io} {
+    return app.io.inspect();
+}

@@ -1,0 +1,11 @@
+module effects;
+fn external_contract() -> I32 !{io} { return 7; }
+fn left(n: I32) -> I32 !{io} {
+    if n == 0 { return external_contract(); }
+    return right(n - 1);
+}
+fn right(n: I32) -> I32 !{io} {
+    if n == 0 { return external_contract(); }
+    return left(n - 1);
+}
+fn main() -> I32 !{io} { return left(4) - 7; }

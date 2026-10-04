@@ -1,0 +1,21 @@
+module bench;
+import api.model;
+import api.service;
+
+fn main() -> I32 {
+    let large: I64 = 4294967296;
+    let good = api.service.forward(large);
+    match good {
+        Ok(payload) => { if payload.value != large { return 1; } },
+        Err(error) => { return 2; },
+    }
+    let bad = api.service.forward(-7);
+    match bad {
+        Ok(payload) => { return 3; },
+        Err(error) => {
+            match error {
+                api.model.ParseError.Invalid => { return 0; },
+            }
+        },
+    }
+}

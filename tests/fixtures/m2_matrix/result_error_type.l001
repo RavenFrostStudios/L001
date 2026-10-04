@@ -1,0 +1,7 @@
+module m2_matrix;
+fn wrong() -> Result<I32, Bool> {
+    let value: Result<I32, I32> = Ok(1);
+    let number: I32 = value?;
+    return Ok(number);
+}
+fn main() -> I32 { return 0; }

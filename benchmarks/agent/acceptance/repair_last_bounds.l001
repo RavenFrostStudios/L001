@@ -1,0 +1,12 @@
+module bench;
+import task_impl;
+
+fn main() -> I32 {
+    let empty: Array<I64> = [];
+    if task_impl.last_or_zero(&empty) != 0 { return 1; }
+    let one: Array<I64> = [-9];
+    if task_impl.last_or_zero(&one) != -9 { return 2; }
+    let many: Array<I64> = [3, 7, 11];
+    if task_impl.last_or_zero(&many) != 11 { return 3; }
+    return 0;
+}

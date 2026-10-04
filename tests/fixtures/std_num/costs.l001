@@ -1,0 +1,19 @@
+module numeric;
+
+fn parse(value: &Text) -> Result<I32, NumericError> {
+    return std.num.parse_i32(value);
+}
+
+fn convert(value: I64) -> Result<I32, NumericError> {
+    return std.num.to_i32(value);
+}
+
+fn wrap(value: I32) -> I32 {
+    return std.num.wrapping_add(value, 1);
+}
+
+fn render(value: I32) -> Text {
+    return std.num.format_i32(value);
+}
+
+fn main() -> I32 { return 0; }

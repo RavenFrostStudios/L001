@@ -1,0 +1,7 @@
+module task_impl;
+import std.array;
+
+pub fn last_or_zero(values: &Array<I64>) -> I64 {
+    let index = std.array.len(values);
+    return values[index];
+}

@@ -1,0 +1,10 @@
+module bindings;
+fn main() -> I32 {
+    var total: I32 = 1;
+    {
+        let extra: I32 = 3;
+        total = total + extra;
+    }
+    total = total * 2;
+    return total;
+}

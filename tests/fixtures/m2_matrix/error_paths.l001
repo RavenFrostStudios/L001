@@ -1,0 +1,30 @@
+module m2_matrix;
+
+fn source(good: Bool) -> Result<Text, Text> {
+    if good { return Ok("payload"); }
+    return Err("failure");
+}
+
+fn advance(good: Bool) -> Result<I32, Text> {
+    let outer: Text = "outer";
+    for i in 0 .. 2 {
+        let inner: Text = "inner";
+        let value: Text = source(good)?;
+        if std.text.byte_len(&value) != 7 { return Ok(1); }
+    }
+    return Ok(0);
+}
+
+fn consume(value: Result<I32, Text>) -> I32 {
+    match move value {
+        Ok(number) => { return number; },
+        Err(error) => { return std.num.to_i32_or_trap(std.text.byte_len(&error)); },
+    }
+}
+
+fn main() -> I32 {
+    let failed: Result<I32, Text> = advance(false);
+    let passed: Result<I32, Text> = advance(true);
+    if consume(move failed) != 7 { return 1; }
+    return consume(move passed);
+}

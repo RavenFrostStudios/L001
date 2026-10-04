@@ -1,0 +1,10 @@
+module moves;
+
+fn keep(value: Text) -> Text { return move value; }
+
+fn main() -> I32 {
+    let first: Text = "owned";
+    let second: Text = keep(move first);
+    let third: Text = move second;
+    return 7;
+}

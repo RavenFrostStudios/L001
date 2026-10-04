@@ -1,0 +1,14 @@
+module bench;
+import task_impl;
+
+fn main() -> I32 {
+    let empty: Array<I64> = [];
+    let first = task_impl.even_summary(&empty);
+    if first.count != 0 || first.sum != 0 { return 1; }
+    let values: Array<I64> = [1, 2, -4, 5, 6];
+    let second = task_impl.even_summary(&values);
+    if second.count != 3 { return 2; }
+    if second.sum != 4 { return 3; }
+    if values[0] != 1 || values[4] != 6 { return 4; }
+    return 0;
+}

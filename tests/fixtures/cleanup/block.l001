@@ -1,0 +1,6 @@
+module cleanup;
+fn main() -> I32 {
+    { let inner: Text = "inner"; }
+    let outer: Text = "outer";
+    return 0;
+}

@@ -1,0 +1,5 @@
+module probe;
+fn main() -> I32 {
+    while true { return 1; }
+    return 0;
+}

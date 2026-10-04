@@ -1,0 +1,9 @@
+module task_impl;
+
+pub fn clamp(x: I64, low: I64, high: I64) -> I64 {
+    return x;
+}
+
+pub fn checked_step(x: I8) -> Option<I8> {
+    return None;
+}

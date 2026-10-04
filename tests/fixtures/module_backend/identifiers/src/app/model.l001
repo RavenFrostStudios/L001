@@ -1,0 +1,3 @@
+module app.model;
+pub record union { default: I32, l001_tag: I32 }
+pub enum switch { case, default }

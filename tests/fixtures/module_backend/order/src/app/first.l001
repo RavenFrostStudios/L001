@@ -1,0 +1,4 @@
+module app.first;
+
+
+pub fn value() -> I32 { return 1 / 0; }

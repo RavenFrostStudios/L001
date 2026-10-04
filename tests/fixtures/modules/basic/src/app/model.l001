@@ -1,0 +1,5 @@
+module app.model;
+
+pub record Pair { left: I32, right: I32 }
+pub enum Mode { On, Off }
+pub const LIMIT: I32 = 10;

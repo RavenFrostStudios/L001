@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L001 capabilities report v1",
+  "type": "object",
+  "required": ["schema_version", "compiler_version", "verification", "implemented", "experimental", "unsupported"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "compiler_version": {"type": "string", "minLength": 1},
+    "verification": {
+      "type": "object",
+      "required": ["M1", "M2", "M2_sanitizer_gate", "M3", "M4", "layout_model", "clang_lld_parity", "full_baseline"],
+      "additionalProperties": false,
+      "properties": {
+        "M1": {"type": "string", "minLength": 1},
+        "M2": {"type": "string", "minLength": 1},
+        "M2_sanitizer_gate": {"type": "string", "minLength": 1},
+        "M3": {"type": "string", "minLength": 1},
+        "M4": {"type": "string", "minLength": 1},
+        "M5": {"type": "string", "minLength": 1},
+        "layout_model": {"type": "string", "minLength": 1},
+        "clang_lld_parity": {"type": "string", "minLength": 1},
+        "clang_lld_gate": {"type": "string", "minLength": 1},
+        "m2_sanitizer_full_gate": {"type": "string", "minLength": 1},
+        "windows_build_gate": {"type": "string", "minLength": 1},
+        "clean_checkout_ci": {"type": "string", "minLength": 1},
+        "agent_provider_benchmark": {"type": "string", "minLength": 1},
+        "runtime_memory_benchmark": {"type": "string", "minLength": 1},
+        "full_baseline": {"type": "string", "minLength": 1}
+      }
+    },
+    "implemented": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}},
+    "experimental": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}},
+    "unsupported": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}}
+  }
+}

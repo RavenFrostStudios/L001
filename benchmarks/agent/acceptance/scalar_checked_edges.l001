@@ -1,0 +1,19 @@
+module bench;
+import task_impl;
+
+fn main() -> I32 {
+    if task_impl.clamp(-8, 0, 10) != 0 { return 1; }
+    if task_impl.clamp(0, 0, 10) != 0 { return 2; }
+    if task_impl.clamp(7, 0, 10) != 7 { return 3; }
+    if task_impl.clamp(11, 0, 10) != 10 { return 4; }
+    let normal: Option<I8> = task_impl.checked_step(-128);
+    match normal {
+        Some(value) => { if value != -127 { return 5; } },
+        None => { return 6; },
+    }
+    let edge: Option<I8> = task_impl.checked_step(127);
+    match edge {
+        Some(value) => { return 7; },
+        None => { return 0; },
+    }
+}

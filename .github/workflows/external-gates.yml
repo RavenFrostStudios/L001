@@ -1,0 +1,106 @@
+name: L001 external evidence gates
+
+"on":
+  workflow_dispatch:
+    inputs:
+      run_clang:
+        description: Run Clang/LLD M0 probe
+        type: boolean
+        default: false
+      run_sanitizer:
+        description: Run sanitized compiler suite probe
+        type: boolean
+        default: false
+      run_windows:
+        description: Run Windows compiler and generated-program probes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  linux-gcc-clean-checkout:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install local-suite prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc g++ python3-yaml
+      - name: Record versions
+        run: |
+          test -z "$(git status --porcelain --untracked-files=all)"
+          printf 'L001_CHECKOUT_SHA=%s\n' "$(git rev-parse HEAD)"
+          printf 'L001_TOOL_CMAKE=%s\n' "$(cmake --version | sed -n '1p')"
+          printf 'L001_TOOL_NINJA=%s\n' "$(ninja --version | sed -n '1p')"
+          printf 'L001_TOOL_GCC=%s\n' "$(gcc --version | sed -n '1p')"
+          printf 'L001_TOOL_GXX=%s\n' "$(g++ --version | sed -n '1p')"
+          printf 'L001_TOOL_PYTHON=%s\n' "$(python3 --version | sed -n '1p')"
+          printf 'L001_TOOL_PYYAML=%s\n' "$(python3 -c 'import yaml; print(yaml.__version__)')"
+      - name: Build debug compiler
+        run: |
+          cmake --preset debug
+          cmake --build --preset debug
+      - name: Run counted GCC suite
+        run: bash tests/all.sh
+
+  linux-clang-lld-probe:
+    if: ${{ inputs.run_clang }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Clang/LLD prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang lld
+      - name: Record Clang/LLD versions
+        run: |
+          cmake --version
+          clang --version
+          clang++ --version
+          ld.lld --version
+      - name: Build compiler with Clang
+        run: |
+          cmake --preset release -DCMAKE_CXX_COMPILER=clang++
+          cmake --build --preset release
+      - name: Probe Clang/LLD C17 backend
+        run: |
+          build/release/l001c doctor --cc clang
+          build/release/l001c build examples/m0_exit.l001 -o build/release/m0_exit --cc clang
+          set +e
+          build/release/m0_exit
+          status=$?
+          test "$status" -eq 43
+
+  linux-sanitized-compiler-probe:
+    if: ${{ inputs.run_sanitizer }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install sanitizer prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc g++ python3-yaml
+      - name: Record sanitizer toolchain versions
+        run: |
+          cmake --version
+          gcc --version
+          g++ --version
+      - name: Build and run sanitized compiler suite
+        run: |
+          cmake --preset sanitizer
+          cmake --build --preset sanitizer
+          L001_TEST_COMPILER="$PWD/build/sanitizer/l001c" bash tests/all.sh
+
+  windows-compile-probe:
+    if: ${{ inputs.run_windows }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Record Windows build tools
+        run: |
+          cmake --version
+      - name: Build compiler and run counted generated-program matrix
+        shell: cmd
+        run: tests\external\windows-local.cmd

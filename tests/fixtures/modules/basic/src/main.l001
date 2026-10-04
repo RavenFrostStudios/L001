@@ -1,0 +1,22 @@
+module app;
+import app.math;
+import app.model;
+import app.calc;
+import std.array;
+import std.console;
+
+fn main() -> I32 {
+    let value: app.model.Pair = app.model.Pair {
+        left: app.math.twice(3),
+        right: app.math.add(1, 2),
+    };
+    if value.left != 6 || value.right != 3 { return 1; }
+    if app.calc.answer() != 9 || app.model.LIMIT != 10 { return 2; }
+    let message: Text = app.math.message();
+    if std.text.byte_len(&message) != 5 { return 4; }
+    let mode: app.model.Mode = app.model.Mode.On;
+    match mode {
+        app.model.Mode.On => { return 0; },
+        app.model.Mode.Off => { return 3; },
+    }
+}

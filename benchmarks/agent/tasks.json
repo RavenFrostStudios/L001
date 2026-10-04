@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "target_language": "L001",
+  "comparison_targets_pending": ["Python", "C++"],
+  "tasks": [
+    {
+      "id": "scalar_checked_edges",
+      "family": "scalar_algorithms_checked_numeric_edges",
+      "holdout": false,
+      "starter": "benchmarks/agent/starters/scalar_checked_edges",
+      "acceptance": "benchmarks/agent/acceptance/scalar_checked_edges.l001",
+      "reference": ["docs/reference.md", "docs/grammar.ebnf"],
+      "prompt": "Implement public clamp(x: I64, low: I64, high: I64) -> I64 and checked_step(x: I8) -> Option<I8> in src/task_impl.l001. Clamp returns low/high at the boundaries and the input inside; checked_step returns None at I8 maximum, otherwise Some(x + 1). Keep module task_impl and do not add main. Use only documented L001 features."
+    },
+    {
+      "id": "array_even_summary",
+      "family": "array_filtering_aggregation_loops",
+      "holdout": false,
+      "starter": "benchmarks/agent/starters/array_even_summary",
+      "acceptance": "benchmarks/agent/acceptance/array_even_summary.l001",
+      "reference": ["docs/reference.md", "docs/decisions/0030-std-array.md"],
+      "prompt": "Implement public even_summary(values: &Array<I64>) -> Summary in src/task_impl.l001. Summary has count: USize and sum: I64. Visit the input once with baseline loops and count/sum only even elements, including negative evens; do not mutate values. Inputs fit checked I64 accumulation. Keep module task_impl and do not add main."
+    },
+    {
+      "id": "sort_first_duplicate",
+      "family": "sorting_binary_search_duplicates_empty",
+      "holdout": false,
+      "starter": "benchmarks/agent/starters/sort_first_duplicate",
+      "acceptance": "benchmarks/agent/acceptance/sort_first_duplicate.l001",
+      "reference": ["docs/reference.md", "docs/decisions/0030-std-array.md"],
+      "prompt": "Implement public first_sorted_index(values: &mut Array<I64>, needle: I64) -> Option<USize>. Sort values ascending in place using std.array.sort, then use binary search to return the first index equal to needle. Empty arrays and duplicates must work; None means absent. Keep module task_impl and do not add main."
+    },
+    {
+      "id": "file_text_count",
+      "family": "file_reading_malformed_missing_input",
+      "holdout": false,
+      "starter": "benchmarks/agent/starters/file_text_count",
+      "acceptance": "benchmarks/agent/acceptance/file_text_count.l001",
+      "reference": ["docs/reference.md", "docs/decisions/0033-filesystem.md"],
+      "prompt": "Implement public text_byte_count(path: &Text) -> Result<USize, IoError> !{io}. Read the file as UTF-8 Text and return its byte length. Propagate missing-file and malformed-UTF-8 IoError unchanged; do not trap for those recoverable errors. Keep module task_impl and do not add main."
+    },
+    {
+      "id": "multimodule_i64_refactor",
+      "family": "multimodule_error_or_parameter_type_refactor",
+      "holdout": true,
+      "starter": "benchmarks/agent/starters/multimodule_i64_refactor",
+      "acceptance": "benchmarks/agent/acceptance/multimodule_i64_refactor.l001",
+      "reference": ["docs/reference.md", "docs/decisions/0024-modules.md"],
+      "prompt": "Refactor the existing api.model.Payload.value field and api.service.forward parameter from I32 to I64 across both modules, preserving the public Result<Payload, ParseError> behavior: negative values return Invalid, nonnegative values return the payload. Update all affected signatures and constructions. Do not add main."
+    },
+    {
+      "id": "repair_last_bounds",
+      "family": "ownership_bounds_copy_bug_repair",
+      "holdout": false,
+      "starter": "benchmarks/agent/starters/repair_last_bounds",
+      "acceptance": "benchmarks/agent/acceptance/repair_last_bounds.l001",
+      "reference": ["docs/reference.md", "docs/decisions/0020-array-runtime.md"],
+      "prompt": "Repair public last_or_zero(values: &Array<I64>) -> I64. It currently indexes at length and traps. Return 0 for an empty array and the final element otherwise, without moving or cloning the array. Keep module task_impl and do not add main."
+    },
+    {
+      "id": "packed_particle_simulation",
+      "family": "deterministic_packed_record_array_simulation",
+      "holdout": true,
+      "starter": "benchmarks/agent/starters/packed_particle_simulation",
+      "acceptance": "benchmarks/agent/acceptance/packed_particle_simulation.l001",
+      "reference": ["docs/reference.md", "docs/decisions/0020-array-runtime.md"],
+      "prompt": "Implement public simulate(steps: USize) -> I64 using a packed Array<Particle> with initial particles (position 0, velocity 1) and (position 10, velocity -2). Each step adds each particle's velocity to its position; velocity is unchanged. Return the sum of final positions. Inputs are small enough for checked arithmetic. Keep module task_impl and do not add main."
+    }
+  ]
+}

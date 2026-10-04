@@ -1,0 +1,24 @@
+module app.compute;
+import std.array;
+import std.num;
+import std.text;
+
+pub fn score(input: &Text) -> I64 {
+    let parsed = std.num.parse_i64(input);
+    match parsed {
+        Ok(value) => {
+            var values: Array<I64> = [value, 3, 1];
+            std.array.sort(&mut values);
+            if std.array.len(&values) != 3 || values[0] != 1 || values[2] != value {
+                return -1;
+            }
+            return value;
+        },
+        Err(_) => { return -2; },
+    }
+}
+
+pub fn render(value: I64) -> Text {
+    let number = std.num.format_i64(value);
+    return std.text.concat(&number, &"!");
+}

@@ -1,0 +1,17 @@
+module records;
+
+record Point { x: I32, y: I32 }
+
+fn make(x: I32, y: I32) -> Point {
+    return Point { y: y, x: x };
+}
+
+fn score(point: Point) -> I32 {
+    return point.x * 10 + point.y;
+}
+
+fn main() -> I32 {
+    let first: Point = make(2, 3);
+    let copied: Point = first;
+    return score(copied);
+}

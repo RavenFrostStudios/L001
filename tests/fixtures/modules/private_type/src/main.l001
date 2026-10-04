@@ -1,0 +1,6 @@
+module app;
+import app.model;
+fn main() -> I32 {
+    let value: app.model.Secret = app.model.Secret { count: 1 };
+    return value.count;
+}

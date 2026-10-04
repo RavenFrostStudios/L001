@@ -1,0 +1,15 @@
+module array_borrow_mut;
+
+fn increment(values: &mut Array<I32>) -> Unit {
+    values[0] = values[0] + 1;
+    std.array.push(values, 3);
+    return;
+}
+
+fn main() -> I32 {
+    var values: Array<I32> = [1];
+    increment(&mut values);
+    if values[0] != 2 { return 1; }
+    if values[1] != 3 { return 2; }
+    return 0;
+}

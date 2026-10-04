@@ -1,0 +1,4 @@
+module bad;
+fn small() -> I8 { return 1; }
+fn wide() -> I16 { return small(); }
+fn main() -> I32 { return 0; }

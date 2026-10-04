@@ -1,0 +1,17 @@
+module app;
+import std.console;
+
+fn clamp(x: I64, low: I64, high: I64) -> I64 {
+    if low > high {
+        panic("invalid bounds");
+    }
+    if x < low { return low; }
+    if x > high { return high; }
+    return x;
+}
+
+fn main() -> I32 !{io} {
+    let clamped = clamp(125, 0, 100);
+    std.console.print_i64(clamped);
+    return 0;
+}

@@ -1,0 +1,14 @@
+module option_result;
+
+fn score(value: Option<I32>) -> I32 {
+    match value {
+        Some(number) => { return number; },
+        None => { return 0; },
+    }
+}
+
+fn main() -> I32 {
+    let found: Option<I32> = Some(23);
+    let missing: Option<I32> = None;
+    return score(found) + score(missing);
+}

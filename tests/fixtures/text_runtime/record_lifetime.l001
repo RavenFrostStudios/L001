@@ -1,0 +1,10 @@
+module text_record;
+
+record Holder { value: Text }
+
+fn main() -> I32 {
+    let original: Text = std.text.concat(&"x", &"y");
+    let holder: Holder = Holder { value: std.text.clone(&original) };
+    if !std.text.equals(&original, &holder.value) { return 1; }
+    return 0;
+}

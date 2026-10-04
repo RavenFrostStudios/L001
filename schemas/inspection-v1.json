@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://l001.dev/schemas/inspection-v1.json",
+  "title": "L001 checked inspection response v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "kind", "query", "status", "result", "error", "truncation"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"enum": ["symbol", "callers", "layout", "cost"]},
+    "query": {"type": "string", "minLength": 1},
+    "status": {"enum": ["ok", "error"]},
+    "result": {
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/symbol_result"},
+        {"$ref": "#/$defs/callers_result"},
+        {"$ref": "#/$defs/layout_result"},
+        {"$ref": "#/$defs/cost_result"}
+      ]
+    },
+    "error": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code", "message"],
+          "properties": {
+            "code": {"type": "string", "pattern": "^L001-QUERY-[0-9]{3}$"},
+            "message": {"type": "string", "minLength": 1}
+          }
+        }
+      ]
+    },
+    "truncation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["truncated", "reasons", "omitted_at_least"],
+      "properties": {
+        "truncated": {"type": "boolean"},
+        "reasons": {
+          "type": "array",
+          "items": {"enum": ["signature_bytes", "summary_items", "body_bytes", "item_limit"]}
+        },
+        "omitted_at_least": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "line", "column", "end_line", "end_column"],
+      "properties": {
+        "start": {"type": "integer", "minimum": 0},
+        "end": {"type": "integer", "minimum": 0},
+        "line": {"type": "integer", "minimum": 1},
+        "column": {"type": "integer", "minimum": 1},
+        "end_line": {"type": "integer", "minimum": 1},
+        "end_column": {"type": "integer", "minimum": 1}
+      }
+    },
+    "cost_site": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "operation", "cost_knowledge", "source_file", "source_span"],
+      "properties": {
+        "kind": {"enum": ["explicit_clone", "allocation", "reserve", "growth", "retain", "drop", "mutation", "native_call", "trap"]},
+        "operation": {"type": "string", "minLength": 1},
+        "cost_knowledge": {"enum": ["known_site", "unknown_external"]},
+        "source_file": {"type": "string", "minLength": 1},
+        "source_span": {"oneOf": [{"$ref": "#/$defs/span"}, {"type": "null"}]}
+      }
+    },
+    "cost_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "symbol_id", "source_intent", "lowered_facts", "transitive_cost", "backend_observations", "runtime_measurements"],
+      "properties": {
+        "target": {"type": "string", "minLength": 1},
+        "symbol_id": {"$ref": "#/$defs/hash"},
+        "source_intent": {"$ref": "#/$defs/cost_sites"},
+        "lowered_facts": {"$ref": "#/$defs/cost_sites"},
+        "transitive_cost": {
+          "type": "object", "additionalProperties": false,
+          "required": ["time", "space", "allocation_count"],
+          "properties": {"time": {"const": "unknown"}, "space": {"const": "unknown"}, "allocation_count": {"const": "unknown"}}
+        },
+        "backend_observations": {
+          "type": "object", "additionalProperties": false, "required": ["status"],
+          "properties": {"status": {"const": "not_collected"}}
+        },
+        "runtime_measurements": {
+          "type": "object", "additionalProperties": false, "required": ["status"],
+          "properties": {"status": {"const": "not_run"}}
+        }
+      }
+    },
+    "cost_sites": {
+      "type": "object", "additionalProperties": false, "required": ["sites"],
+      "properties": {"sites": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/cost_site"}}}
+    },
+    "summary": {
+      "type": "object",
+      "required": ["kind", "qualified_name", "symbol_id", "source_file", "source_span",
+                   "signature", "interface_hash", "body_hash", "parameters", "return_type",
+                   "ownership", "declared_effects", "inferred_effects", "callees",
+                   "referenced_types", "cost", "trap", "status"],
+      "properties": {
+        "kind": {"enum": ["function", "extern_function", "record", "enum"]},
+        "qualified_name": {"type": "string", "minLength": 1},
+        "symbol_id": {"$ref": "#/$defs/hash"},
+        "source_file": {"type": "string", "minLength": 1},
+        "source_span": {"$ref": "#/$defs/span"},
+        "signature": {"type": "string"},
+        "interface_hash": {"$ref": "#/$defs/hash"},
+        "body_hash": {"oneOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "parameters": {"type": "array", "maxItems": 16},
+        "return_type": {"type": "string"},
+        "ownership": {"type": "string"},
+        "declared_effects": {"type": "array"},
+        "inferred_effects": {"type": "array"},
+        "callees": {"type": "array", "maxItems": 16},
+        "referenced_types": {"type": "array", "maxItems": 16},
+        "cost": {"type": "object"},
+        "trap": {"type": "object"},
+        "status": {"type": "object"}
+      }
+    },
+    "symbol_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "body", "body_truncated", "expanded"],
+      "properties": {
+        "summary": {"$ref": "#/$defs/summary"},
+        "body": {"type": ["string", "null"]},
+        "body_truncated": {"type": "boolean"},
+        "expanded": {"type": "array", "maxItems": 16, "items": {"$ref": "#/$defs/summary"}}
+      }
+    },
+    "callers_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "symbol_id", "callers"],
+      "properties": {
+        "target": {"type": "string", "minLength": 1},
+        "symbol_id": {"$ref": "#/$defs/hash"},
+        "callers": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["caller", "symbol_id", "source_file", "source_span"],
+            "properties": {
+              "caller": {"type": "string", "minLength": 1},
+              "symbol_id": {"$ref": "#/$defs/hash"},
+              "source_file": {"type": "string", "minLength": 1},
+              "source_span": {"$ref": "#/$defs/span"}
+            }
+          }
+        }
+      }
+    },
+    "layout_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type_name", "type_id", "target_model", "public_abi", "kind",
+                   "size", "alignment", "ownership", "tag_offset", "payload_offset",
+                   "fields", "variants"],
+      "properties": {
+        "type_name": {"type": "string", "minLength": 1},
+        "type_id": {"$ref": "#/$defs/hash"},
+        "target_model": {"type": "string", "minLength": 1},
+        "public_abi": {"const": false},
+        "kind": {"enum": ["scalar", "text", "record", "enum", "array"]},
+        "size": {"type": "integer", "minimum": 1},
+        "alignment": {"type": "integer", "minimum": 1},
+        "ownership": {"enum": ["copy", "owned", "unknown"]},
+        "tag_offset": {"type": ["integer", "null"]},
+        "payload_offset": {"type": ["integer", "null"]},
+        "fields": {
+          "type": "array", "maxItems": 16,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["name", "offset"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "offset": {"type": "integer", "minimum": 0}
+            }
+          }
+        },
+        "variants": {
+          "type": "array", "maxItems": 16,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["name", "size", "alignment", "payload_offsets"],
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "size": {"type": "integer", "minimum": 1},
+              "alignment": {"type": "integer", "minimum": 1},
+              "payload_offsets": {
+                "type": "array", "maxItems": 16,
+                "items": {"type": "integer", "minimum": 0}
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+module filesystem_allocation_failure;
+
+fn main() -> I32 !{io} {
+    let path: Text = "input.txt";
+    let outcome = std.fs.read_text(&path);
+    match move outcome {
+        Ok(_) => { return 1; },
+        Err(error) => {
+            if error.code == 12 { return 0; }
+            return 2;
+        },
+    }
+}

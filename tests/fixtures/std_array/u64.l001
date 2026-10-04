@@ -1,0 +1,28 @@
+module std_array_u64;
+
+fn same_bag(left: &Array<U64>, right: &Array<U64>) -> Bool {
+    if std.array.len(left) != std.array.len(right) { return false; }
+    for i in 0 .. std.array.len(left) {
+        var before: USize = 0;
+        var after: USize = 0;
+        for j in 0 .. std.array.len(left) {
+            if left[j] == left[i] { before = before + 1; }
+            if right[j] == left[i] { after = after + 1; }
+        }
+        if before != after { return false; }
+    }
+    return true;
+}
+
+fn main() -> I32 {
+    var values: Array<U64> = [18446744073709551615, 0, 4, 4, 1, 18446744073709551615, 3];
+    let original: Array<U64> = std.array.clone(&values);
+    std.array.sort(&mut values);
+    if !same_bag(&original, &values) { return 1; }
+    for i in 1 .. std.array.len(&values) {
+        if values[i - 1] > values[i] { return 2; }
+    }
+    if values[0] != 0 { return 3; }
+    if values[6] != 18446744073709551615 { return 4; }
+    return 0;
+}

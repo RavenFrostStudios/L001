@@ -1,0 +1,33 @@
+module question_mark;
+
+fn create(good: Bool) -> Result<Text, Text> {
+    let first: Text = "a";
+    let second: Text = "b";
+    if good { return Ok(std.text.concat(&first, &second)); }
+    return Err(std.text.concat(&first, &second));
+}
+
+fn examine(value: Result<Text, Text>) -> I32 {
+    match move value {
+        Ok(payload) => {
+            return std.num.to_i32_or_trap(std.text.byte_len(&payload));
+        },
+        Err(_) => { return 0; },
+    }
+}
+
+fn take_error(value: Result<Text, Text>) -> Text {
+    match move value {
+        Ok(_) => { return "none"; },
+        Err(error) => { return move error; },
+    }
+}
+
+fn main() -> I32 {
+    let first: Result<Text, Text> = create(true);
+    let second: Result<Text, Text> = create(false);
+    let third: Result<Text, Text> = create(false);
+    let error: Text = take_error(move third);
+    let score: I32 = examine(move first) + examine(move second);
+    return score + std.num.to_i32_or_trap(std.text.byte_len(&error)) - 4;
+}

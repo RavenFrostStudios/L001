@@ -1,0 +1,6 @@
+module formatter;
+/// A Unicode note: café
+fn main( )->I32{let message:Text="Grüße\n\u{1F642}\0";let maybe:Option<I32> =None; // trailing Ω
+if true{return 1;}else{return 2;}}
+// Keep this comment with the second declaration.
+fn untouched()->I32{return 7;}

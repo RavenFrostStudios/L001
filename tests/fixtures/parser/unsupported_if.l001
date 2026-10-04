@@ -1,0 +1,4 @@
+module probe;
+fn main() -> I32 {
+    if true { return 1; } else { return 0; }
+}

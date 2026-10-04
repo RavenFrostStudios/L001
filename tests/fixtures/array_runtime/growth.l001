@@ -1,0 +1,19 @@
+module array_growth;
+
+fn main() -> I32 {
+    var values: Array<I64> = [];
+    for i in 0 .. 128 {
+        std.array.push(&mut values, i);
+        if std.array.len(&values) > std.array.capacity(&values) { return 1; }
+    }
+    if std.array.len(&values) != 128 { return 2; }
+    for i in 0 .. 128 {
+        if values[std.num.to_usize_or_trap(i)] != i { return 3; }
+    }
+    let before: USize = std.array.capacity(&values);
+    std.array.reserve(&mut values, 1000);
+    if std.array.capacity(&values) < 1128 { return 4; }
+    if std.array.capacity(&values) < before { return 5; }
+    if values[127] != 127 { return 6; }
+    return 0;
+}

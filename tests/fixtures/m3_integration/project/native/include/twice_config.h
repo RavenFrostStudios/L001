@@ -1,0 +1,1 @@
+#define L001_TWICE_FACTOR 2

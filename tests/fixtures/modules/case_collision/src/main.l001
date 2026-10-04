@@ -1,0 +1,4 @@
+module app;
+import app.math;
+import app.Math;
+fn main() -> I32 { return 0; }

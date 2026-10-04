@@ -1,0 +1,2 @@
+module app.Math;
+pub fn value() -> I32 { return 2; }

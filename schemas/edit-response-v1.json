@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://l001.dev/schemas/edit-response-v1.json",
+  "title": "L001 edit response v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "status", "document", "symbol", "symbol_id",
+               "expected_hash", "actual_hash", "result_hash", "applied", "diff",
+               "rechecked_modules", "diagnostics", "error"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "status": {"enum": ["preview", "applied", "error"]},
+    "document": {"type": ["string", "null"]},
+    "symbol": {"type": ["string", "null"]},
+    "symbol_id": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]},
+    "expected_hash": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]},
+    "actual_hash": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]},
+    "result_hash": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]},
+    "applied": {"type": "boolean"},
+    "diff": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["old_start", "old_end", "old_text", "new_text", "truncated"],
+          "properties": {
+            "old_start": {"type": "integer", "minimum": 0},
+            "old_end": {"type": "integer", "minimum": 0},
+            "old_text": {"type": "string", "maxLength": 4096},
+            "new_text": {"type": "string", "maxLength": 4096},
+            "truncated": {"type": "boolean"}
+          }
+        }
+      ]
+    },
+    "rechecked_modules": {"type": "array", "items": {"type": "string"}},
+    "diagnostics": {
+      "type": "array", "maxItems": 1,
+      "items": {"$ref": "#/$defs/diagnostic"}
+    },
+    "error": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/diagnostic"}]}
+  },
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "diagnostic": {
+      "type": "object", "additionalProperties": false,
+      "required": ["code", "message", "span"],
+      "properties": {
+        "code": {"type": "string", "pattern": "^L001-EDIT-[0-9]{3}$"},
+        "message": {"type": "string", "minLength": 1},
+        "span": {"type": "null"}
+      }
+    }
+  }
+}

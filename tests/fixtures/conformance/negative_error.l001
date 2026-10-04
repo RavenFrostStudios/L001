@@ -1,0 +1,8 @@
+module app;
+
+fn outcome() -> Result<I32, I32> { return Ok(1); }
+
+fn main() -> I32 {
+    outcome();
+    return 0;
+}

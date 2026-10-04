@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "gateId": "l001-cmake-gcc",
+  "tools": [
+    {"name": "CMake", "argv": ["cmake", "--version"]},
+    {"name": "Ninja", "argv": ["ninja", "--version"]},
+    {"name": "GCC", "argv": ["gcc", "--version"]},
+    {"name": "G++", "argv": ["g++", "--version"]},
+    {"name": "Python", "argv": ["python3", "--version"]},
+    {"name": "PyYAML", "argv": ["python3", "-c", "import yaml; print('PyYAML', yaml.__version__)"]}
+  ],
+  "commands": [
+    {"argv": ["cmake", "--preset", "debug", "-DCMAKE_CXX_COMPILER=g++", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"], "timeoutSeconds": 120},
+    {"argv": ["cmake", "--build", "--preset", "debug"], "timeoutSeconds": 1800},
+    {"argv": ["build/debug/l001c", "version"], "timeoutSeconds": 20},
+    {"argv": ["cmake", "--preset", "release", "-DCMAKE_CXX_COMPILER=g++", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"], "timeoutSeconds": 120},
+    {"argv": ["cmake", "--build", "--preset", "release"], "timeoutSeconds": 1800},
+    {"argv": ["build/release/l001c", "version"], "timeoutSeconds": 20},
+    {"argv": ["cmake", "--preset", "sanitizer", "-DCMAKE_CXX_COMPILER=g++", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"], "timeoutSeconds": 120},
+    {"argv": ["cmake", "--build", "--preset", "sanitizer"], "timeoutSeconds": 1800},
+    {"argv": ["build/sanitizer/l001c", "version"], "timeoutSeconds": 20}
+  ],
+  "artifacts": [
+    "build/debug/l001c",
+    "build/debug/CMakeCache.txt",
+    "build/debug/compile_commands.json",
+    "build/release/l001c",
+    "build/release/CMakeCache.txt",
+    "build/release/compile_commands.json",
+    "build/sanitizer/l001c",
+    "build/sanitizer/CMakeCache.txt",
+    "build/sanitizer/compile_commands.json"
+  ]
+}

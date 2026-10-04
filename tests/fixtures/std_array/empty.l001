@@ -1,0 +1,23 @@
+module std_array_empty;
+
+fn is_none(value: Option<I64>) -> Bool {
+    match value {
+        Some(_) => { return false; },
+        None => { return true; },
+    }
+}
+
+fn main() -> I32 {
+    var values: Array<I64> = [];
+    if !is_none(std.array.pop(&mut values)) { return 1; }
+    std.array.sort(&mut values);
+    if std.array.len(&values) != 0 { return 2; }
+    if std.array.capacity(&values) != 0 { return 3; }
+    std.array.push(&mut values, 9);
+    std.array.sort(&mut values);
+    if values[0] != 9 { return 4; }
+    if is_none(std.array.pop(&mut values)) { return 5; }
+    if std.array.len(&values) != 0 { return 6; }
+    if std.array.capacity(&values) == 0 { return 7; }
+    return 0;
+}

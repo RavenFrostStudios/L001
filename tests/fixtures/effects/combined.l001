@@ -1,0 +1,3 @@
+module effects;
+fn both() -> I32 !{io, ffi} { return 3; }
+fn main() -> I32 !{io, ffi} { return both() - 3; }

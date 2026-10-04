@@ -1,0 +1,11 @@
+module array_ownership;
+
+fn first(values: Array<I32>) -> I32 { return values[0]; }
+
+fn main() -> I32 {
+    var values: Array<I32> = [1];
+    values = [2, 3];
+    let moved: Array<I32> = move values;
+    if first(move moved) != 2 { return 1; }
+    return 0;
+}

@@ -1,0 +1,5 @@
+module m2_matrix;
+fn main() -> I32 {
+    let values: Array<I32> = [1];
+    return values[1];
+}

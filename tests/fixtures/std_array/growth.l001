@@ -1,0 +1,33 @@
+module std_array_growth;
+
+fn take(value: Option<I64>) -> I64 {
+    match value {
+        Some(number) => { return number; },
+        None => { return -1; },
+    }
+}
+
+fn main() -> I32 {
+    var inferred = [11, 12];
+    let popped = std.array.pop(&mut inferred);
+    if take(popped) != 12 { return 9; }
+    var values: Array<I64> = [];
+    std.array.reserve(&mut values, 35);
+    let reserved: USize = std.array.capacity(&values);
+    if reserved < 35 { return 1; }
+    for i in 0 .. 64 {
+        std.array.push(&mut values, i);
+        if std.array.capacity(&values) < std.array.len(&values) { return 2; }
+    }
+    let before_pop: USize = std.array.capacity(&values);
+    if take(std.array.pop(&mut values)) != 63 { return 3; }
+    if std.array.capacity(&values) != before_pop { return 4; }
+    let copy: Array<I64> = std.array.clone(&values);
+    values[0] = 500;
+    if copy[0] != 0 { return 5; }
+    if std.array.len(&copy) != 63 { return 6; }
+    if std.array.len(&values) != 63 { return 7; }
+    std.array.reserve(&mut values, 0);
+    if std.array.capacity(&values) != before_pop { return 8; }
+    return 0;
+}

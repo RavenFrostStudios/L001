@@ -1,0 +1,2 @@
+module probe;
+fn main() -> I32 { return 1 < 2 < 3; }

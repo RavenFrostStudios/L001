@@ -1,0 +1,10 @@
+module cleanup;
+fn replace(value: &mut Text) -> Unit {
+    value = "new";
+    return;
+}
+fn main() -> I32 {
+    var value: Text = "old";
+    replace(&mut value);
+    return 0;
+}

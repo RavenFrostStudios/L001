@@ -1,0 +1,5 @@
+module order;
+fn first() -> I32 { return 10 / 0; }
+fn second() -> I32 { return 20 / 0; }
+fn pair(left: I32, right: I32) -> I32 { return left + right; }
+fn main() -> I32 { return pair(first(), second()); }

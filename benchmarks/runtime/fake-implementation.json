@@ -1,0 +1,10 @@
+{
+  "name": "offline protocol fixture",
+  "language": "Python fake adapter",
+  "algorithm_revision": "reference-protocol-smoke-v1",
+  "flags": ["-B"],
+  "version_argv": ["{python}", "-B", "{repo}/benchmarks/runtime/fake_candidate.py", "--version"],
+  "build_argv": ["{python}", "-B", "{repo}/benchmarks/runtime/fake_candidate.py", "--build"],
+  "run_argv": ["{python}", "-B", "{repo}/benchmarks/runtime/fake_candidate.py"],
+  "source_paths": ["benchmarks/runtime/fake_candidate.py", "benchmarks/runtime/reference.py"]
+}

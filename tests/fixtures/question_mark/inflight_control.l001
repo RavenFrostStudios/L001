@@ -1,0 +1,39 @@
+module question_mark;
+
+fn endpoint(good: Bool) -> Result<I32, Text> {
+    if good { return Ok(3); }
+    return Err("loop-fail");
+}
+
+fn source(good: Bool) -> Result<I32, Text> {
+    if good { return Ok(7); }
+    return Err("index-fail");
+}
+
+fn loop_sum(good: Bool) -> Result<I32, Text> {
+    var sum: I32 = 0;
+    for number in 0 .. endpoint(good)? { sum = sum + number; }
+    return Ok(sum);
+}
+
+fn indexed(good: Bool) -> Result<I32, Text> {
+    var values: Array<I32> = [1];
+    values[0] = source(good)?;
+    return Ok(values[0]);
+}
+
+fn unwrap(value: Result<I32, Text>) -> I32 {
+    match move value {
+        Ok(number) => { return number; },
+        Err(_) => { return 0; },
+    }
+}
+
+fn main() -> I32 {
+    let first: Result<I32, Text> = loop_sum(false);
+    let second: Result<I32, Text> = indexed(false);
+    // Both failures are expected by this control-flow test.
+    std.discard_result(move first, "expected loop failure");
+    std.discard_result(move second, "expected index failure");
+    return unwrap(loop_sum(true)) + unwrap(indexed(true)) - 10;
+}

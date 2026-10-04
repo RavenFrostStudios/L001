@@ -1,0 +1,16 @@
+[project]
+name = "m3_integration"
+language = "0.1"
+entry = "src/main.l001"
+
+[build]
+target = "host"
+profile = "debug"
+
+[dependencies]
+seed = { path = "deps/seed" }
+
+[native]
+sources = ["native/twice.c"]
+include_dirs = ["native/include"]
+libraries = ["m"]

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://l001.dev/schemas/invalidation-v1.json",
+  "title": "L001 incremental invalidation report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "cache_key", "context_hash", "cache_hit",
+               "context_changed", "changed_modules", "interface_changed_modules",
+               "body_changed_modules", "invalidated_modules", "rechecked_modules", "proof_status"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "cache_key": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "context_hash": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "cache_hit": {"type": "boolean"},
+    "context_changed": {"type": "boolean"},
+    "changed_modules": {"$ref": "#/$defs/modules"},
+    "interface_changed_modules": {"$ref": "#/$defs/modules"},
+    "body_changed_modules": {"$ref": "#/$defs/modules"},
+    "invalidated_modules": {"$ref": "#/$defs/modules"},
+    "rechecked_modules": {"$ref": "#/$defs/modules"},
+    "proof_status": {"const": "not_reused"}
+  },
+  "$defs": {
+    "modules": {"type": "array", "items": {"type": "string", "minLength": 1}}
+  }
+}

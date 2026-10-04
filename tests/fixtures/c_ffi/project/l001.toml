@@ -1,0 +1,13 @@
+[project]
+name = "ffi_demo"
+language = "0.1"
+entry = "src/main.l001"
+
+[build]
+target = "host"
+profile = "debug"
+
+[native]
+sources = ["native wrapper.c"]
+include_dirs = ["native include"]
+libraries = ["m"]

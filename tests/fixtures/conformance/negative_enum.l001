@@ -1,0 +1,10 @@
+module app;
+
+enum Choice { A, B }
+
+fn main() -> I32 {
+    let choice = Choice.A;
+    match choice {
+        Choice.A => { return 0; },
+    }
+}

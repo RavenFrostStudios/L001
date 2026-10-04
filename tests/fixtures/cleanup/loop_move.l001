@@ -1,0 +1,9 @@
+module cleanup;
+fn main() -> I32 {
+    var value: Text = "start";
+    for i in 0 .. 3 {
+        let previous: Text = move value;
+        value = "next";
+    }
+    return 0;
+}

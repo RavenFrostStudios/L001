@@ -1,0 +1,6 @@
+module cleanup;
+fn main() -> I32 {
+    let first: Text = "first";
+    let second: Text = "second";
+    return 0;
+}

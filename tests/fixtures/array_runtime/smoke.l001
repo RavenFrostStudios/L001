@@ -1,0 +1,24 @@
+module array_smoke;
+
+fn total(values: &Array<I64>) -> I64 {
+    var sum: I64 = 0;
+    for i in 0 .. std.array.len(values) {
+        sum = sum + values[i];
+    }
+    return sum;
+}
+
+fn main() -> I32 {
+    var values: Array<I64> = [9, 2, 7, 1];
+    std.array.push(&mut values, 5);
+    std.array.reserve(&mut values, 20);
+    let copied: Array<I64> = std.array.clone(&values);
+    values[0] = 100;
+    if std.array.len(&values) != 5 { return 1; }
+    if std.array.capacity(&values) < 25 { return 2; }
+    if total(&copied) != 24 { return 3; }
+    if values[0] != 100 { return 4; }
+    if copied[0] != 9 { return 6; }
+    if values[4] != 5 { return 5; }
+    return 0;
+}

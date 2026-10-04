@@ -1,0 +1,58 @@
+module filesystem_errors;
+
+fn path_arg(index: USize) -> Text !{io} {
+    let argument = std.process.arg(index);
+    match move argument {
+        Some(path) => { return move path; },
+        None => { return ""; },
+    }
+}
+
+fn failed_bytes(value: Result<Array<U8>, IoError>, expected: I64) -> Bool {
+    match move value {
+        Ok(_) => { return false; },
+        Err(error) => { return error.code != 0 && (expected == 0 || error.code == expected); },
+    }
+}
+
+fn failed_text(value: Result<Text, IoError>, expected: I64) -> Bool {
+    match move value {
+        Ok(_) => { return false; },
+        Err(error) => { return error.code != 0 && (expected == 0 || error.code == expected); },
+    }
+}
+
+fn failed_write(value: Result<Unit, IoError>, expected: I64) -> Bool {
+    match value {
+        Ok(_) => { return false; },
+        Err(error) => { return error.code != 0 && (expected == 0 || error.code == expected); },
+    }
+}
+
+fn invalid_bytes(value: Result<Array<U8>, IoError>) -> Bool {
+    match move value {
+        Ok(bytes) => { return std.array.len(&bytes) == 2 && bytes[0] == 255 && bytes[1] == 0; },
+        Err(_) => { return false; },
+    }
+}
+
+fn main() -> I32 !{io} {
+    let missing = path_arg(0);
+    let directory = path_arg(1);
+    let malformed = path_arg(2);
+    let prefix = path_arg(3);
+    let nul_path = std.text.concat(&prefix, &"\0suffix");
+    let one: Array<U8> = [1];
+    if !failed_bytes(std.fs.read_bytes(&missing), 2) { return 1; }
+    if !failed_text(std.fs.read_text(&missing), 2) { return 2; }
+    if !failed_write(std.fs.write_text(&directory, &"bad"), 0) { return 3; }
+    if !failed_write(std.fs.write_bytes(&directory, &one), 0) { return 4; }
+    if !invalid_bytes(std.fs.read_bytes(&malformed)) { return 5; }
+    if !failed_text(std.fs.read_text(&malformed), 84) { return 6; }
+    if !failed_bytes(std.fs.read_bytes(&nul_path), 22) { return 7; }
+    if !failed_text(std.fs.read_text(&nul_path), 22) { return 8; }
+    if !failed_write(std.fs.write_text(&nul_path, &"changed"), 22) { return 9; }
+    if !failed_write(std.fs.write_bytes(&nul_path, &one), 22) { return 10; }
+    if !failed_bytes(std.fs.read_bytes(&directory), 0) { return 11; }
+    return 0;
+}

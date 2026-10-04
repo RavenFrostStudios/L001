@@ -1,0 +1,3 @@
+module app;
+import app.model;
+fn main() -> I32 { return 0; }

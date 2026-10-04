@@ -1,0 +1,3 @@
+module probe;
+record Pair { left: I32, right: I32 }
+fn main() -> I32 { return 0; }

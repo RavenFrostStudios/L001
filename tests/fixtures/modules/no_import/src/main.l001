@@ -1,0 +1,2 @@
+module app;
+fn main() -> I32 { return app.math.add(1, 2); }

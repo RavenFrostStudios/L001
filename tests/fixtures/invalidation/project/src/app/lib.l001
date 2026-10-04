@@ -1,0 +1,9 @@
+module app.lib;
+
+fn private_twice(value: I32) -> I32 {
+    return value + value;
+}
+
+pub fn twice(value: I32) -> I32 {
+    return private_twice(value);
+}

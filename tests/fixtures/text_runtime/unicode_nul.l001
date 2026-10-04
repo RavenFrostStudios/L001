@@ -1,0 +1,12 @@
+module text_unicode;
+
+fn main() -> I32 {
+    let value: Text = "é😀\0Z";
+    let retained: Text = std.text.clone(&value);
+    let same: Text = "é😀\0Z";
+    let short: Text = "é😀";
+    if std.text.byte_len(&value) != 8 { return 1; }
+    if !std.text.equals(&retained, &same) { return 2; }
+    if std.text.equals(&value, &short) { return 3; }
+    return 0;
+}

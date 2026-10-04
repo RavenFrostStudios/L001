@@ -1,0 +1,8 @@
+[project]
+name = "metadata"
+language = "0.1"
+entry = "src/main.l001"
+
+[build]
+target = "host"
+profile = "debug"

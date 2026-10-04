@@ -1,0 +1,17 @@
+module app;
+
+fn triangular(limit: I32) -> I32 {
+    var total: I32 = 0;
+    for value in 0 .. limit {
+        total = total + value;
+    }
+    return total;
+}
+
+fn main() -> I32 {
+    let total_value = triangular(6);
+    if total_value != 15 { return 1; }
+    let condition = total_value > 10 && total_value < 20;
+    if !condition { return 2; }
+    return 0;
+}

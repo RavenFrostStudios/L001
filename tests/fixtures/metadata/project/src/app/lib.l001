@@ -1,0 +1,15 @@
+module app.lib;
+
+pub record Pair {
+    left: I32,
+    right: I32,
+}
+
+pub enum Choice {
+    One(I32),
+    Empty,
+}
+
+pub fn twice(value: I32) -> I32 {
+    return value + value;
+}

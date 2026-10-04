@@ -1,0 +1,16 @@
+module app;
+import app.a;
+import app.aa;
+import app.model;
+
+fn main() -> I32 {
+    let pair: app.model.union = app.model.union {
+        default: app.a.switch(3),
+        l001_tag: app.aa.switch(2),
+    };
+    let choice: app.model.switch = app.model.switch.case;
+    match choice {
+        app.model.switch.case => { return pair.default - pair.l001_tag; },
+        app.model.switch.default => { return 1; },
+    }
+}

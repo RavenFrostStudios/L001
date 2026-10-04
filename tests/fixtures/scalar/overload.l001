@@ -1,0 +1,4 @@
+module bad;
+fn choose(value: I8) -> I8 { return value; }
+fn choose(value: I16) -> I16 { return value; }
+fn main() -> I32 { return 0; }

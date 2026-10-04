@@ -1,0 +1,20 @@
+module m2_matrix;
+
+fn total(values: &Array<I64>) -> I64 {
+    var sum: I64 = 0;
+    for i in 0 .. std.array.len(values) { sum = sum + values[i]; }
+    return sum;
+}
+
+fn main() -> I32 {
+    var values: Array<I64> = [];
+    if std.array.len(&values) != 0 { return 1; }
+    for i in 0 .. 40 { std.array.push(&mut values, i); }
+    if std.array.len(&values) != 40 { return 2; }
+    if std.array.capacity(&values) < std.array.len(&values) { return 3; }
+    let copied: Array<I64> = std.array.clone(&values);
+    values[0] = 99;
+    if copied[0] != 0 || values[0] != 99 { return 4; }
+    if total(&copied) != 780 { return 5; }
+    return 0;
+}

@@ -1,0 +1,10 @@
+module cleanup;
+fn make() -> Text {
+    let value: Text = "transferred";
+    return move value;
+}
+fn consume(value: Text) -> I32 { return 3; }
+fn main() -> I32 {
+    let value: Text = make();
+    return consume(move value);
+}

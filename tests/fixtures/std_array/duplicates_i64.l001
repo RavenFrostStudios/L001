@@ -1,0 +1,31 @@
+module std_array_duplicates;
+
+fn same_bag(left: &Array<I64>, right: &Array<I64>) -> Bool {
+    if std.array.len(left) != std.array.len(right) { return false; }
+    for i in 0 .. std.array.len(left) {
+        var before: USize = 0;
+        var after: USize = 0;
+        for j in 0 .. std.array.len(left) {
+            if left[j] == left[i] { before = before + 1; }
+            if right[j] == left[i] { after = after + 1; }
+        }
+        if before != after { return false; }
+    }
+    return true;
+}
+
+fn main() -> I32 {
+    var values: Array<I64> = [7, -4, 7, 0, -4, 2, 2, 7, -9223372036854775808, 9223372036854775807];
+    let original: Array<I64> = std.array.clone(&values);
+    let held_capacity: USize = std.array.capacity(&values);
+    std.array.sort(&mut values);
+    if !same_bag(&original, &values) { return 1; }
+    for i in 1 .. std.array.len(&values) {
+        if values[i - 1] > values[i] { return 2; }
+    }
+    if values[0] != -9223372036854775808 { return 3; }
+    if values[9] != 9223372036854775807 { return 4; }
+    if std.array.capacity(&values) != held_capacity { return 5; }
+    if original[0] != 7 { return 6; }
+    return 0;
+}

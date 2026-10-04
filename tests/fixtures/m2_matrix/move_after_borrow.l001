@@ -1,0 +1,6 @@
+module m2_matrix;
+fn both(a: &Text, b: Text) -> I32 { return 0; }
+fn main() -> I32 {
+    let value: Text = "x";
+    return both(&value, move value);
+}

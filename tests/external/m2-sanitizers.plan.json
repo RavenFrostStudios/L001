@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "gateId": "l001-m2-sanitizers",
+  "tools": [
+    {"name": "GCC", "argv": ["gcc", "--version"]},
+    {"name": "G++", "argv": ["g++", "--version"]},
+    {"name": "Python", "argv": ["python3", "--version"]}
+  ],
+  "commands": [
+    {"argv": ["python3", "tests/external/sanitizer_matrix.py"], "timeoutSeconds": 3600}
+  ],
+  "artifacts": ["l001c", "sanitizer-results.json", "sanitizer-logs.jsonl"]
+}

@@ -1,0 +1,8 @@
+module conditional;
+fn fail() -> Bool { panic("must not run"); }
+fn main() -> I32 {
+    var value: I32 = 1;
+    if false && fail() { value = 99; } else { value = value + 2; }
+    let selected: I32 = if value == 3 { value + 4 } else { 0 };
+    return selected;
+}

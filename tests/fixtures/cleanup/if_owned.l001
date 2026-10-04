@@ -1,0 +1,11 @@
+module cleanup;
+fn choose(flag: Bool) -> Text {
+    let value: Text = "a";
+    return if flag { move value } else { "b" };
+}
+fn consume(value: Text) -> Unit { return; }
+fn main() -> I32 {
+    consume(choose(true));
+    consume(choose(false));
+    return 0;
+}

@@ -1,0 +1,11 @@
+module console_streams;
+
+fn main() -> I32 !{io} {
+    std.console.print_i64(-42);
+    std.console.print_usize(18446744073709551615);
+    std.console.print_text(&"é\0Z\nQ");
+    std.console.eprint_i64(17);
+    std.console.eprint_usize(23);
+    std.console.eprint_text(&"E\0R");
+    return 0;
+}

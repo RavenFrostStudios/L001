@@ -1,0 +1,2 @@
+module app.aa;
+pub fn switch(value: I32) -> I32 { return value + 2; }

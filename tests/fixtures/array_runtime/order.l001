@@ -1,0 +1,16 @@
+module array_order;
+
+fn next(value: &mut I32) -> I32 {
+    value = value + 1;
+    return value;
+}
+
+fn main() -> I32 {
+    var counter: I32 = 0;
+    let values: Array<I32> = [next(&mut counter), next(&mut counter), next(&mut counter)];
+    if counter != 3 { return 1; }
+    if values[0] != 1 { return 2; }
+    if values[1] != 2 { return 3; }
+    if values[2] != 3 { return 4; }
+    return 0;
+}

@@ -1,0 +1,2 @@
+module effects;
+fn main() -> I32 !{network} { return 0; }

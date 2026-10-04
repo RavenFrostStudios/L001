@@ -1,0 +1,22 @@
+module app;
+
+record Player {
+    health: I64,
+    armor: I64,
+}
+
+fn damage(player: Player, amount: I64) -> Player {
+    if amount < 0 { panic("negative damage"); }
+    let next = if amount >= player.health { 0 } else { player.health - amount };
+    return Player { health: next, armor: player.armor };
+}
+
+fn main() -> I32 {
+    let player = Player { health: 10, armor: 3 };
+    let next = damage(player, 4);
+    if next.health != 6 { return 1; }
+    if next.armor != 3 { return 2; }
+    let final = damage(next, 20);
+    if final.health != 0 { return 3; }
+    return 0;
+}

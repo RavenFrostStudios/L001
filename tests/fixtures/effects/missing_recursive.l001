@@ -1,0 +1,8 @@
+module effects;
+fn source() -> I32 !{io} { return 0; }
+fn left(n: I32) -> I32 {
+    if n == 0 { return source(); }
+    return right(n - 1);
+}
+fn right(n: I32) -> I32 { return left(n); }
+fn main() -> I32 { return right(1); }

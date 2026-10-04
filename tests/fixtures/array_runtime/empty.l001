@@ -1,0 +1,15 @@
+module array_empty;
+
+fn main() -> I32 {
+    var values: Array<I32> = [];
+    if std.array.len(&values) != 0 { return 1; }
+    if std.array.capacity(&values) != 0 { return 2; }
+    std.array.reserve(&mut values, 0);
+    if std.array.capacity(&values) != 0 { return 3; }
+    let duplicate: Array<I32> = std.array.clone(&values);
+    if std.array.len(&duplicate) != 0 { return 4; }
+    std.array.push(&mut values, 13);
+    if values[0] != 13 { return 5; }
+    if std.array.len(&duplicate) != 0 { return 6; }
+    return 0;
+}

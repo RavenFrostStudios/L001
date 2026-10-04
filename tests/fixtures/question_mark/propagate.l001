@@ -1,0 +1,29 @@
+module question_mark;
+
+fn source(good: Bool) -> Result<Text, Text> {
+    if good { return Ok("payload"); }
+    return Err("failure");
+}
+
+fn pass(good: Bool) -> Result<I32, Text> {
+    let local: Text = "local";
+    let value: Text = source(good)?;
+    let length: I32 = std.num.to_i32_or_trap(std.text.byte_len(&value));
+    return Ok(length);
+}
+
+fn main() -> I32 {
+    let first: Result<I32, Text> = pass(true);
+    let second: Result<I32, Text> = pass(false);
+    match move first {
+        Ok(value) => {
+            match move second {
+                Ok(_) => { return 1; },
+                Err(error) => {
+                    return value - std.num.to_i32_or_trap(std.text.byte_len(&error));
+                },
+            }
+        },
+        Err(_) => { return 2; },
+    }
+}

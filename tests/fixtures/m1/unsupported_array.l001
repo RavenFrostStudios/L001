@@ -1,0 +1,5 @@
+module m1;
+fn main() -> I32 {
+    let values: Array<Array<I32>> = [];
+    return 0;
+}

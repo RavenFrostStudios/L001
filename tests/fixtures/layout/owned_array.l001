@@ -1,0 +1,5 @@
+module layout;
+fn main() -> I32 {
+    let values: Array<Text> = ["owned"];
+    return 0;
+}

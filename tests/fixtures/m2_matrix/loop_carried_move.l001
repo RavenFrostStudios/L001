@@ -1,0 +1,6 @@
+module m2_matrix;
+fn main() -> I32 {
+    let value: Text = "x";
+    for i in 0 .. 2 { let taken: Text = move value; }
+    return 0;
+}

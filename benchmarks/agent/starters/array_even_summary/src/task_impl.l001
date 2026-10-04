@@ -1,0 +1,7 @@
+module task_impl;
+
+pub record Summary { count: USize, sum: I64 }
+
+pub fn even_summary(values: &Array<I64>) -> Summary {
+    return Summary { count: 0, sum: 0 };
+}

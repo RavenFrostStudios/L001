@@ -1,0 +1,30 @@
+module question_mark;
+
+fn source(good: Bool) -> Result<I32, Text> {
+    if good { return Ok(2); }
+    return Err("fail");
+}
+
+fn combine(first: Text, second: I32) -> I32 {
+    return std.num.to_i32_or_trap(std.text.byte_len(&first)) + second;
+}
+
+fn pass(good: Bool) -> Result<I32, Text> {
+    let local: Text = "x";
+    let number: I32 = combine(std.text.concat(&local, &local), source(good)?);
+    return Ok(number);
+}
+
+fn main() -> I32 {
+    let failure: Result<I32, Text> = pass(false);
+    let success: Result<I32, Text> = pass(true);
+    match move failure {
+        Err(_) => {
+            match move success {
+                Ok(number) => { return number - 4; },
+                Err(_) => { return 1; },
+            }
+        },
+        Ok(_) => { return 2; },
+    }
+}

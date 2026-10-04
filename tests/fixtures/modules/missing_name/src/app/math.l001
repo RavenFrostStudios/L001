@@ -1,0 +1,2 @@
+module app.math;
+pub fn available() -> I32 { return 0; }

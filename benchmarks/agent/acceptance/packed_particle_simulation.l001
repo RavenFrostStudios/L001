@@ -1,0 +1,10 @@
+module bench;
+import task_impl;
+
+fn main() -> I32 {
+    if task_impl.simulate(0) != 10 { return 1; }
+    if task_impl.simulate(1) != 9 { return 2; }
+    if task_impl.simulate(5) != 5 { return 3; }
+    if task_impl.simulate(7) != 3 { return 4; }
+    return 0;
+}

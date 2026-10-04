@@ -1,0 +1,6 @@
+module app.second;
+
+
+
+
+pub fn value() -> I32 { return 2 / 0; }

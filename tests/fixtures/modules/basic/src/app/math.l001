@@ -1,0 +1,6 @@
+module app.math;
+
+pub fn twice(value: I32) -> I32 { return helper(value) + helper(value); }
+pub fn add(left: I32, right: I32) -> I32 { return left + right; }
+pub fn message() -> Text { return "hello"; }
+fn helper(value: I32) -> I32 { return value; }

@@ -1,0 +1,10 @@
+module cleanup;
+fn choose(flag: Bool) -> I32 {
+    let outer: Text = "outer";
+    if flag {
+        let inner: Text = "inner";
+        return 1;
+    }
+    return 2;
+}
+fn main() -> I32 { return choose(true) + choose(false); }

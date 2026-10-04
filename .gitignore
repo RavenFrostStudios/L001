@@ -1,0 +1,16 @@
+/build/
+/a.out
+/a.out.c
+__pycache__/
+
+# Hold documentation and internal plans until publication review.
+*.md
+/docs/
+/codexbell*.json
+
+# Local account and assistant configuration.
+/.aws/
+/.codex/
+/.agents/
+.env
+.env.*

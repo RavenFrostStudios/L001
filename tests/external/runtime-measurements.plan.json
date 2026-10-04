@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "gateId": "l001-runtime-measurements",
+  "tools": [
+    {"name": "GCC", "argv": ["gcc", "--version"]},
+    {"name": "G++", "argv": ["g++", "--version"]},
+    {"name": "Python", "argv": ["python3", "--version"]},
+    {"name": "GNU time", "argv": ["/usr/bin/time", "--version"]},
+    {"name": "taskset", "argv": ["taskset", "--version"]}
+  ],
+  "commands": [
+    {"argv": ["python3", "tests/external/runtime_measurements.py"], "timeoutSeconds": 10800},
+    {"argv": ["python3", "tests/external/runtime_measurements.py", "validate", "."], "timeoutSeconds": 120}
+  ],
+  "artifacts": ["l001c", "runtime-results.json", "runtime-raw.jsonl", "runtime-native-artifacts.tar"]
+}

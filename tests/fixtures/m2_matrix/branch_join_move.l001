@@ -1,0 +1,7 @@
+module m2_matrix;
+fn main() -> I32 {
+    let value: Text = "x";
+    if true { let taken: Text = move value; }
+    let again: Text = move value;
+    return 0;
+}

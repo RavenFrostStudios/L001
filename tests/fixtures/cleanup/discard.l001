@@ -1,0 +1,5 @@
+module cleanup;
+fn main() -> I32 {
+    "discard";
+    return 0;
+}

@@ -1,0 +1,27 @@
+module question_mark;
+
+record Holder { text: Text, number: I32 }
+
+fn source(good: Bool) -> Result<I32, Text> {
+    if good { return Ok(2); }
+    return Err("fail");
+}
+
+fn build(good: Bool) -> Result<I32, Text> {
+    let holder: Holder = Holder { text: "field", number: 3 + source(good)? };
+    return Ok(holder.number);
+}
+
+fn main() -> I32 {
+    let failure: Result<I32, Text> = build(false);
+    let success: Result<I32, Text> = build(true);
+    match move failure {
+        Err(_) => {
+            match move success {
+                Ok(number) => { return number - 5; },
+                Err(_) => { return 1; },
+            }
+        },
+        Ok(_) => { return 2; },
+    }
+}

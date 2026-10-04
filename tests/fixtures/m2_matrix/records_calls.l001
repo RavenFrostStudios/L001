@@ -1,0 +1,21 @@
+module m2_matrix;
+
+record Player { health: I64, armor: I64 }
+
+fn damage(player: Player, amount: I64) -> Player {
+    if amount < 0 { panic("negative damage"); }
+    let next: I64 = if amount >= player.health { 0 } else { player.health - amount };
+    return Player { health: next, armor: player.armor };
+}
+
+fn ordered(value: I32) -> I32 { return value; }
+fn combine(a: I32, b: I32) -> I32 { return a * 10 + b; }
+
+fn main() -> I32 {
+    let player: Player = Player { armor: 3, health: 20 };
+    let hurt: Player = damage(player, 7);
+    if hurt.health != 13 || hurt.armor != 3 { return 1; }
+    let answer: I32 = combine(ordered(1), ordered(2));
+    if answer != 12 { return 2; }
+    return 0;
+}

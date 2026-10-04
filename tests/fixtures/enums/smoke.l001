@@ -1,0 +1,16 @@
+module enums;
+
+enum SearchOutcome { Found(USize), Missing }
+
+fn score(outcome: SearchOutcome) -> I32 {
+    match outcome {
+        SearchOutcome.Found(index) => { return std.num.to_i32_or_trap(index) + 1; },
+        SearchOutcome.Missing => { return 0; },
+    }
+}
+
+fn main() -> I32 {
+    let found: SearchOutcome = SearchOutcome.Found(22);
+    let missing: SearchOutcome = SearchOutcome.Missing;
+    return score(found) + score(missing);
+}

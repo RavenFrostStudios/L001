@@ -1,0 +1,35 @@
+module numeric;
+
+fn classify(value: Result<I64, NumericError>) -> I32 {
+    match value {
+        Ok(_) => { return 1; },
+        Err(error) => {
+            match error {
+                NumericError.NonFinite => { return 0; },
+                _ => { return 2; },
+            }
+        },
+    }
+}
+
+fn main() -> I32 {
+    if classify(std.num.to_i64(1.0 / 0.0)) != 0 { return 1; }
+    match std.num.to_u64(-1.0) {
+        Ok(_) => { return 2; },
+        Err(error) => {
+            match error {
+                NumericError.OutOfRange => {},
+                _ => { return 3; },
+            }
+        },
+    }
+    match std.num.to_i8(128.0) {
+        Ok(_) => { return 4; },
+        Err(error) => {
+            match error {
+                NumericError.OutOfRange => { return 0; },
+                _ => { return 5; },
+            }
+        },
+    }
+}

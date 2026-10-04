@@ -1,0 +1,9 @@
+module text_temporary;
+
+fn main() -> I32 {
+    let value: Text = std.text.concat(&"", &"é\0");
+    if std.text.byte_len(&value) != 3 { return 1; }
+    let duplicate: Text = std.text.clone(&value);
+    if !std.text.equals(&value, &duplicate) { return 2; }
+    return 0;
+}

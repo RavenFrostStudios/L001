@@ -1,0 +1,5 @@
+module m1;
+fn main() -> I32 {
+    let message: &Text = "not yet";
+    return 0;
+}

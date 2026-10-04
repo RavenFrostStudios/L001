@@ -1,0 +1,3 @@
+module app;
+import app.work;
+fn main() -> I32 !{io} { return app.work.value() - 7; }

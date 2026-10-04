@@ -1,0 +1,46 @@
+module filesystem_roundtrip;
+
+fn path_arg() -> Text !{io} {
+    let argument = std.process.arg(0);
+    match move argument {
+        Some(path) => { return move path; },
+        None => { return ""; },
+    }
+}
+
+fn wrote(value: Result<Unit, IoError>) -> Bool {
+    match value {
+        Ok(_) => { return true; },
+        Err(_) => { return false; },
+    }
+}
+
+fn check_bytes(value: Result<Array<U8>, IoError>) -> Bool {
+    match move value {
+        Ok(bytes) => {
+            if std.array.len(&bytes) != 4 { return false; }
+            if bytes[0] != 0 || bytes[1] != 255 || bytes[2] != 195 || bytes[3] != 169 {
+                return false;
+            }
+            return true;
+        },
+        Err(_) => { return false; },
+    }
+}
+
+fn check_text(value: Result<Text, IoError>) -> Bool {
+    match move value {
+        Ok(text) => { return std.text.equals(&text, &"é\0Z"); },
+        Err(_) => { return false; },
+    }
+}
+
+fn main() -> I32 !{io} {
+    let path = path_arg();
+    let bytes: Array<U8> = [0, 255, 195, 169];
+    if !wrote(std.fs.write_bytes(&path, &bytes)) { return 1; }
+    if !check_bytes(std.fs.read_bytes(&path)) { return 2; }
+    if !wrote(std.fs.write_text(&path, &"é\0Z")) { return 3; }
+    if !check_text(std.fs.read_text(&path)) { return 4; }
+    return 0;
+}

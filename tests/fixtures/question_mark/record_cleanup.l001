@@ -1,0 +1,12 @@
+module question_mark;
+
+record Holder { outcome: Result<I32, Text>, tail: Text }
+
+fn make() -> Holder {
+    return Holder { outcome: Err("error"), tail: "tail" };
+}
+
+fn main() -> I32 {
+    let holder: Holder = make();
+    return 0;
+}

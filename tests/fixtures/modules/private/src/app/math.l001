@@ -1,0 +1,3 @@
+module app.math;
+pub fn visible() -> I32 { return 0; }
+fn secret() -> I32 { return 1; }

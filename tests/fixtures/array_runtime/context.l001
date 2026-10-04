@@ -1,0 +1,13 @@
+module array_context;
+
+fn make_empty() -> Array<I32> { return []; }
+fn make_small() -> Array<I8> { return [1, 2]; }
+
+fn main() -> I32 {
+    let empty = make_empty();
+    let copy = std.array.clone(&empty);
+    let small = make_small();
+    if std.array.len(&copy) != 0 { return 1; }
+    if small[1] != 2 { return 2; }
+    return 0;
+}

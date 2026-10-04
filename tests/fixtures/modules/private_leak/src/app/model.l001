@@ -1,0 +1,3 @@
+module app.model;
+record Secret { count: I32 }
+pub fn expose(value: Secret) -> I32 { return value.count; }

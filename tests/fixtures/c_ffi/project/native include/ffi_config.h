@@ -1,0 +1,1 @@
+#define L001_FFI_MULTIPLIER 2

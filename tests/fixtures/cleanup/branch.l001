@@ -1,0 +1,11 @@
+module cleanup;
+fn choose(flag: Bool) -> Unit {
+    let value: Text = "one";
+    if flag { let moved: Text = move value; }
+    return;
+}
+fn main() -> I32 {
+    choose(true);
+    choose(false);
+    return 0;
+}

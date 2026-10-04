@@ -1,0 +1,13 @@
+module text_equal_bytes;
+
+fn main() -> I32 {
+    let a: Text = std.text.concat(&"a", &"b");
+    let b: Text = std.text.concat(&"a", &"b");
+    let c: Text = std.text.concat(&"a", &"c");
+    let doubled: Text = std.text.concat(&a, &a);
+    if !std.text.equals(&a, &b) { return 1; }
+    if std.text.equals(&a, &c) { return 2; }
+    if std.text.byte_len(&doubled) != 4 { return 3; }
+    if !std.text.equals(&doubled, &"abab") { return 4; }
+    return 0;
+}

@@ -1,0 +1,4 @@
+module cleanup;
+fn read(value: &Text) -> I32 { return 1; }
+fn outer(value: Text) -> I32 { return read(&value); }
+fn main() -> I32 { return outer("parameter"); }

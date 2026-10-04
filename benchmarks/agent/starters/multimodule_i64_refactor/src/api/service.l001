@@ -1,0 +1,7 @@
+module api.service;
+import api.model;
+
+pub fn forward(value: I32) -> Result<api.model.Payload, api.model.ParseError> {
+    if value < 0 { return Err(api.model.ParseError.Invalid); }
+    return Ok(api.model.Payload { value: value });
+}

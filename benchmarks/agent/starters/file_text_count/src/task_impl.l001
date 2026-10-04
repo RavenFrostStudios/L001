@@ -1,0 +1,7 @@
+module task_impl;
+import std.fs;
+import std.text;
+
+pub fn text_byte_count(path: &Text) -> Result<USize, IoError> !{io} {
+    return Ok(0);
+}

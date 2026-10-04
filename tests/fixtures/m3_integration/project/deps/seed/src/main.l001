@@ -1,0 +1,2 @@
+module seed;
+fn main() -> I32 { return 0; }

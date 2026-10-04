@@ -1,0 +1,40 @@
+module app.io;
+import std.array;
+import std.console;
+import std.fs;
+import std.text;
+
+fn wrote(value: Result<Unit, IoError>) -> Bool {
+    match value {
+        Ok(_) => { return true; },
+        Err(_) => { return false; },
+    }
+}
+
+pub fn exercise(path: &Text) -> I32 !{io} {
+    if !wrote(std.fs.write_text(path, &"é\0Z")) { return 20; }
+    let loaded = std.fs.read_text(path);
+    match move loaded {
+        Ok(content) => {
+            if !std.text.equals(&content, &"é\0Z") ||
+               std.text.byte_len(&content) != 4 { return 21; }
+        },
+        Err(_) => { return 22; },
+    }
+    let bytes = std.fs.read_bytes(path);
+    match move bytes {
+        Ok(data) => {
+            if std.array.len(&data) != 4 || data[0] != 195 || data[1] != 169 ||
+               data[2] != 0 || data[3] != 90 { return 23; }
+        },
+        Err(_) => { return 24; },
+    }
+    let missing = std.text.concat(path, &".missing");
+    let absent = std.fs.read_text(&missing);
+    match move absent {
+        Ok(_) => { return 25; },
+        Err(error) => { if error.code == 0 { return 26; } },
+    }
+    std.console.eprint_text(&"io-ok");
+    return 0;
+}

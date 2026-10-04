@@ -1,0 +1,7 @@
+module app;
+import app.lib;
+import std.num;
+
+fn main() -> I32 {
+    return std.num.to_i32_or_trap(app.lib.twice(4)) - 8;
+}

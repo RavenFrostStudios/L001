@@ -1,0 +1,4 @@
+module effects;
+fn bridge() -> I32 !{ffi} { return 0; }
+fn purportedly_pure() -> I32 { return bridge(); }
+fn main() -> I32 { return purportedly_pure(); }

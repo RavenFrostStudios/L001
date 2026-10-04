@@ -1,0 +1,13 @@
+module array_inferred;
+
+fn main() -> I32 {
+    let numbers = [1, 2, 3];
+    let truth = [true, false];
+    let floats = [1.5, 2.5];
+    let negatives = [-1.5, 2.5];
+    if numbers[2] != 3 { return 1; }
+    if truth[0] != true { return 2; }
+    if floats[1] != 2.5 { return 3; }
+    if negatives[0] != -1.5 { return 4; }
+    return 0;
+}

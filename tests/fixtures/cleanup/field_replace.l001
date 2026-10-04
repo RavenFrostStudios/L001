@@ -1,0 +1,7 @@
+module cleanup;
+record Pair { first: Text, second: Text }
+fn main() -> I32 {
+    var value: Pair = Pair { first: "a", second: "b" };
+    value.first = "c";
+    return 0;
+}

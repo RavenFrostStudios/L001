@@ -1,0 +1,8 @@
+module m2_matrix;
+record Pair { first: I32, second: I32 }
+fn first() -> I32 { panic("first field"); }
+fn second() -> I32 { panic("second field"); }
+fn main() -> I32 {
+    let value: Pair = Pair { second: first(), first: second() };
+    return value.first;
+}

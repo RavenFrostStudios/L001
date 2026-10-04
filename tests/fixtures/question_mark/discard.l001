@@ -1,0 +1,9 @@
+module question_mark;
+
+fn make() -> Result<I32, Text> { return Err("discarded"); }
+
+fn main() -> I32 {
+    // This failure is intentionally ignored by the test harness.
+    std.discard_result(make(), "probe intentionally ignores this error");
+    return 0;
+}

@@ -1,0 +1,3 @@
+module effects;
+fn console_contract() -> I32 !{io} { return 0; }
+fn main() -> I32 { return console_contract(); }

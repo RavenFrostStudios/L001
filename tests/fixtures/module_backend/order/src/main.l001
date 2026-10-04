@@ -1,0 +1,4 @@
+module app;
+import app.first;
+import app.second;
+fn main() -> I32 { return app.first.value() + app.second.value(); }

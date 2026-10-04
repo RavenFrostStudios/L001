@@ -1,0 +1,18 @@
+module main;
+
+record Pair { left: I64, right: I64 }
+extern "C" fn l001_native_twice(value: I64) -> I64 !{ffi};
+extern "C" fn l001_native_swap(value: Pair) -> Pair !{ffi};
+extern "C" fn l001_native_touch() -> Unit !{ffi};
+
+fn check(value: I64) -> Bool !{ffi} {
+    return l001_native_twice(value) == 42;
+}
+
+fn main() -> I32 !{ffi} {
+    l001_native_touch();
+    let pair: Pair = Pair { left: 7, right: 9 };
+    let swapped: Pair = l001_native_swap(pair);
+    if check(21) && swapped.left == 9 && swapped.right == 7 { return 0; }
+    return 1;
+}

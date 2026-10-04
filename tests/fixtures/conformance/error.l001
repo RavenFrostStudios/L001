@@ -1,0 +1,19 @@
+module app;
+import std.fs;
+import std.console;
+import std.text;
+
+fn main() -> I32 !{io} {
+    let path = "input.txt";
+    let outcome = std.fs.read_text(&path);
+    match move outcome {
+        Ok(content) => {
+            std.console.print_usize(std.text.byte_len(&content));
+            return 0;
+        },
+        Err(error) => {
+            std.console.print_i64(error.code);
+            return 1;
+        },
+    }
+}

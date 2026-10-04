@@ -1,0 +1,4 @@
+module app.calc;
+import app.math;
+
+pub fn answer() -> I32 { return app.math.twice(3) + app.math.add(1, 2); }

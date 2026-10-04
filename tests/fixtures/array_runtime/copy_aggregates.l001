@@ -1,0 +1,16 @@
+module array_aggregates;
+
+record Point { x: I32, y: I32 }
+enum Flag { On, Off }
+
+fn main() -> I32 {
+    var points: Array<Point> = [Point { x: 3, y: 4 }, Point { x: 5, y: 6 }];
+    let flags: Array<Flag> = [Flag.On, Flag.Off];
+    let options: Array<Option<I32>> = [Some(7), None];
+    if points[1].y != 6 { return 1; }
+    points[0] = Point { x: 9, y: 10 };
+    if points[0].x != 9 { return 2; }
+    if std.array.len(&flags) != 2 { return 3; }
+    if std.array.len(&options) != 2 { return 4; }
+    return 0;
+}

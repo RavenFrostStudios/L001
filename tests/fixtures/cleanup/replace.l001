@@ -1,0 +1,7 @@
+module cleanup;
+record Item { text: Text, count: I32 }
+fn main() -> I32 {
+    var value: Item = Item { text: "old", count: 1 };
+    value = Item { text: "new", count: value.count + 1 };
+    return value.count;
+}

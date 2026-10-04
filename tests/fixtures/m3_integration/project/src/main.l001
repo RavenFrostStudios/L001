@@ -1,0 +1,35 @@
+module app;
+import app.compute;
+import app.io;
+import app.native;
+import std.console;
+import std.process;
+import std.text;
+
+fn main() -> I32 !{io, ffi} {
+    if std.process.arg_count() != 1 { return 10; }
+    let argument = std.process.arg(0);
+    match move argument {
+        Some(path) => {
+            let input: Text = "21";
+            if app.compute.score(&input) != 21 { return 11; }
+            if app.compute.score(&"invalid") != -2 { return 15; }
+            let beyond = std.process.arg(1);
+            match move beyond {
+                Some(_) => { return 16; },
+                None => { },
+            }
+            let doubled = app.native.bridge(21);
+            if doubled != 42 { return 12; }
+            let label = app.compute.render(doubled);
+            if !std.text.equals(&label, &"42!") || std.text.byte_len(&label) != 3 {
+                return 13;
+            }
+            std.console.print_text(&label);
+            let status = app.io.exercise(&path);
+            if status != 0 { return status; }
+            return 0;
+        },
+        None => { return 14; },
+    }
+}

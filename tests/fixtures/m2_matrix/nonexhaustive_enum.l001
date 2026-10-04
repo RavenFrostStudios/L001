@@ -1,0 +1,6 @@
+module m2_matrix;
+enum Choice { Keep(Text), Empty }
+fn inspect(value: Choice) -> I32 {
+    match move value { Choice.Keep(_) => { return 1; }, }
+}
+fn main() -> I32 { return 0; }

@@ -1,0 +1,6 @@
+module task_impl;
+import std.array;
+
+pub fn first_sorted_index(values: &mut Array<I64>, needle: I64) -> Option<USize> {
+    return None;
+}

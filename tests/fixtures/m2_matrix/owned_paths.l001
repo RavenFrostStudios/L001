@@ -1,0 +1,39 @@
+module m2_matrix;
+
+record Holder { text: Text, count: I32 }
+enum Choice { Keep(Text), Drop(Text), Empty }
+
+fn relay(value: Holder) -> Holder { return move value; }
+
+fn inspect(value: Choice) -> I32 {
+    match move value {
+        Choice.Keep(text) => { return std.num.to_i32_or_trap(std.text.byte_len(&text)); },
+        Choice.Drop(_) => { return 0; },
+        Choice.Empty => { return 0; },
+    }
+}
+
+fn branch(flag: Bool) -> I32 {
+    var holder: Holder = Holder { text: "start", count: 2 };
+    if flag {
+        let taken: Holder = relay(move holder);
+        holder = Holder { text: "next", count: taken.count + 1 };
+    } else {
+        holder = Holder { text: "other", count: 4 };
+    }
+    return holder.count;
+}
+
+fn main() -> I32 {
+    var tally: I32 = 0;
+    for i in 0 .. 2 {
+        let choice: Choice = Choice.Keep("yes");
+        tally = tally + inspect(move choice);
+    }
+    let unused: Choice = Choice.Drop("unused");
+    tally = tally + inspect(move unused);
+    if tally != 6 { return 1; }
+    if branch(true) != 3 { return 2; }
+    if branch(false) != 4 { return 3; }
+    return 0;
+}

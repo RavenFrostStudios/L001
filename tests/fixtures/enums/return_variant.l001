@@ -1,0 +1,5 @@
+module enums;
+enum Choice { A(I32), B }
+fn choose(flag: Bool) -> Choice { if flag { return Choice.A(5); } return Choice.B; }
+fn main() -> I32 { match choose(true) {
+    Choice.A(x) => { return x; }, Choice.B => { return 0; }, } }

@@ -1,0 +1,2 @@
+module app.work;
+pub fn value() -> I32 !{io} { return 7; }

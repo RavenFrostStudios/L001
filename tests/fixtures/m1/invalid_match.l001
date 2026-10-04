@@ -1,0 +1,4 @@
+module m1;
+fn main() -> I32 {
+    match true { true { return 1; }, false => { return 0; } }
+}

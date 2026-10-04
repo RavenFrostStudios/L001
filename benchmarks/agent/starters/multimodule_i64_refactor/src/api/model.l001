@@ -1,0 +1,4 @@
+module api.model;
+
+pub record Payload { value: I32 }
+pub enum ParseError { Invalid }

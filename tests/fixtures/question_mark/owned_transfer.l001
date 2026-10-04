@@ -1,0 +1,13 @@
+module question_mark;
+
+fn take(value: Option<Text>) -> Text {
+    match move value {
+        Some(payload) => { return move payload; },
+        None => { return "empty"; },
+    }
+}
+
+fn main() -> I32 {
+    let output: Text = take(Some("held"));
+    return std.num.to_i32_or_trap(std.text.byte_len(&output)) - 4;
+}

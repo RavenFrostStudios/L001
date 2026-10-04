@@ -1,0 +1,25 @@
+module question_mark;
+
+fn source(good: Bool) -> Result<I32, Bool> {
+    if good { return Ok(7); }
+    return Err(true);
+}
+
+fn pass(good: Bool) -> Result<I64, Bool> {
+    let value: I32 = source(good)?;
+    return Ok(std.num.to_i64_or_trap(value));
+}
+
+fn main() -> I32 {
+    let success: Result<I64, Bool> = pass(true);
+    let failure: Result<I64, Bool> = pass(false);
+    match success {
+        Ok(number) => {
+            match failure {
+                Err(flag) => { if flag { return std.num.to_i32_or_trap(number) - 7; } return 1; },
+                Ok(_) => { return 2; },
+            }
+        },
+        Err(_) => { return 3; },
+    }
+}

@@ -1,0 +1,7 @@
+module effects;
+fn pure_cost() -> I32 {
+    var values: Array<I32> = [1];
+    values[0] = 2;
+    return values[0] / 1;
+}
+fn main() -> I32 { return pure_cost() - 2; }

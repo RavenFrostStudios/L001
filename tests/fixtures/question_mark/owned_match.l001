@@ -1,0 +1,31 @@
+module question_mark;
+
+enum Pair { Both(Text, Text), Empty }
+
+fn inspect(value: Result<Text, Text>) -> I32 {
+    match move value {
+        Ok(payload) => {
+            return std.num.to_i32_or_trap(std.text.byte_len(&payload));
+        },
+        Err(_) => { return 0; },
+    }
+}
+
+fn pair(value: Pair) -> I32 {
+    match move value {
+        Pair.Both(first, _) => {
+            return std.num.to_i32_or_trap(std.text.byte_len(&first));
+        },
+        Pair.Empty => { return 0; },
+    }
+}
+
+fn main() -> I32 {
+    let success: Result<Text, Text> = Ok("yes");
+    let failure: Result<Text, Text> = Err("unused");
+    let pair_value: Pair = Pair.Both("left", "right");
+    let a = inspect(move success);
+    let b = inspect(move failure);
+    let c = pair(move pair_value);
+    return a + b + c - 7;
+}

@@ -1,0 +1,6 @@
+module array_reserve_overflow;
+fn main() -> I32 {
+    var values: Array<I32> = [1];
+    std.array.reserve(&mut values, 18446744073709551615);
+    return 0;
+}

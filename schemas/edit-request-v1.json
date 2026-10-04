@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://l001.dev/schemas/edit-request-v1.json",
+  "title": "L001 edit request v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "document", "expected_hash", "symbol", "replacement"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "document": {"type": "string", "minLength": 1},
+    "expected_hash": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "symbol": {"type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)+$"},
+    "replacement": {"type": "string", "minLength": 1, "maxLength": 524288},
+    "apply": {"type": "boolean"}
+  }
+}

@@ -1,0 +1,17 @@
+module question_mark;
+
+fn pass() -> Result<Text, I32> {
+    let outcome: Result<Text, I32> = Ok("grouped");
+    let text: Text = (move outcome)?;
+    return Ok(move text);
+}
+
+fn main() -> I32 {
+    let outcome: Result<Text, I32> = pass();
+    match move (move outcome) {
+        Ok(text) => {
+            return std.num.to_i32_or_trap(std.text.byte_len(&text)) - 7;
+        },
+        Err(_) => { return 1; },
+    }
+}

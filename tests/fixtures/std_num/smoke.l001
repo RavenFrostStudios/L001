@@ -1,0 +1,22 @@
+module numeric;
+
+fn score(value: Result<I32, NumericError>) -> I32 {
+    match value {
+        Ok(number) => { return number; },
+        Err(error) => {
+            match error {
+                NumericError.InvalidFormat => { return 1; },
+                NumericError.OutOfRange => { return 2; },
+                NumericError.NonFinite => { return 3; },
+            }
+        },
+    }
+}
+
+fn main() -> I32 {
+    let text: Text = "123";
+    let parsed = std.num.parse_i32(&text);
+    let rendered: Text = std.num.format_i32(score(parsed));
+    if std.text.equals(&rendered, &"123") { return 0; }
+    return 4;
+}

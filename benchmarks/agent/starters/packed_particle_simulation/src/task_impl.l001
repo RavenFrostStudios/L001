@@ -1,0 +1,7 @@
+module task_impl;
+
+pub record Particle { position: I64, velocity: I64 }
+
+pub fn simulate(steps: USize) -> I64 {
+    return 0;
+}

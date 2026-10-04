@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "purpose": "Equivalent deterministic inputs and reference outputs, not performance evidence",
+  "workloads": [
+    {
+      "id": "checked_accumulation",
+      "contract": "For i in [0,n), checked-I64-add ((i*37 + seed*11) % 101) - 50 to zero, in order. Report sum and count.",
+      "cases": [
+        {"id": "accum_tiny", "input": {"n": 9, "seed": 7}},
+        {"id": "accum_medium", "input": {"n": 1024, "seed": 17}}
+      ]
+    },
+    {
+      "id": "packed_traversal",
+      "contract": "Create count contiguous position/velocity pairs: position=i*7-seed, velocity=((i+seed)%7)-3. For each pass update position with checked I64 addition. Report sum, index-weighted sum, and last position.",
+      "cases": [
+        {"id": "packed_tiny", "input": {"count": 5, "passes": 3, "seed": 2}},
+        {"id": "packed_medium", "input": {"count": 257, "passes": 8, "seed": 13}}
+      ]
+    },
+    {
+      "id": "heapsort",
+      "contract": "Create n I64 values ((i*73 + seed*19) % 101) - 50, sort ascending with in-place heapsort, and report the full sorted values and n. Include empty and duplicate-containing inputs.",
+      "cases": [
+        {"id": "heap_empty", "input": {"n": 0, "seed": 1}},
+        {"id": "heap_tiny", "input": {"n": 17, "seed": 3}},
+        {"id": "heap_medium", "input": {"n": 257, "seed": 19}}
+      ]
+    },
+    {
+      "id": "text_concat",
+      "contract": "Append the UTF-8 bytes of fragment to owned Text count times with a new concatenation each iteration; preserve embedded NUL. Report byte length and complete hex bytes. This is not a pre-sized-buffer comparison.",
+      "cases": [
+        {"id": "text_tiny", "input": {"fragment": "é\u0000", "count": 4}},
+        {"id": "text_medium", "input": {"fragment": "L001-α", "count": 64}}
+      ]
+    },
+    {
+      "id": "array_growth_clone",
+      "contract": "Push n I64 values ((i*29 + seed*7) % 211)-105, deep-clone the grown array, replace original index zero with 999 when nonempty, and report both sums, clone length, and original final value.",
+      "cases": [
+        {"id": "growth_tiny", "input": {"n": 8, "seed": 5}},
+        {"id": "growth_medium", "input": {"n": 512, "seed": 23}}
+      ]
+    },
+    {
+      "id": "file_processing",
+      "contract": "Read the supplied ASCII LF file, parse one signed decimal I64 per line, then report line count, checked sum, and 1-based index-weighted checked sum. File bytes are generated from ((i*53 + seed*7) % 1000)-500.",
+      "cases": [
+        {"id": "file_tiny", "input": {"lines": 6, "seed": 11}},
+        {"id": "file_medium", "input": {"lines": 256, "seed": 31}}
+      ]
+    }
+  ]
+}

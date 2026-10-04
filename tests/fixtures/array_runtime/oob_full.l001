@@ -1,0 +1,5 @@
+module array_oob_full;
+fn main() -> I32 {
+    let values: Array<I32> = [1, 2];
+    return values[2];
+}

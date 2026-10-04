@@ -1,0 +1,8 @@
+module app;
+
+record Player { health: I64, armor: I64 }
+
+fn main() -> I32 {
+    let player = Player { health: 10 };
+    return 0;
+}

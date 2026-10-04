@@ -1,0 +1,22 @@
+module main;
+
+fn show(index: USize) -> Bool !{io} {
+    let value = std.process.arg(index);
+    match move value {
+        Some(text) => {
+            std.console.print_text(&text);
+            return true;
+        },
+        None => { return false; },
+    }
+}
+
+fn main() -> I32 !{io} {
+    std.console.print_usize(std.process.arg_count());
+    if std.process.arg_count() != 2 { return 1; }
+    if !show(0) { return 2; }
+    if !show(1) { return 3; }
+    if show(2) { return 4; }
+    std.console.eprint_text(&"run\0err");
+    return 0;
+}

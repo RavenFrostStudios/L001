@@ -1,0 +1,25 @@
+module layout;
+
+record Packet { lead: U8, count: I64, flag: Bool }
+enum Choice { Small(I32), Large(I64, U8), Empty }
+record Nested { packet: Packet, choice: Choice, tail: U16 }
+
+fn score(value: Choice) -> I32 {
+    match value {
+        Choice.Small(number) => { return number; },
+        Choice.Large(number, extra) => {
+            return std.num.to_i32_or_trap(number) + std.num.to_i32_or_trap(extra);
+        },
+        Choice.Empty => { return 0; },
+    }
+}
+
+fn main() -> I32 {
+    let packet: Packet = Packet { flag: true, count: 7, lead: 2 };
+    let nested: Nested = Nested { tail: 4, choice: Choice.Large(7, 1), packet: packet };
+    let values: Array<Packet> = [packet];
+    if std.array.len(&values) != 1 || values[0].count != 7 { return 1; }
+    if nested.tail != 4 || score(nested.choice) != 8 { return 2; }
+    if score(Choice.Empty) != 0 { return 3; }
+    return 0;
+}

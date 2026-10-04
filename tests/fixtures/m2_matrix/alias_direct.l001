@@ -1,0 +1,6 @@
+module m2_matrix;
+fn both(a: &mut I32, b: &mut I32) -> I32 { return 0; }
+fn main() -> I32 {
+    var value: I32 = 1;
+    return both(&mut value, &mut value);
+}

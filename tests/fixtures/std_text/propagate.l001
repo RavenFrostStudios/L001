@@ -1,0 +1,19 @@
+module std_text_propagate;
+
+fn decode(bytes: &Array<U8>) -> Result<Text, Utf8Error> {
+    let value = std.text.from_utf8(bytes)?;
+    return Ok(move value);
+}
+
+fn main() -> I32 {
+    let invalid: Array<U8> = [0xFF];
+    let failure = decode(&invalid);
+    match move failure {
+        Ok(_) => { return 1; },
+        Err(reason) => {
+            match reason {
+                Utf8Error.InvalidEncoding => { return 0; },
+            }
+        },
+    }
+}

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L001 runtime harness raw samples v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "measurements"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "measurements": {"type": "array", "items": {"$ref": "#/$defs/sample"}}
+  },
+  "$defs": {
+    "sample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "phase", "iteration", "status", "observed_checksum", "expected_checksum", "fixture_sha256_after", "process", "peak_rss_bytes"],
+      "properties": {
+        "case_id": {"type": "string", "minLength": 1},
+        "phase": {"enum": ["warmup", "measurement"]},
+        "iteration": {"type": "integer", "minimum": 0},
+        "status": {"enum": ["passed", "mismatch", "timeout", "process_error", "input_modified"]},
+        "observed_checksum": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "expected_checksum": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "fixture_sha256_after": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "process": {"$ref": "#/$defs/process"},
+        "peak_rss_bytes": {"type": "null"}
+      }
+    },
+    "process": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["argv", "exit_code", "timed_out", "wall_ns", "stdout", "stderr", "output_truncated"],
+      "properties": {
+        "argv": {"type": "array", "items": {"type": "string"}},
+        "exit_code": {"type": ["integer", "null"]},
+        "timed_out": {"type": "boolean"},
+        "wall_ns": {"type": "integer", "minimum": 0},
+        "stdout": {"type": "string"},
+        "stderr": {"type": "string"},
+        "output_truncated": {"type": "boolean"}
+      }
+    }
+  }
+}

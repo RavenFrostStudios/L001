@@ -1,0 +1,4 @@
+module app.calc;
+
+
+pub fn fail() -> I32 { return 1 / 0; }

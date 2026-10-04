@@ -1,0 +1,28 @@
+module app;
+
+enum SearchOutcome {
+    Found(USize),
+    Missing,
+}
+
+const default_limit: I64 = 100;
+
+fn found_index(outcome: SearchOutcome) -> Option<USize> {
+    match outcome {
+        SearchOutcome.Found(index) => { return Some(index); },
+        SearchOutcome.Missing => { return None; },
+    }
+}
+
+fn main() -> I32 {
+    let first: Option<USize> = found_index(SearchOutcome.Found(7));
+    match first {
+        Some(index) => { if index != 7 { return 1; } },
+        None => { return 2; },
+    }
+    let second: Option<USize> = found_index(SearchOutcome.Missing);
+    match second {
+        Some(index) => { return 3; },
+        None => { return 0; },
+    }
+}

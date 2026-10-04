@@ -1,0 +1,55 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+
+module distance_demo;
+
+fn distance(size: USize) -> USize {
+    var right: Array<USize> = [];
+    std.array.reserve(&mut right, size);
+    for j in 0 .. size {
+        std.array.push(&mut right, (j * 53 + j / 11 + 7) % 251);
+    }
+
+    var row: Array<USize> = [];
+    let count: USize = size + 1;
+    std.array.reserve(&mut row, count);
+    for j in 0 .. count {
+        std.array.push(&mut row, j);
+    }
+
+    for i in 1 .. count {
+        let position = i - 1;
+        let token = (position * 73 + position / 17 + 19) % 251;
+        var diagonal: USize = position;
+        row[0] = i;
+        for j in 1 .. count {
+            let above = row[j];
+            let left = row[j - 1];
+            let cost: USize = if token == right[j - 1] { 0 } else { 1 };
+            var best = diagonal + cost;
+            if above + 1 < best { best = above + 1; }
+            if left + 1 < best { best = left + 1; }
+            row[j] = best;
+            diagonal = above;
+        }
+    }
+    return row[size];
+}
+
+fn main() -> I32 !{io} {
+    let argument = std.process.arg(0);
+    match move argument {
+        Some(text) => {
+            let parsed = std.num.parse_usize(&text);
+            match parsed {
+                Ok(size) => {
+                    if size == 0 || size > 10000 { return 2; }
+                    std.console.print_usize(distance(size));
+                    return 0;
+                },
+                Err(_) => { return 2; },
+            }
+        },
+        None => { return 2; },
+    }
+}

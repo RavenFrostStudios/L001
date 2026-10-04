@@ -1,0 +1,25 @@
+module scalars;
+fn i8_min() -> I8 { return -128; }
+fn i8_minus_one() -> I8 { return -1; }
+fn i16_min() -> I16 { return -32768; }
+fn i32_min() -> I32 { return -2147483648; }
+fn i64_min() -> I64 { return -9223372036854775808; }
+fn u8_max() -> U8 { return 255; }
+fn u16_max() -> U16 { return 65535; }
+fn u32_max() -> U32 { return 4294967295; }
+fn u64_max() -> U64 { return 18446744073709551615; }
+fn usize_max() -> USize { return 18446744073709551615; }
+fn yes() -> Bool { return true; }
+fn no() -> Bool { return false; }
+fn nothing() -> Unit { return; }
+fn unit_literal() -> Unit { return (); }
+fn infer_i64() -> I64 { let value = 42; return value; }
+fn infer_bool() -> Bool { let value = true; return value; }
+fn explicit_i8() -> I8 { let value: I8 = 127; return value; }
+fn identity_i8(value: I8) -> I8 { return value; }
+fn main() -> I32 {
+    let flag = yes();
+    let empty = nothing();
+    let number: I8 = identity_i8(7);
+    return 0;
+}

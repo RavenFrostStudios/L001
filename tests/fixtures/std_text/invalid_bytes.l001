@@ -1,0 +1,27 @@
+module std_text_invalid;
+
+fn invalid(bytes: &Array<U8>) -> Bool {
+    let decoded = std.text.from_utf8(bytes);
+    match move decoded {
+        Ok(_) => { return false; },
+        Err(reason) => {
+            match reason {
+                Utf8Error.InvalidEncoding => { return true; },
+            }
+        },
+    }
+}
+
+fn main() -> I32 {
+    let lone: Array<U8> = [0x80];
+    let truncated: Array<U8> = [0xE2, 0x82];
+    let surrogate: Array<U8> = [0xED, 0xA0, 0x80];
+    let overlong: Array<U8> = [0xC0, 0x80];
+    let invalid_after_nul: Array<U8> = [0, 0xFF];
+    if !invalid(&lone) { return 1; }
+    if !invalid(&truncated) { return 2; }
+    if !invalid(&surrogate) { return 3; }
+    if !invalid(&overlong) { return 4; }
+    if !invalid(&invalid_after_nul) { return 5; }
+    return 0;
+}

@@ -1,0 +1,3 @@
+module bad;
+fn value() -> I8 { let number = 1; return number; }
+fn main() -> I32 { return 0; }

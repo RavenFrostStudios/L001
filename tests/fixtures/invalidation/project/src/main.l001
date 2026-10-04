@@ -1,0 +1,6 @@
+module app;
+import app.lib;
+
+fn main() -> I32 {
+    return app.lib.twice(4) - 8;
+}

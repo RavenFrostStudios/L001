@@ -1,0 +1,29 @@
+module floating;
+fn add32(a: F32, b: F32) -> F32 { return a + b; }
+fn literal_left32(a: F32) -> F32 { return 1.0 + a; }
+fn literal_compare32(a: F32) -> Bool { return 1.0 == a; }
+fn sub32(a: F32, b: F32) -> F32 { return a - b; }
+fn mul32(a: F32, b: F32) -> F32 { return a * b; }
+fn div32(a: F32, b: F32) -> F32 { return a / b; }
+fn add64(a: F64, b: F64) -> F64 { return a + b; }
+fn sub64(a: F64, b: F64) -> F64 { return a - b; }
+fn mul64(a: F64, b: F64) -> F64 { return a * b; }
+fn div64(a: F64, b: F64) -> F64 { return a / b; }
+fn neg32(a: F32) -> F32 { return -a; }
+fn neg64(a: F64) -> F64 { return -a; }
+fn literal32() -> F32 { return 0.1; }
+fn literal64() -> F64 { return 1e2; }
+fn nan64() -> F64 { return 0.0 / 0.0; }
+fn inf64() -> F64 { return 1.0 / 0.0; }
+fn negative_zero() -> F64 { return -0.0; }
+fn eq64(a: F64, b: F64) -> Bool { return a == b; }
+fn ne64(a: F64, b: F64) -> Bool { return a != b; }
+fn lt64(a: F64, b: F64) -> Bool { return a < b; }
+fn le64(a: F64, b: F64) -> Bool { return a <= b; }
+fn gt64(a: F64, b: F64) -> Bool { return a > b; }
+fn ge64(a: F64, b: F64) -> Bool { return a >= b; }
+fn eq32(a: F32, b: F32) -> Bool { return a == b; }
+fn ne32(a: F32, b: F32) -> Bool { return a != b; }
+fn regroup(a: F64, b: F64, c: F64) -> F64 { return a + b + c; }
+fn contract(a: F64, b: F64, c: F64) -> F64 { return a * b + c; }
+fn main() -> I32 { return 0; }

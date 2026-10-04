@@ -1,0 +1,20 @@
+module std_text_unicode;
+
+fn main() -> I32 {
+    var bytes: Array<U8> = [0xC3, 0xA9, 0, 0xF0, 0x9F, 0x98, 0x80];
+    let decoded = std.text.from_utf8(&bytes);
+    match move decoded {
+        Ok(value) => {
+            bytes[0] = 65;
+            if std.text.byte_len(&value) != 7 { return 1; }
+            if !std.text.equals(&value, &"é\0😀") { return 2; }
+            let clone = std.text.clone(&value);
+            if !std.text.equals(&value, &clone) { return 3; }
+            let joined = std.text.concat(&clone, &"!");
+            if std.text.byte_len(&joined) != 8 { return 4; }
+            if !std.text.equals(&joined, &"é\0😀!") { return 5; }
+            return 0;
+        },
+        Err(_) => { return 6; },
+    }
+}

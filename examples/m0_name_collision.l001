@@ -1,0 +1,9 @@
+module app;
+
+fn identity(tmp_0: I32) -> I32 {
+    return tmp_0;
+}
+
+fn main() -> I32 {
+    return identity(7);
+}

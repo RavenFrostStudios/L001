@@ -1,0 +1,11 @@
+module cleanup;
+record Inner { first: Text, second: Text }
+record Outer { head: Text, inner: Inner, tail: Text }
+fn main() -> I32 {
+    let value: Outer = Outer {
+        head: "head",
+        inner: Inner { first: "first", second: "second" },
+        tail: "tail"
+    };
+    return 0;
+}

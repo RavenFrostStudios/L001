@@ -1,0 +1,6 @@
+module m2_matrix;
+fn main() -> I32 {
+    let value: Result<I32, I32> = Ok(1);
+    move value;
+    return 0;
+}

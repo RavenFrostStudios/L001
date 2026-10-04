@@ -1,0 +1,18 @@
+module question_mark;
+
+enum Either { Left(Text), Right(Text) }
+
+fn examine(value: Either) -> I32 {
+    match move value {
+        Either.Left(text) => {
+            return std.num.to_i32_or_trap(std.text.byte_len(&text));
+        },
+        _ => { return 5; },
+    }
+}
+
+fn main() -> I32 {
+    let left: Either = Either.Left("yes");
+    let right: Either = Either.Right("wildcard");
+    return examine(move left) + examine(move right) - 8;
+}

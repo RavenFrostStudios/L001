@@ -1,0 +1,17 @@
+module question_mark;
+
+fn main() -> I32 {
+    var count: I32 = 0;
+    while count < 2 {
+        let outcome: Option<Text> = Some("tick");
+        match move outcome {
+            Some(payload) => {
+                count = count + 1;
+                if count < 2 { continue; }
+                break;
+            },
+            None => { break; },
+        }
+    }
+    return count - 2;
+}

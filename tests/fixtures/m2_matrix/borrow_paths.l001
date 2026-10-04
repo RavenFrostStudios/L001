@@ -1,0 +1,17 @@
+module m2_matrix;
+record Counter { total: I32 }
+
+fn read(value: &Counter) -> I32 { return value.total; }
+fn relay(value: &Counter) -> I32 { return read(value); }
+fn bump(value: &mut Counter) -> Unit {
+    value.total = value.total + 1;
+    return;
+}
+fn forward(value: &mut Counter) -> Unit { bump(value); return; }
+
+fn main() -> I32 {
+    var counter: Counter = Counter { total: 1 };
+    for i in 0 .. 3 { forward(&mut counter); }
+    if relay(&counter) != 4 { return 1; }
+    return 0;
+}

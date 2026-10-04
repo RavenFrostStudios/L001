@@ -1,0 +1,10 @@
+module m2_matrix;
+fn both(a: &Array<I32>, b: I32) -> I32 { return 0; }
+fn grow(value: &mut Array<I32>) -> I32 {
+    std.array.push(value, 2);
+    return 0;
+}
+fn main() -> I32 {
+    var values: Array<I32> = [1];
+    return both(&values, grow(&mut values));
+}

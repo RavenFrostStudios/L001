@@ -1,0 +1,10 @@
+module borrows;
+fn read(value: &I32) -> I32 { return value; }
+fn twice(value: &I32) -> I32 { return read(value) + read(&value); }
+fn bump(value: &mut I32) -> Unit { value = value + 1; return; }
+fn forward(value: &mut I32) -> Unit { bump(value); return; }
+fn main() -> I32 {
+    var number: I32 = 5;
+    forward(&mut number);
+    return twice(&number);
+}

@@ -1,0 +1,5 @@
+module app;
+
+fn main() -> I32 {
+    return -2147483648 / -1;
+}

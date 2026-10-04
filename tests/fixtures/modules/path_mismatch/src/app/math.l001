@@ -1,0 +1,2 @@
+module app.wrong;
+pub fn value() -> I32 { return 0; }

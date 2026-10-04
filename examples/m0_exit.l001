@@ -1,0 +1,9 @@
+module app;
+
+fn twice(value: I32) -> I32 {
+    return value * 2;
+}
+
+fn main() -> I32 {
+    return twice(21) + 1;
+}

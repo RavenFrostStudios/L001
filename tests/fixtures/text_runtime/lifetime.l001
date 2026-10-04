@@ -1,0 +1,15 @@
+module text_lifetime;
+
+fn forward(value: Text) -> Text { return move value; }
+fn clone_ref(value: &Text) -> Text { return std.text.clone(value); }
+
+fn main() -> I32 {
+    let first: Text = "a\0";
+    let second: Text = "é";
+    let joined: Text = std.text.concat(&first, &second);
+    let shared: Text = clone_ref(&joined);
+    let moved: Text = forward(move shared);
+    if std.text.byte_len(&moved) != 4 { return 1; }
+    if !std.text.equals(&joined, &moved) { return 2; }
+    return 0;
+}

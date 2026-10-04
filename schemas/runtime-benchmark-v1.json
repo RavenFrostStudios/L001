@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L001 runtime harness report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "status", "full_runtime_memory_results", "claims", "manifest_sha256", "environment", "parameters", "implementation", "cases", "raw_results"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "status": {"enum": ["unrun_no_execute", "validation_passed", "validation_failed", "build_failed"]},
+    "full_runtime_memory_results": {"const": "unrun_separate_gate"},
+    "claims": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["performance", "memory"],
+      "properties": {
+        "performance": {"type": "array", "maxItems": 0},
+        "memory": {"type": "array", "maxItems": 0}
+      }
+    },
+    "manifest_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "environment": {"$ref": "#/$defs/environment"},
+    "parameters": {"$ref": "#/$defs/parameters"},
+    "implementation": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/implementation"}]},
+    "cases": {"type": "array", "items": {"$ref": "#/$defs/case"}},
+    "raw_results": {"const": "raw.json"}
+  },
+  "$defs": {
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platform", "machine", "processor", "cpu_count", "python_version", "memory_method"],
+      "properties": {
+        "platform": {"type": "string", "minLength": 1},
+        "machine": {"type": "string"},
+        "processor": {"type": "string"},
+        "cpu_count": {"type": ["integer", "null"]},
+        "python_version": {"type": "string", "minLength": 1},
+        "memory_method": {"const": "unmeasured_harness_validation"}
+      }
+    },
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["warmup", "repeats", "timeout_ms", "case_ids"],
+      "properties": {
+        "warmup": {"type": "integer", "minimum": 0},
+        "repeats": {"type": "integer", "minimum": 1},
+        "timeout_ms": {"type": "integer", "minimum": 1},
+        "case_ids": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "language", "algorithm_revision", "version", "flags", "source_hashes", "version_command", "run_command", "build"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "language": {"type": "string", "minLength": 1},
+        "algorithm_revision": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1},
+        "flags": {"type": "array", "items": {"type": "string"}},
+        "source_hashes": {"type": "object"},
+        "version_command": {"type": "array", "items": {"type": "string"}},
+        "run_command": {"type": "array", "items": {"type": "string"}},
+        "build": {"$ref": "#/$defs/build"}
+      }
+    },
+    "build": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "wall_ns", "argv", "exit_code", "stdout", "stderr"],
+      "properties": {
+        "status": {"enum": ["ok", "failed", "not_required"]},
+        "wall_ns": {"type": ["integer", "null"], "minimum": 0},
+        "argv": {"type": "array", "items": {"type": "string"}},
+        "exit_code": {"type": ["integer", "null"]},
+        "stdout": {"type": "string"},
+        "stderr": {"type": "string"}
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["case_id", "workload", "input", "input_sha256", "input_bytes", "fixture_sha256", "expected_checksum", "status", "warmup_count", "repeat_count", "median_ns_rounded", "spread_ns"],
+      "properties": {
+        "case_id": {"type": "string", "minLength": 1},
+        "workload": {"enum": ["checked_accumulation", "packed_traversal", "heapsort", "text_concat", "array_growth_clone", "file_processing"]},
+        "input": {"type": "object"},
+        "input_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "input_bytes": {"type": "integer", "minimum": 0},
+        "fixture_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"},
+        "expected_checksum": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "status": {"enum": ["unrun", "passed", "failed"]},
+        "warmup_count": {"type": "integer", "minimum": 0},
+        "repeat_count": {"type": "integer", "minimum": 0},
+        "median_ns_rounded": {"type": ["integer", "null"], "minimum": 0},
+        "spread_ns": {"type": ["integer", "null"], "minimum": 0}
+      }
+    }
+  }
+}

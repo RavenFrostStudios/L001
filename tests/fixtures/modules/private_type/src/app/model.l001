@@ -1,0 +1,2 @@
+module app.model;
+record Secret { count: I32 }
