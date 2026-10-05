@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -17,7 +18,7 @@ run_case() {
         executable="$tmp/probe-$profile"
         local flags=()
         [[ "$profile" == release ]] && flags+=(--release)
-        "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc gcc "${flags[@]}"
+        "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         status=0
         "$executable" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
         [[ "$status" -eq "$expected" && ! -s "$tmp/stderr" ]] || {
@@ -80,12 +81,12 @@ fn main() -> I32 { let item: Item = Item { text: "owned", count: 9 };
 rg -q 'typedef struct \{ const unsigned char \*data; size_t length; l001_text_owner \*owner; \} l001_text;' "$tmp/moves.c"
 rg -q 'l001_text\)\{\(const unsigned char\*\).*NULL\}' "$tmp/moves.c"
 rg -q 'l001_text_owner \*owner = .*malloc\(' "$tmp/moves.c"
-gcc -std=c17 -O1 -fsanitize=undefined -fno-sanitize-recover=all "$tmp/moves.c" -o "$tmp/moves-ubsan"
+l001_native_cc -std=c17 -O1 -fsanitize=undefined -fno-sanitize-recover=all "$tmp/moves.c" -o "$tmp/moves-ubsan"
 status=0
 "$tmp/moves-ubsan" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
 [[ "$status" -eq 7 && ! -s "$tmp/stderr" ]]
 count=$((count + 1))
-gcc -std=c17 -O1 -DL001_TEST_TEXT_ALLOC_TRACE "$tmp/moves.c" -o "$tmp/moves-literal-trace"
+l001_native_cc -std=c17 -O1 -DL001_TEST_TEXT_ALLOC_TRACE "$tmp/moves.c" -o "$tmp/moves-literal-trace"
 status=0
 "$tmp/moves-literal-trace" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
 [[ "$status" -eq 7 && ! -s "$tmp/stderr" ]]
@@ -94,7 +95,7 @@ count=$((count + 1))
 expect_error() {
     local fragment="$1" source="$2" status=0
     printf 'module invalid;\n%s\n' "$source" > "$tmp/invalid.l001"
-    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc gcc \
+    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc "${L001_TEST_CC:-gcc}" \
         >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
     [[ "$status" -eq 1 && ! -e "$tmp/invalid-exe" && ! -e "$tmp/invalid-exe.c" ]] &&
         rg -Fq "$fragment" "$tmp/stderr" &&

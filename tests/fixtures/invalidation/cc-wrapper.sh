@@ -7,4 +7,7 @@ for argument in "$@"; do
         break
     fi
 done
-exec gcc "$@"
+cc="${L001_TEST_CC:-gcc}"
+flags=()
+[[ "${cc##*/}" == *clang* ]] && flags=(-fuse-ld=lld)
+exec "$cc" "${flags[@]}" "$@"

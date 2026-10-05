@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 fixtures="$root/tests/fixtures/m2_matrix"
@@ -15,7 +16,7 @@ run_positive() {
     local name="$1" profile="$2" expected_trace="$3" status=0 optimize=-O0
     local flags=() binary="$tmp/$name-$profile"
     if [[ "$profile" == release ]]; then flags+=(--release); optimize=-O2; fi
-    "$tmp/l001c" build "$fixtures/$name.l001" -o "$binary" --cc gcc "${flags[@]}"
+    "$tmp/l001c" build "$fixtures/$name.l001" -o "$binary" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     "$binary" >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 0 && ! -s "$tmp/out" && ! -s "$tmp/err" ]] || {
         echo "M2 matrix $name ($profile): unexpected output or exit $status" >&2
@@ -25,7 +26,7 @@ run_positive() {
     count=$((count + 1))
 
     if [[ "$expected_trace" != - ]]; then
-        gcc -std=c17 "$optimize" -DL001_TEST_DROP_TRACE "$binary.c" -o "$tmp/traced"
+        l001_native_cc -std=c17 "$optimize" -DL001_TEST_DROP_TRACE "$binary.c" -o "$tmp/traced"
         status=0
         "$tmp/traced" >"$tmp/out" 2>"$tmp/err" || status=$?
         [[ "$status" -eq 0 && ! -s "$tmp/out" && "$(<"$tmp/err")" == "$expected_trace" ]] || {
@@ -41,7 +42,7 @@ run_trap() {
     local name="$1" profile="$2" expected="$3" status=0
     local flags=() binary="$tmp/$name-$profile"
     [[ "$profile" == release ]] && flags+=(--release)
-    "$tmp/l001c" build "$fixtures/$name.l001" -o "$binary" --cc gcc "${flags[@]}"
+    "$tmp/l001c" build "$fixtures/$name.l001" -o "$binary" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     "$binary" >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 101 && ! -s "$tmp/out" && "$(<"$tmp/err")" == "$expected" ]] || {
         echo "M2 matrix $name ($profile): wrong trap or exit $status" >&2
@@ -54,7 +55,7 @@ run_trap() {
 run_text_trace() {
     local profile="$1" optimize=-O0 status=0 i
     [[ "$profile" == release ]] && optimize=-O2
-    gcc -std=c17 "$optimize" -DL001_TEST_DROP_TRACE \
+    l001_native_cc -std=c17 "$optimize" -DL001_TEST_DROP_TRACE \
         "$tmp/text_paths-$profile.c" -o "$tmp/text-traced"
     "$tmp/text-traced" >"$tmp/out" 2>"$tmp/err" || status=$?
     for ((i = 0; i < 4; i++)); do
@@ -86,7 +87,7 @@ done
 expect_error() {
     local name="$1" expected="$2" status=0
     local binary="$tmp/rejected-$name"
-    "$tmp/l001c" build "$fixtures/$name.l001" -o "$binary" --cc gcc \
+    "$tmp/l001c" build "$fixtures/$name.l001" -o "$binary" --cc "${L001_TEST_CC:-gcc}" \
         >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 1 && ! -e "$binary" && ! -e "$binary.c" ]] &&
         rg -Fq "$expected" "$tmp/err" &&

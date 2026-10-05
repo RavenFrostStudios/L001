@@ -288,11 +288,16 @@ def main():
             for key in ("prompt_tokens", "completion_tokens", "reasoning_tokens",
                         "tool_calls", "tool_time_ms", "model_time_ms", "human_time_ms")}
         gcc_probe = invoke(["gcc", "--version"], b"", ROOT, 5000)
+        native_cc = os.environ.get("L001_TEST_CC", "gcc")
+        native_probe = invoke([native_cc, "--version"], b"", ROOT, 5000)
+        native_family = "clang" if "clang" in Path(native_cc).name else "gcc"
         environment = {"platform": platform.platform(), "python": platform.python_version(),
                        "gcc_version": gcc_probe["stdout"].splitlines()[0] if gcc_probe["exit_code"] == 0 else None,
                        "compiler_sha256": hashlib.sha256(args.compiler.read_bytes()).hexdigest() if args.compiler and args.compiler.is_file() else None,
                        "manifest_sha256": hashlib.sha256(args.manifest.read_bytes()).hexdigest(),
-                       "native_profiles": ["gcc debug", "gcc release"],
+                       "native_compiler": native_cc,
+                       "native_compiler_version": native_probe["stdout"].splitlines()[0] if native_probe["exit_code"] == 0 else None,
+                       "native_profiles": [native_family + " debug", native_family + " release"],
                        "adapter_command": [str(args.adapter_command), *args.adapter_arg] if args.adapter_command else None,
                        "model_settings": args.model_settings,
                        "timeout_ms": args.timeout_ms}

@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 
-from evidence import (DEFAULT_MANIFEST, ROOT, EvidenceError, execute_plan,
+from evidence import (DEFAULT_CATALOG, DEFAULT_MANIFEST, ROOT, EvidenceError, execute_plan,
                       read_json, validate_manifest, validate_plan,
                       write_json_atomic)
 
@@ -61,6 +61,60 @@ class EvidenceSelfTests(unittest.TestCase):
         self.validate()
         self.assertTrue(all(gate["status"] == "unrun" for gate in self.manifest["gates"]))
         self.assertEqual(len(self.manifest["gates"]), 8)
+
+    def test_gate_catalog_is_not_a_playlist(self):
+        catalog = read_json(DEFAULT_CATALOG)
+        self.assertEqual(set(catalog), {"version", "gates"})
+        for gate in catalog["gates"]:
+            self.assertEqual(set(gate), {"id", "createdBy", "verifierCommand"})
+
+    def test_wrong_owner_rejects(self):
+        self.gate()["createdBy"] = "unrelated-owner"
+        with self.assertRaisesRegex(EvidenceError, "ownership mismatch"):
+            self.validate()
+
+    def test_wrong_verifier_command_rejects(self):
+        self.gate()["verifierCommand"] = "bash tests/unrelated.sh"
+        with self.assertRaisesRegex(EvidenceError, "command mismatch"):
+            self.validate()
+
+    def test_missing_catalog_gate_rejects(self):
+        catalog = read_json(DEFAULT_CATALOG)
+        catalog["gates"].pop()
+        path = self.base / "catalog.json"
+        write_json_atomic(path, catalog)
+        with self.assertRaisesRegex(EvidenceError, "manifest mismatch"):
+            validate_manifest(self.manifest, self.manifest_path, path)
+
+    def test_duplicate_catalog_gate_rejects(self):
+        catalog = read_json(DEFAULT_CATALOG)
+        catalog["gates"].append(catalog["gates"][0])
+        path = self.base / "catalog.json"
+        write_json_atomic(path, catalog)
+        with self.assertRaisesRegex(EvidenceError, "duplicate catalog"):
+            validate_manifest(self.manifest, self.manifest_path, path)
+
+    def test_playlists_always_ignored(self):
+        repository = self.base / "ignore-probe"
+        repository.mkdir()
+        initialized = subprocess.run(["git", "init", "-q", str(repository)],
+                                     capture_output=True, text=True)
+        self.assertEqual(initialized.returncode, 0, initialized.stderr)
+        (repository / ".gitignore").write_text((ROOT / ".gitignore").read_text())
+        names = ["codexbell.playlist.json", "codexbell.phase-6.json",
+                 "nested/codexbell.verifiers.json", ".codexbell.playlist.json"]
+        checked = subprocess.run(["git", "-C", str(repository), "check-ignore",
+                                  "--no-index", "--stdin"], input="\n".join(names) + "\n",
+                                 capture_output=True, text=True)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertEqual(checked.stdout.splitlines(), names)
+
+    def test_no_tracked_bell_files(self):
+        tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--full-name"],
+                                 capture_output=True, text=True)
+        self.assertEqual(tracked.returncode, 0, tracked.stderr)
+        self.assertFalse([name for name in tracked.stdout.split("\0") if name and
+                          Path(name).name.lower().startswith(("codexbell", ".codexbell"))])
 
     def test_success_fixture_has_complete_evidence(self):
         record = self.execute()

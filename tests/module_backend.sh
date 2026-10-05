@@ -19,7 +19,7 @@ for fixture in "$root/tests/fixtures/modules/basic" "$fixtures/identifiers"; do
         [[ "$profile" == release ]] && flags+=(--release)
         name="$(basename "$fixture")-$profile"
         binary="$tmp/$name"
-        "$tmp/l001c" build "$fixture/src/main.l001" -o "$binary" --cc gcc "${flags[@]}"
+        "$tmp/l001c" build "$fixture/src/main.l001" -o "$binary" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         "$binary"
         [[ -f "$binary.c" && -f "$binary.units/l001_runtime.h" &&
            -f "$binary.units/l001_modules.h" ]]
@@ -40,13 +40,13 @@ done
 
 mkdir -p "$tmp/path with spaces"
 "$tmp/l001c" build "$root/tests/fixtures/modules/basic/src/main.l001" \
-    -o "$tmp/path with spaces/program" --cc gcc
+    -o "$tmp/path with spaces/program" --cc "${L001_TEST_CC:-gcc}"
 "$tmp/path with spaces/program"
 [[ -f "$tmp/path with spaces/program.c" &&
    -f "$tmp/path with spaces/program.units/l001_modules.h" ]]
 count=$((count + 1))
 
-"$tmp/l001c" build "$fixtures/trap/src/main.l001" -o "$tmp/trap" --cc gcc
+"$tmp/l001c" build "$fixtures/trap/src/main.l001" -o "$tmp/trap" --cc "${L001_TEST_CC:-gcc}"
 status=0
 "$tmp/trap" >"$tmp/out" 2>"$tmp/err" || status=$?
 [[ "$status" -eq 101 ]] && rg -q '^L001 runtime trap at source line 4$' "$tmp/err"
@@ -56,7 +56,7 @@ for profile in debug release; do
     flags=()
     [[ "$profile" == release ]] && flags+=(--release)
     "$tmp/l001c" build "$fixtures/order/src/main.l001" -o "$tmp/order-$profile" \
-        --cc gcc "${flags[@]}"
+        --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     status=0
     "$tmp/order-$profile" >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 101 ]] && rg -q '^L001 runtime trap at source line 4$' "$tmp/err"
@@ -66,7 +66,7 @@ done
 mkdir -p "$tmp/copied/src/app"
 cp "$fixtures/identifiers/src/main.l001" "$tmp/copied/src/main.l001"
 cp "$fixtures/identifiers/src/app/"*.l001 "$tmp/copied/src/app/"
-"$tmp/l001c" build "$tmp/copied/src/main.l001" -o "$tmp/copied-output" --cc gcc
+"$tmp/l001c" build "$tmp/copied/src/main.l001" -o "$tmp/copied-output" --cc "${L001_TEST_CC:-gcc}"
 cmp -s "$tmp/identifiers-debug.c" "$tmp/copied-output.c"
 for file in "$tmp/identifiers-debug.units/"*; do
     cmp -s "$file" "$tmp/copied-output.units/$(basename "$file")"
@@ -74,7 +74,7 @@ done
 count=$((count + 1))
 
 status=0
-"$tmp/l001c" build "$fixtures/injection/src/main.l001" -o "$tmp/injected" --cc gcc \
+"$tmp/l001c" build "$fixtures/injection/src/main.l001" -o "$tmp/injected" --cc "${L001_TEST_CC:-gcc}" \
     >"$tmp/out" 2>"$tmp/err" || status=$?
 [[ "$status" -eq 1 && ! -e "$tmp/injected.c" && ! -e "$tmp/injected.units" &&
    ! -e "$tmp/PWNED" ]] && rg -q 'L001-SYN' "$tmp/err"

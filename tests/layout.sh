@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -13,7 +14,7 @@ for profile in debug release; do
     flags=() optimize=-O0
     if [[ "$profile" == release ]]; then flags+=(--release); optimize=-O2; fi
     "$tmp/l001c" build "$root/tests/fixtures/layout/aggregates.l001" \
-        -o "$tmp/generated" --cc gcc "${flags[@]}"
+        -o "$tmp/generated" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     "$tmp/generated" >"$tmp/out" 2>"$tmp/err"
     [[ ! -s "$tmp/out" && ! -s "$tmp/err" ]] || {
         echo "layout generated program failed ($profile)" >&2
@@ -30,7 +31,7 @@ for profile in debug release; do
 
     array_type="$(rg -o -m1 'l001_array_[0-9]+' "$tmp/generated.c")"
     [[ "$array_type" =~ ^l001_array_[0-9]+$ ]]
-    gcc -std=c17 "$optimize" \
+    l001_native_cc -std=c17 "$optimize" \
         -DL001_ARRAY_TYPE="$array_type" -I "$tmp" \
         "$root/tests/fixtures/layout/layout_probe.c" -o "$tmp/layout-probe"
     "$tmp/layout-probe" >"$tmp/out" 2>"$tmp/err"
@@ -54,7 +55,7 @@ done
 expect_error() {
     local fixture="$1" fragment="$2" status=0 binary="$tmp/rejected-$1"
     "$tmp/l001c" build "$root/tests/fixtures/layout/$fixture.l001" \
-        -o "$binary" --cc gcc >"$tmp/out" 2>"$tmp/err" || status=$?
+        -o "$binary" --cc "${L001_TEST_CC:-gcc}" >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 1 && ! -e "$binary" && ! -e "$binary.c" ]] &&
         rg -Fq "$fragment" "$tmp/err" &&
         [[ "$(<"$tmp/err")" =~ :[1-9][0-9]*:[1-9][0-9]*:[[:space:]]error ]] || {

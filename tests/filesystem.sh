@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -14,7 +15,7 @@ for profile in debug release; do
     optimize=-O0
     if [[ "$profile" == release ]]; then flags+=(--release); optimize=-O2; fi
     "$tmp/l001c" build "$root/tests/fixtures/filesystem/roundtrip.l001" \
-        -o "$tmp/roundtrip-$profile" --cc gcc "${flags[@]}"
+        -o "$tmp/roundtrip-$profile" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     target="$tmp/roundtrip-$profile-é with space.bin"
     "$tmp/roundtrip-$profile" "$target" >"$tmp/out" 2>"$tmp/err"
     [[ ! -s "$tmp/out" && ! -s "$tmp/err" ]] || {
@@ -29,8 +30,8 @@ for profile in debug release; do
     count=$((count + 1))
 
     "$tmp/l001c" build "$root/tests/fixtures/filesystem/allocation_failure.l001" \
-        -o "$tmp/alloc-$profile" --cc gcc "${flags[@]}"
-    gcc -std=c17 "$optimize" -DL001_TEST_TEXT_FAIL_ALLOC \
+        -o "$tmp/alloc-$profile" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
+    l001_native_cc -std=c17 "$optimize" -DL001_TEST_TEXT_FAIL_ALLOC \
         "$tmp/alloc-$profile.c" -o "$tmp/alloc-fault-$profile"
     printf 'input' >"$tmp/input.txt"
     (
@@ -45,7 +46,7 @@ for profile in debug release; do
     count=$((count + 1))
 
     "$tmp/l001c" build "$root/tests/fixtures/filesystem/errors.l001" \
-        -o "$tmp/errors-$profile" --cc gcc "${flags[@]}"
+        -o "$tmp/errors-$profile" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     mkdir -p "$tmp/directory-$profile"
     printf '\377\0' >"$tmp/invalid-$profile.bin"
     printf 'sentinel' >"$tmp/prefix-$profile"
@@ -63,7 +64,7 @@ done
 expect_error() {
     local fragment="$1" source="$2" status=0
     printf 'module invalid;\n%s\n' "$source" >"$tmp/invalid.l001"
-    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc gcc \
+    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc "${L001_TEST_CC:-gcc}" \
         >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 1 && ! -e "$tmp/invalid-exe" && ! -e "$tmp/invalid-exe.c" ]] &&
         rg -Fq "$fragment" "$tmp/err" &&

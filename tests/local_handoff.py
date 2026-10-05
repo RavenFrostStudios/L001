@@ -87,6 +87,10 @@ def main():
                 for name, job in jobs.items()}
     require("bash tests/all.sh" in commands["linux-gcc-clean-checkout"],
             "clean checkout must run the counted GCC suite")
+    for name in ("linux-gcc-clean-checkout", "linux-sanitized-compiler-probe"):
+        require(any("apt-get install" in step.get("run", "") and
+                    "ripgrep" in step["run"] for step in jobs[name]["steps"]),
+                f"{name} must install the suite's ripgrep dependency")
     require("cmake --preset debug" in commands["linux-gcc-clean-checkout"],
             "clean checkout does not use the debug preset")
     require("doctor --cc clang" in commands["linux-clang-lld-probe"] and

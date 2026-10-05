@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -16,7 +17,7 @@ run_ok() {
         local flags=()
         [[ "$profile" == release ]] && flags+=(--release)
         "$tmp/l001c" build "$tmp/probe.l001" -o "$tmp/probe-$profile" \
-            --cc gcc "${flags[@]}" >"$tmp/build-out" 2>"$tmp/build-err" || {
+            --cc "${L001_TEST_CC:-gcc}" "${flags[@]}" >"$tmp/build-out" 2>"$tmp/build-err" || {
             cat "$tmp/build-err" >&2
             exit 1
         }
@@ -46,7 +47,7 @@ expect_error() {
 }
 
 "$tmp/l001c" build "$root/tests/fixtures/std_num/smoke.l001" \
-    -o "$tmp/smoke" --cc gcc
+    -o "$tmp/smoke" --cc "${L001_TEST_CC:-gcc}"
 "$tmp/smoke"
 count=$((count + 1))
 "$tmp/l001c" check "$root/tests/fixtures/std_num/costs.l001" \
@@ -191,8 +192,8 @@ fn main() -> I32 {
 }'
 
 "$tmp/l001c" build "$root/tests/fixtures/std_num/sanitized.l001" \
-    -o "$tmp/sanitized-source" --cc gcc
-gcc -std=c17 -O2 -fno-fast-math -ffp-contract=off \
+    -o "$tmp/sanitized-source" --cc "${L001_TEST_CC:-gcc}"
+l001_native_cc -std=c17 -O2 -fno-fast-math -ffp-contract=off \
     -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all \
     "$tmp/sanitized-source.c" -o "$tmp/sanitized"
 "$tmp/sanitized" >"$tmp/stdout" 2>"$tmp/stderr"

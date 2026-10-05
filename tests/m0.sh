@@ -9,7 +9,7 @@ trap 'rm -rf "$test_dir"' EXIT
 
 bash "$(dirname "$0")/build_compiler.sh" "$test_dir/l001c"
 compiler="$test_dir/l001c"
-native_cc="${L001_TEST_CC:-clang}"
+native_cc="${L001_TEST_CC:-gcc}"
 case_count=0
 
 expect_status() {

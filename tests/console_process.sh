@@ -13,7 +13,7 @@ for profile in debug release; do
     flags=()
     [[ "$profile" == release ]] && flags+=(--release)
     "$tmp/l001c" build "$root/tests/fixtures/console_process/streams.l001" \
-        -o "$tmp/streams-$profile" --cc gcc "${flags[@]}"
+        -o "$tmp/streams-$profile" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     "$tmp/streams-$profile" >"$tmp/out" 2>"$tmp/err"
     printf '%s\n%s\n' '-42' '18446744073709551615' >"$tmp/expected-out"
     printf '\303\251\0Z\nQ\n' >>"$tmp/expected-out"
@@ -27,7 +27,7 @@ for profile in debug release; do
 
     mkdir -p "$tmp/project-$profile"
     cp -a "$root/tests/fixtures/console_process/project/." "$tmp/project-$profile/"
-    "$tmp/l001c" run "$tmp/project-$profile" --cc gcc "${flags[@]}" -- \
+    "$tmp/l001c" run "$tmp/project-$profile" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}" -- \
         'alpha beta' 'é' >"$tmp/out" 2>"$tmp/err"
     printf '2\nalpha beta\n\303\251\n' >"$tmp/expected-out"
     printf 'run\0err\n' >"$tmp/expected-err"
@@ -40,7 +40,7 @@ for profile in debug release; do
     count=$((count + 1))
 
     "$tmp/l001c" build "$root/tests/fixtures/console_process/process_args.l001" \
-        -o "$tmp/process-$profile" --cc gcc "${flags[@]}"
+        -o "$tmp/process-$profile" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     "$tmp/process-$profile" 'alpha beta' 'é' '' >"$tmp/out" 2>"$tmp/err"
     printf '3\nalpha beta\n\303\251\n\n' >"$tmp/expected-out"
     cmp -s "$tmp/out" "$tmp/expected-out" && [[ ! -s "$tmp/err" ]] || {
@@ -50,7 +50,7 @@ for profile in debug release; do
     count=$((count + 1))
 
     "$tmp/l001c" build "$root/tests/fixtures/console_process/multi/src/main.l001" \
-        -o "$tmp/multi-$profile" --cc gcc "${flags[@]}"
+        -o "$tmp/multi-$profile" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     "$tmp/multi-$profile" 'module arg' >"$tmp/out" 2>"$tmp/err"
     printf '1\nmodule arg\n' >"$tmp/expected-out"
     cmp -s "$tmp/out" "$tmp/expected-out" && [[ ! -s "$tmp/err" ]] || {
@@ -63,7 +63,7 @@ done
 expect_error() {
     local fragment="$1" source="$2" status=0
     printf 'module invalid;\n%s\n' "$source" >"$tmp/invalid.l001"
-    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc gcc \
+    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc "${L001_TEST_CC:-gcc}" \
         >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 1 && ! -e "$tmp/invalid-exe" && ! -e "$tmp/invalid-exe.c" ]] &&
         rg -Fq "$fragment" "$tmp/err" &&

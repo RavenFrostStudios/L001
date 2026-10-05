@@ -15,7 +15,7 @@ for profile in debug release; do
     for fixture in empty duplicates_i64 u64 growth copy_payload; do
         binary="$tmp/$fixture-$profile"
         "$tmp/l001c" build "$root/tests/fixtures/std_array/$fixture.l001" \
-            -o "$binary" --cc gcc "${flags[@]}"
+            -o "$binary" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         status=0
         "$binary" >"$tmp/out" 2>"$tmp/err" || status=$?
         [[ "$status" -eq 0 && ! -s "$tmp/out" && ! -s "$tmp/err" ]] || {
@@ -30,7 +30,7 @@ done
 expect_error() {
     local fragment="$1" source="$2" status=0
     printf 'module invalid;\n%s\n' "$source" >"$tmp/invalid.l001"
-    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc gcc \
+    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc "${L001_TEST_CC:-gcc}" \
         >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 1 && ! -e "$tmp/invalid-exe" && ! -e "$tmp/invalid-exe.c" ]] &&
         rg -Fq "$fragment" "$tmp/err" &&

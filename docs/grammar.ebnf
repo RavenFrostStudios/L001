@@ -1,0 +1,109 @@
+(* L001 0.1 concrete syntax. Whitespace and // or /// comments may occur
+   between tokens. The CST retains every token and trivia span. This grammar
+   describes parsing, not universal semantic/code-generation support; consult
+   reference.md and the versioned capability report for executable subsets. *)
+
+file             = module_decl, { import_decl }, { declaration } ;
+module_decl      = "module", qualified_name, ";" ;
+import_decl      = "import", qualified_name, ";" ;
+qualified_name   = identifier, { ".", identifier } ;
+declaration      = [ "pub" ], ( function | record | enumeration | constant )
+                 | extern_function ;
+function         = "fn", identifier, "(", [ parameters ], ")", "->", type,
+                   [ effects ], block ;
+extern_function  = "extern", '"C"', "fn", identifier, "(", [ parameters ], ")",
+                   "->", type, [ effects ], ";" ;
+parameters       = parameter, { ",", parameter }, [ "," ] ;
+parameter        = identifier, ":", parameter_type ;
+parameter_type   = [ "&", [ "mut" ] ], type ;
+type             = [ "&", [ "mut" ] ], type_name,
+                   [ "<", type, { ",", type }, ">" ] ;
+type_name        = qualified_name | "I8" | "I16" | "I32" | "I64" | "U8" | "U16"
+                 | "U32" | "U64" | "USize" | "F32" | "F64" | "Bool"
+                 | "Unit" | "Text" | "Array" | "Option" | "Result" ;
+effects          = "!", "{", [ identifier, { ",", identifier }, [ "," ] ], "}" ;
+record           = "record", identifier, "{", [ fields ], "}" ;
+fields           = field, { ",", field }, [ "," ] ;
+field            = identifier, ":", type ;
+enumeration      = "enum", identifier, "{", [ variants ], "}" ;
+variants         = variant, { ",", variant }, [ "," ] ;
+variant          = identifier, [ "(", [ type, { ",", type }, [ "," ] ], ")" ] ;
+constant         = "const", identifier, ":", type, "=", expression, ";" ;
+
+block            = "{", { statement }, "}" ;
+statement        = binding | assignment | return_stmt | if_stmt | while_stmt
+                 | for_stmt | match_stmt | break_stmt | continue_stmt | expr_stmt
+                 | block ;
+binding          = ( "let" | "var" ), identifier, [ ":", type ], "=", expression, ";" ;
+assignment       = place, "=", expression, ";" ;
+place            = qualified_name, { ".", identifier | "[", expression, "]" } ;
+return_stmt      = "return", [ expression ], ";" ;
+if_stmt          = "if", expression, block, [ "else", ( if_stmt | block ) ] ;
+while_stmt       = "while", expression, block ;
+for_stmt         = "for", identifier, "in", expression, "..", expression, block ;
+match_stmt       = "match", [ "move" ], expression, "{", [ match_arms ], "}" ;
+match_arms       = match_arm, { ",", match_arm }, [ "," ] ;
+match_arm        = pattern, "=>", block ;
+pattern          = "_" | [ "-" ], integer | boolean | variant_pattern ;
+variant_pattern  = qualified_name,
+                   [ "(", [ pattern, { ",", pattern }, [ "," ] ], ")" ] ;
+break_stmt       = "break", ";" ;
+continue_stmt    = "continue", ";" ;
+expr_stmt        = expression, ";" ;
+
+(* Precedence descends through these productions; binary groups associate left.
+   Comparison chains such as a < b < c are syntax errors. Assignment is not an
+   expression. The .. range token occurs only in a for header. *)
+expression       = logic_or ;
+logic_or         = logic_and, { "||", logic_and } ;
+logic_and        = bit_or, { "&&", bit_or } ;
+bit_or           = bit_xor, { "|", bit_xor } ;
+bit_xor          = bit_and, { "^", bit_and } ;
+bit_and          = equality, { "&", equality } ;
+equality         = relation, { ( "==" | "!=" ), relation } ;
+relation         = shift, [ ( "<" | "<=" | ">" | ">=" ), shift ] ;
+shift            = additive, { ( "<<" | ">>" ), additive } ;
+additive         = multiplicative, { ( "+" | "-" ), multiplicative } ;
+multiplicative   = unary, { ( "*" | "/" | "%" ), unary } ;
+unary            = ( "!" | "-" | "~" | "move" | "&" | "&", "mut" ), unary
+                 | postfix ;
+postfix          = primary, { "(", [ arguments ], ")" | "[", expression, "]"
+                 | ".", identifier | "?" } ;
+arguments        = expression, { ",", expression }, [ "," ] ;
+primary          = integer | float | text | boolean | qualified_name
+                 | reserved_constructor
+                 | qualified_name, "{", [ initializers ], "}"
+                 | "[", [ arguments ], "]"
+                 | "(", ")" | "(", expression, ")"
+                 | "if", expression, "{", expression, "}", "else",
+                   "{", expression, "}" ;
+initializers     = identifier, ":", expression,
+                   { ",", identifier, ":", expression }, [ "," ] ;
+reserved_constructor = "Some" | "None" | "Ok" | "Err" ;
+(* panic is an intrinsic name parsed through the ordinary call production.
+   Argument and payload arity is checked after parsing. *)
+boolean          = "true" | "false" ;
+
+(* Lexical productions. Source is UTF-8; identifiers are ASCII. Decimal and
+   hex digit groups permit underscores only between digits. Text may contain
+   UTF-8 scalar values and these escapes: \\n, \\r, \\t, \\0, \\\\, \\" and
+   \\u{1..6 hex digits}. Newlines are forbidden inside Text. *)
+identifier       = ( "A".."Z" | "a".."z" | "_" ),
+                   { "A".."Z" | "a".."z" | "0".."9" | "_" } ;
+integer          = digit_group | "0x", hex_group ;
+float            = digit_group, ( ".", digit_group, [ exponent ] | exponent ) ;
+exponent         = ( "e" | "E" ), [ "+" | "-" ], digit_group ;
+digit_group      = digit, { digit | "_", digit } ;
+hex_group        = hex_digit, { hex_digit | "_", hex_digit } ;
+digit            = "0".."9" ;
+hex_digit        = digit | "a".."f" | "A".."F" ;
+text             = '"', { utf8_scalar_except_quote_backslash_newline | escape }, '"' ;
+escape           = "\\", ( "n" | "r" | "t" | "0" | "\\" | '"'
+                 | "u", "{", hex_digit, { hex_digit }, "}" ) ;
+
+(* Reserved for later designs and rejected with L001-SYN-005: requires,
+   ensures, invariant, old, result, test, property, comptime, verify.
+   Nested variant payload patterns parse but do not have implemented matching
+   semantics. Match guards, custom operators, and block comments are not
+   baseline syntax. The lexer rejects malformed UTF-8 and malformed literals
+   with bounded coded errors before parsing. *)

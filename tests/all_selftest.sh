@@ -37,5 +37,12 @@ if [[ "$output" != *"L001_TOTAL_CASES=2"* ]]; then
 fi
 case_count=$((case_count + 1))
 
+for requested in '' clang; do
+    output="$(L001_TEST_CC="$requested" run_registered_suites "$fixture_root" suite-backend.sh)"
+    expected="${requested:-gcc}"
+    [[ "$output" == *"L001_BACKEND=$expected"* && "$output" == *"L001_TOTAL_CASES=1"* ]]
+    case_count=$((case_count + 1))
+done
+
 echo "Aggregate self-tests passed"
 echo "L001_CASES=$case_count"

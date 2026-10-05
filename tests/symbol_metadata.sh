@@ -135,7 +135,7 @@ assert b['status']['proof'] == 'not_requested'
 PY
 count=$((count + 1))
 
-"$tmp/l001c" build "$tmp/project" --cc gcc >"$tmp/build.out"
+"$tmp/l001c" build "$tmp/project" --cc "${L001_TEST_CC:-gcc}" >"$tmp/build.out"
 "$tmp/project/build/debug/metadata" >"$tmp/run.out"
 "$tmp/l001c" check "$tmp/project" --dump-metadata >"$tmp/after-run.json"
 python3 - "$tmp/after-run.json" <<'PY'

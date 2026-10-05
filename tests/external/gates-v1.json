@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "gates": [
+    {
+      "id": "l001-cmake-gcc",
+      "createdBy": "l001-b02-cmake-presets",
+      "verifierCommand": "bash tests/external/cmake-gcc.sh"
+    },
+    {
+      "id": "l001-clean-ci",
+      "createdBy": "l001-b03-clean-checkout-ci",
+      "verifierCommand": "bash tests/external/verify-ci.sh clean-gcc"
+    },
+    {
+      "id": "l001-clang-lld",
+      "createdBy": "l001-b04-clang-lld-parity",
+      "verifierCommand": "bash tests/external/clang-parity.sh"
+    },
+    {
+      "id": "l001-m2-sanitizers",
+      "createdBy": "l001-b05-m2-sanitizers",
+      "verifierCommand": "bash tests/external/m2-sanitizers.sh"
+    },
+    {
+      "id": "l001-windows-scope",
+      "createdBy": "l001-b06-windows-scope",
+      "verifierCommand": "bash tests/external/verify-ci.sh windows-scope"
+    },
+    {
+      "id": "l001-runtime-measurements",
+      "createdBy": "l001-b07-runtime-measurements",
+      "verifierCommand": "bash tests/external/runtime-measurements.sh"
+    },
+    {
+      "id": "l001-agent-evaluation",
+      "createdBy": "l001-b08-agent-evaluation",
+      "verifierCommand": "bash tests/external/agent-evaluation.sh"
+    },
+    {
+      "id": "l001-evidence-reconciliation",
+      "createdBy": "l001-b09-evidence-reconciliation",
+      "verifierCommand": "bash tests/external/reconcile.sh"
+    }
+  ]
+}

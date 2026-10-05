@@ -84,7 +84,7 @@ def run_check(args):
         for profile in ("debug", "release"):
             output = project / f"accepted-{profile}"
             command = [str(args.compiler), "build", str(project), "-o",
-                       str(output), "--cc", "gcc"]
+                       str(output), "--cc", os.environ.get("L001_TEST_CC", "gcc")]
             if profile == "release":
                 command.append("--release")
             built = invoke(command, project, BUILD_TIMEOUT)

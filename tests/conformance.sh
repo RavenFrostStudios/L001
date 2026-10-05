@@ -57,7 +57,7 @@ PY
         release=()
         if [[ "$profile" == release ]]; then release=(--release); fi
         binary="$tmp/$name-$profile"
-        "$tmp/l001c" build "$project" -o "$binary" --cc gcc "${release[@]}" \
+        "$tmp/l001c" build "$project" -o "$binary" --cc "${L001_TEST_CC:-gcc}" "${release[@]}" \
             >"$tmp/$name-$profile-build.out"
         [[ -x "$binary" && -s "$binary.build.json" ]]
         count=$((count + 1))

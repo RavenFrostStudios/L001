@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "reference": "docs/reference.md",
+  "groups": [
+    {
+      "name": "source_and_grammar",
+      "section": "grammar-and-source",
+      "suite": "tests/source_lexer.sh",
+      "example": "examples/m0_exit.l001",
+      "implemented": ["single_file_module", "immutable_source_snapshots", "utf8_source_validation", "trivia_preserving_lexer", "baseline_token_spellings"]
+    },
+    {
+      "name": "scalar_types",
+      "section": "types-and-numeric-semantics",
+      "suite": "tests/scalar.sh",
+      "example": "tests/fixtures/scalar/all_scalars.l001",
+      "implemented": ["scalar_function_interfaces", "expected_type_integer_literals", "local_scalar_inference", "bool_unit_literals"]
+    },
+    {
+      "name": "integer_and_float",
+      "section": "types-and-numeric-semantics",
+      "suite": "tests/integer.sh",
+      "example": "tests/fixtures/float/operations.l001",
+      "implemented": ["checked_integer_arithmetic", "unsigned_bitwise_and_checked_shifts", "named_wrapping_integer_intrinsics", "f32_f64_literals_arithmetic_and_comparisons", "trapping_checked_numeric_conversions"]
+    },
+    {
+      "name": "binding_and_control_flow",
+      "section": "grammar-and-source",
+      "suite": "tests/m1_gate.sh",
+      "example": "tests/fixtures/m1/algorithms.l001",
+      "implemented": ["initialized_let_var_bindings", "local_assignment_and_lexical_blocks", "control_flow_return_and_reachability_checks", "if_else_and_same_type_if_expressions", "short_circuit_bool_mir", "ordered_call_arguments", "panic_literal_intrinsic", "while_and_half_open_for_ranges", "nearest_loop_break_continue", "loop_mir_block_parameter_joins", "exhaustive_bool_and_integer_wildcard_match", "typed_scalar_constant_folding", "function_calls", "recursive_function_calls"]
+    },
+    {
+      "name": "records_enums_and_sums",
+      "section": "grammar-and-source",
+      "suite": "tests/m2_matrix.sh",
+      "example": "tests/fixtures/m2_matrix/records_calls.l001",
+      "implemented": ["named_copy_records", "nominal_record_identity", "ordered_record_field_evaluation", "nominal_copy_enums", "qualified_variant_construction", "exhaustive_enum_match_with_copy_payload_bindings", "tagged_union_enum_c_representation", "copy_option_result_instantiations", "expected_type_some_none_ok_err", "owned_sum_cleanup_hooks_reserved", "consuming_owned_enum_match", "owned_option_result_payloads", "result_question_mark_exact_error_propagation", "explicit_result_discard"]
+    },
+    {
+      "name": "ownership_borrows_and_cleanup",
+      "section": "evaluation-ownership-and-effects",
+      "suite": "tests/m2_matrix.sh",
+      "example": "tests/fixtures/m2_matrix/owned_paths.l001",
+      "implemented": ["length_aware_refcounted_utf8_text", "noncopy_record_classification", "explicit_whole_value_moves", "branch_loop_move_availability", "nonescaping_parameter_and_call_borrows", "conservative_root_overlap_checks", "borrowed_record_field_reads_and_mutation", "mir_owned_moves_and_drop_flags", "reverse_scope_and_early_exit_cleanup", "owned_replacement_after_rhs", "text_and_record_drop_instrumentation"]
+    },
+    {
+      "name": "text_and_arrays",
+      "section": "owned-data-and-standard-library",
+      "suite": "tests/array_runtime.sh",
+      "example": "tests/fixtures/array_runtime/smoke.l001",
+      "implemented": ["text_clone_equality_concat_and_byte_len", "checked_utf8_runtime_conversion", "copy_element_arrays", "contextual_array_literals", "checked_array_indexing", "array_growth_reserve_clone", "array_index_assignment", "array_copy_pop", "i64_u64_in_place_heapsort", "std_text_checked_utf8_conversion"]
+    },
+    {
+      "name": "io_standard_library",
+      "section": "owned-data-and-standard-library",
+      "suite": "tests/m3_integration.sh",
+      "example": "tests/fixtures/m3_integration/project",
+      "implemented": ["std_console_stdout_stderr_newline", "std_process_argv_option_text", "std_fs_byte_text_result_io"]
+    },
+    {
+      "name": "semantic_ir_and_layout",
+      "section": "toolchain-and-agent-tools",
+      "suite": "tests/layout.sh",
+      "example": "tests/fixtures/layout/aggregates.l001",
+      "implemented": ["hir_source_identity", "verified_mir", "target_specific_mir_aggregate_layouts"]
+    },
+    {
+      "name": "modules_effects_ffi",
+      "section": "evaluation-ownership-and-effects",
+      "suite": "tests/m3_integration.sh",
+      "example": "tests/fixtures/m3_integration/project",
+      "implemented": ["qualified_modules_and_imports", "module_private_public_visibility", "deterministic_module_discovery", "public_interface_hashes", "transitive_external_effect_checks", "hir_ffi_trust_boundaries", "restricted_extern_c_scalar_unit_plain_record_calls", "m3_integrated_required_std_modules_io_and_c_ffi"]
+    },
+    {
+      "name": "m4_diagnostics_and_tools",
+      "section": "toolchain-and-agent-tools",
+      "suite": "tests/m4_gate.sh",
+      "example": "tests/fixtures/metadata/project",
+      "implemented": ["versioned_json_diagnostics", "cst_trivia_preserving_formatter", "versioned_checked_symbol_metadata", "checked_symbol_callers_layout_inspection", "checked_function_cost_site_inspection", "versioned_preview_and_apply_declaration_replacement", "project_scoped_incremental_check_and_native_artifact_cache", "hir_mir_c_emit_kinds", "local_effect_cost_summaries", "text_source_diagnostics", "capabilities_json", "reserved_future_commands_and_keywords"]
+    },
+    {
+      "name": "manifest_backend_driver",
+      "section": "toolchain-and-agent-tools",
+      "suite": "tests/driver.sh",
+      "example": "tests/fixtures/m3_integration/project",
+      "implemented": ["local_manifest_resolution", "deterministic_local_lock_data", "native_input_root_validation", "deterministic_c17_module_units", "collision_safe_module_symbols", "cross_module_c_prototypes", "manifest_cli_driver", "bounded_argv_subprocesses", "build_and_run_metadata", "native_c17_emission"]
+    },
+    {
+      "name": "standard_numeric_library",
+      "section": "types-and-numeric-semantics",
+      "suite": "tests/std_num.sh",
+      "example": "tests/fixtures/std_num/smoke.l001",
+      "implemented": ["std_num_decimal_integer_parsing", "std_num_result_numeric_conversions", "std_num_numeric_text_formatting", "std_num_typed_numeric_error"]
+    }
+  ],
+  "unsupported": ["cross_package_dependency_source_linking", "general_compile_time_evaluation", "implicit_numeric_conversions", "array_owned_elements", "array_float_and_stable_sort", "ffi_owned_values_borrows_variadics_callbacks", "contracts", "formal_verification", "windows_target", "test_command", "verify_command", "eval_command"],
+  "experimental": ["gcc_development_backend"]
+}

@@ -35,6 +35,7 @@ L001_AGENT_TEST_CRED=sk-fake-secret-123456 python3 "$root/benchmarks/agent/run.p
 
 python3 - "$tmp" <<'PY'
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -53,6 +54,11 @@ assert mock["counts"] == {"passed": 4, "adapter_failed": 4,
                            "timeout": 4, "acceptance_failed": 4}
 assert mock["comparison_targets_pending"] == ["Python", "C++"]
 assert mock["environment"]["model_settings"] == {"model": "offline-fake", "temperature": 0}
+cc = os.environ.get("L001_TEST_CC", "gcc")
+family = "clang" if "clang" in Path(cc).name else "gcc"
+assert mock["environment"]["native_compiler"] == cc
+assert mock["environment"]["native_profiles"] == [family + " debug", family + " release"]
+assert family in mock["environment"]["native_compiler_version"].lower()
 assert mock["aggregate_accounting"]["prompt_bytes"] == sum(
     a["accounting"]["prompt_bytes"] for a in mock["attempts"])
 assert mock["aggregate_accounting"]["reference_bytes"] == sum(
@@ -107,4 +113,4 @@ print("AGENT_HARNESS_MOCK=4_pass,4_failure,4_timeout,4_rejected")
 print("AGENT_PROVIDER_WORK=unrun")
 PY
 
-echo "L001_CASES=21"
+echo "L001_CASES=22"

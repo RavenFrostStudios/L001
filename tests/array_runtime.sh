@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -17,7 +18,7 @@ for profile in debug release; do
     for fixture in smoke empty growth copy_aggregates owned_record inferred ownership borrow_mut context temporary_index order discard; do
         binary="$tmp/$fixture-$profile"
         "$tmp/l001c" build "$root/tests/fixtures/array_runtime/$fixture.l001" \
-            -o "$binary" --cc gcc "${flags[@]}"
+            -o "$binary" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         "$binary" >"$tmp/out" 2>"$tmp/err"
         [[ ! -s "$tmp/out" && ! -s "$tmp/err" ]] || {
             echo "Array $fixture ($profile): unexpected output" >&2
@@ -28,7 +29,7 @@ for profile in debug release; do
         if [[ "$fixture" == empty || "$fixture" == growth || "$fixture" == smoke ||
               "$fixture" == ownership || "$fixture" == temporary_index ||
               "$fixture" == discard ]]; then
-            gcc -std=c17 "$optimize" -DL001_TEST_ARRAY_ALLOC_TRACE "$binary.c" -o "$tmp/traced"
+            l001_native_cc -std=c17 "$optimize" -DL001_TEST_ARRAY_ALLOC_TRACE "$binary.c" -o "$tmp/traced"
             "$tmp/traced" >"$tmp/out" 2>"$tmp/err"
             case "$fixture" in
                 empty) printf 'array_alloc:4\narray_free:4\n' >"$tmp/expected" ;;
@@ -49,7 +50,7 @@ for profile in debug release; do
     for fixture in oob_empty oob_full oob_write reserve_overflow; do
         binary="$tmp/$fixture-$profile"
         "$tmp/l001c" build "$root/tests/fixtures/array_runtime/$fixture.l001" \
-            -o "$binary" --cc gcc "${flags[@]}"
+            -o "$binary" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         expected_status=101
         expected_message='L001 runtime trap at source line 4'
         if [[ "$fixture" == reserve_overflow ]]; then
@@ -69,8 +70,8 @@ for profile in debug release; do
 
     binary="$tmp/oom-$profile"
     "$tmp/l001c" build "$root/tests/fixtures/array_runtime/oom.l001" \
-        -o "$binary" --cc gcc "${flags[@]}"
-    gcc -std=c17 "$optimize" -DL001_TEST_ARRAY_FAIL_ALLOC "$binary.c" -o "$tmp/oom-fault"
+        -o "$binary" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
+    l001_native_cc -std=c17 "$optimize" -DL001_TEST_ARRAY_FAIL_ALLOC "$binary.c" -o "$tmp/oom-fault"
     status=0
     "$tmp/oom-fault" >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 102 && ! -s "$tmp/out" &&
@@ -82,7 +83,7 @@ for profile in debug release; do
     count=$((count + 1))
 
     for fixture in empty oob_empty smoke growth owned_record; do
-        gcc -std=c17 "$optimize" -fsanitize=address,undefined -fno-omit-frame-pointer \
+        l001_native_cc -std=c17 "$optimize" -fsanitize=address,undefined -fno-omit-frame-pointer \
             "$tmp/$fixture-$profile.c" -o "$tmp/sanitized"
         status=0
         "$tmp/sanitized" >"$tmp/out" 2>"$tmp/err" || status=$?
@@ -105,7 +106,7 @@ done
 expect_error() {
     local fragment="$1" source="$2" status=0
     printf 'module invalid;\n%s\n' "$source" >"$tmp/invalid.l001"
-    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc gcc \
+    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc "${L001_TEST_CC:-gcc}" \
         >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 1 && ! -e "$tmp/invalid-exe" && ! -e "$tmp/invalid-exe.c" ]] &&
         rg -Fq "$fragment" "$tmp/err" &&

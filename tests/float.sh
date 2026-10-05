@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -14,7 +15,7 @@ count=0
 for profile in debug release; do
     flags=(-O0)
     [[ "$profile" == release ]] && flags=(-O2)
-    gcc -std=c17 "${flags[@]}" -fno-fast-math -fno-unsafe-math-optimizations \
+    l001_native_cc -std=c17 "${flags[@]}" -fno-fast-math -fno-unsafe-math-optimizations \
         -ffp-contract=off -I "$tmp" "$root/tests/float_harness.c" -lm -o "$tmp/harness"
     output="$("$tmp/harness")"
     [[ "$output" =~ ^FLOAT_CASES=([1-9][0-9]*)$ ]] || {
@@ -30,13 +31,13 @@ run_conversion() {
     for profile in debug release sanitized; do
         executable="$tmp/convert-$profile"
         if [[ "$profile" == sanitized ]]; then
-            gcc -std=c17 -O2 -fno-fast-math -ffp-contract=off \
+            l001_native_cc -std=c17 -O2 -fno-fast-math -ffp-contract=off \
                 -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all \
                 "$tmp/convert-debug.c" -o "$executable"
         else
             local flags=()
             [[ "$profile" == release ]] && flags+=(--release)
-            "$tmp/l001c" build "$tmp/convert.l001" -o "$executable" --cc gcc "${flags[@]}"
+            "$tmp/l001c" build "$tmp/convert.l001" -o "$executable" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         fi
         status=0
         "$executable" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
@@ -119,7 +120,7 @@ expect_error 'floating literal out of range' 'fn bad() -> F64 { return 1e5000; }
 fn main() -> I32 { return 0; }'
 expect_error 'conversion requires a numeric value' 'fn main() -> I32 { return std.num.to_i32_or_trap(true); }'
 
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "$L001_CC_LOG"\nexec gcc "$@"\n' > "$tmp/cc-wrapper"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" > "$L001_CC_LOG"\nsource "%s/tests/native_cc.sh"\nl001_native_cc "$@"\n' "$root" > "$tmp/cc-wrapper"
 chmod +x "$tmp/cc-wrapper"
 L001_CC_LOG="$tmp/cc-args" "$tmp/l001c" build "$root/tests/fixtures/float/operations.l001" \
     -o "$tmp/flag-probe" --cc "$tmp/cc-wrapper" --release

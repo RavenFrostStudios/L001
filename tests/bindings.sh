@@ -17,7 +17,7 @@ run_positive() {
         executable="$tmp/probe-$profile"
         local flags=()
         [[ "$profile" == release ]] && flags+=(--release)
-        "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc gcc "${flags[@]}"
+        "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         status=0
         "$executable" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
         if [[ "$expected" == trap ]]; then

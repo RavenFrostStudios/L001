@@ -1,0 +1,61 @@
+{
+  "gates": [
+    {
+      "createdBy": "l001-b02-cmake-presets",
+      "id": "l001-cmake-gcc",
+      "recordPath": "records/l001-cmake-gcc.json",
+      "status": "unrun",
+      "verifierCommand": "bash tests/external/cmake-gcc.sh"
+    },
+    {
+      "createdBy": "l001-b03-clean-checkout-ci",
+      "id": "l001-clean-ci",
+      "recordPath": "records/l001-clean-ci.json",
+      "status": "unrun",
+      "verifierCommand": "bash tests/external/verify-ci.sh clean-gcc"
+    },
+    {
+      "createdBy": "l001-b04-clang-lld-parity",
+      "id": "l001-clang-lld",
+      "recordPath": "records/l001-clang-lld.json",
+      "status": "unrun",
+      "verifierCommand": "bash tests/external/clang-parity.sh"
+    },
+    {
+      "createdBy": "l001-b05-m2-sanitizers",
+      "id": "l001-m2-sanitizers",
+      "recordPath": "records/l001-m2-sanitizers.json",
+      "status": "unrun",
+      "verifierCommand": "bash tests/external/m2-sanitizers.sh"
+    },
+    {
+      "createdBy": "l001-b06-windows-scope",
+      "id": "l001-windows-scope",
+      "recordPath": "records/l001-windows-scope.json",
+      "status": "unrun",
+      "verifierCommand": "bash tests/external/verify-ci.sh windows-scope"
+    },
+    {
+      "createdBy": "l001-b07-runtime-measurements",
+      "id": "l001-runtime-measurements",
+      "recordPath": "records/l001-runtime-measurements.json",
+      "status": "unrun",
+      "verifierCommand": "bash tests/external/runtime-measurements.sh"
+    },
+    {
+      "createdBy": "l001-b08-agent-evaluation",
+      "id": "l001-agent-evaluation",
+      "recordPath": "records/l001-agent-evaluation.json",
+      "status": "unrun",
+      "verifierCommand": "bash tests/external/agent-evaluation.sh"
+    },
+    {
+      "createdBy": "l001-b09-evidence-reconciliation",
+      "id": "l001-evidence-reconciliation",
+      "recordPath": "records/l001-evidence-reconciliation.json",
+      "status": "unrun",
+      "verifierCommand": "bash tests/external/reconcile.sh"
+    }
+  ],
+  "version": 1
+}

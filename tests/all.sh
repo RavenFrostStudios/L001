@@ -61,6 +61,7 @@ required_suites=(
     tests/external_ci.sh
     tests/external_sanitizer.sh
     tests/external_runtime_measurements.sh
+    tests/external_clang.sh
 )
 
 run_registered_suites() {
@@ -79,7 +80,8 @@ run_registered_suites() {
             return 1
         fi
 
-        if output="$(cd "$suite_root" && L001_TEST_CC=gcc bash "$suite" 2>&1)"; then
+        if output="$(cd "$suite_root" && L001_TEST_CC="${L001_TEST_CC:-gcc}" \
+                      L001_TEST_SUITE="$suite" bash "$suite" 2>&1)"; then
             :
         else
             status=$?
@@ -115,5 +117,6 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     trap 'rm -rf "$compiler_dir"' EXIT
     bash "$project_root/tests/build_compiler.sh" "$compiler_dir/l001c"
     export L001_TEST_COMPILER="$compiler_dir/l001c"
+    echo "L001_SUITE_BACKEND=${L001_TEST_CC:-gcc}"
     run_registered_suites "$project_root" "${required_suites[@]}"
 fi

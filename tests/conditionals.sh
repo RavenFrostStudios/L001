@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -17,7 +18,7 @@ run_case() {
         executable="$tmp/probe-$profile"
         local flags=()
         [[ "$profile" == release ]] && flags+=(--release)
-        "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc gcc "${flags[@]}"
+        "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         status=0
         "$executable" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
         if [[ "$expected" == trap:* ]]; then
@@ -40,6 +41,23 @@ run_case() {
 }
 
 run_case 7 "$(<"$root/tests/fixtures/conditional/smoke.l001")"
+run_case 'trap:scalar' 'module conditional;
+record Pair { value: I64 }
+fn scalar_panic() -> I32 { panic("scalar"); }
+fn owned_panic() -> Text { panic("owned"); }
+fn record_panic() -> Pair { panic("record"); }
+fn main() -> I32 { return scalar_panic(); }'
+for profile in debug release; do
+    optimize=-O0
+    [[ "$profile" == release ]] && optimize=-O2
+    l001_native_cc -std=c17 "$optimize" -Werror=return-type \
+        "$tmp/probe-$profile.c" -o "$tmp/noreturn-$profile"
+    status=0
+    "$tmp/noreturn-$profile" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
+    [[ "$status" -eq 101 && ! -s "$tmp/stdout" &&
+       "$(<"$tmp/stderr")" == 'L001 runtime trap at source line 3: scalar' ]]
+    count=$((count + 1))
+done
 run_case 4 'module conditional;
 fn bad() -> Bool { panic("rhs ran"); }
 fn main() -> I32 { if true || bad() { return 4; } else { return 0; } }'

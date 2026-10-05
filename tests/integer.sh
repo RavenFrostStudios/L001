@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -32,12 +33,12 @@ run_binary() {
     for profile in debug release sanitized; do
         executable="$tmp/probe-$profile"
         if [[ "$profile" == sanitized ]]; then
-            gcc -std=c17 -O2 -fsanitize=undefined,signed-integer-overflow,shift \
+            l001_native_cc -std=c17 -O2 -fsanitize=undefined,signed-integer-overflow,shift \
                 -fno-sanitize-recover=all "$tmp/probe-debug.c" -o "$executable"
         else
             local flags=()
             [[ "$profile" == release ]] && flags+=(--release)
-            "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc gcc "${flags[@]}"
+            "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         fi
         status=0
         "$executable" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
@@ -64,12 +65,12 @@ run_source() {
     for profile in debug release sanitized; do
         executable="$tmp/custom-$profile"
         if [[ "$profile" == sanitized ]]; then
-            gcc -std=c17 -O2 -fsanitize=undefined,signed-integer-overflow,shift \
+            l001_native_cc -std=c17 -O2 -fsanitize=undefined,signed-integer-overflow,shift \
                 -fno-sanitize-recover=all "$tmp/custom-debug.c" -o "$executable"
         else
             local flags=()
             [[ "$profile" == release ]] && flags+=(--release)
-            "$tmp/l001c" build "$tmp/custom.l001" -o "$executable" --cc gcc "${flags[@]}"
+            "$tmp/l001c" build "$tmp/custom.l001" -o "$executable" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         fi
         status=0
         "$executable" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?

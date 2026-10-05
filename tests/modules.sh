@@ -15,7 +15,7 @@ for profile in debug release; do
     flags=()
     [[ "$profile" == release ]] && flags+=(--release)
     "$tmp/l001c" build "$fixtures/basic/src/main.l001" \
-        -o "$tmp/basic-$profile" --cc gcc "${flags[@]}"
+        -o "$tmp/basic-$profile" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     "$tmp/basic-$profile" >"$tmp/out" 2>"$tmp/err"
     [[ ! -s "$tmp/out" && ! -s "$tmp/err" ]] || {
         echo "multi-file build failed ($profile)" >&2
@@ -55,7 +55,7 @@ count=$((count + 1))
 expect_error() {
     local fixture="$1" code="$2" fragment="$3" status=0 binary="$tmp/rejected-$1"
     "$tmp/l001c" build "$fixtures/$fixture/src/main.l001" \
-        -o "$binary" --cc gcc >"$tmp/out" 2>"$tmp/err" || status=$?
+        -o "$binary" --cc "${L001_TEST_CC:-gcc}" >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 1 && ! -e "$binary" && ! -e "$binary.c" ]] &&
         rg -Fq "$code" "$tmp/err" && rg -Fq "$fragment" "$tmp/err" &&
         [[ "$(<"$tmp/err")" =~ :[1-9][0-9]*:[1-9][0-9]*:[[:space:]]error ]] || {

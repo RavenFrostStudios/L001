@@ -19,6 +19,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MANIFEST = ROOT / "docs/evidence/gates-v1.json"
+DEFAULT_CATALOG = ROOT / "tests/external/gates-v1.json"
 CAPTURE_LIMIT = 8192
 ENV_KEYS = ("CI", "CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
             "CMAKE_BUILD_PARALLEL_LEVEL", "L001_TEST_CC")
@@ -273,32 +274,33 @@ def validate_record(record, expected_id, status):
                 f"artifact absent or changed: {name}")
 
 
-def validate_manifest(manifest, manifest_path, registry_path=None, playlist_path=None):
-    registry = read_json(registry_path or ROOT / "codexbell.verifiers.json")
-    playlist = read_json(playlist_path or ROOT / "codexbell.phase-6.json")
+def validate_manifest(manifest, manifest_path, catalog_path=None):
+    catalog = read_json(catalog_path or DEFAULT_CATALOG)
+    require(catalog.get("version") == 1, "unsupported gate catalog version")
+    definitions = catalog.get("gates")
+    require(isinstance(definitions, list) and definitions, "gate catalog needs definitions")
+    verifiers = {item["id"]: item for item in definitions}
+    require(len(verifiers) == len(definitions), "duplicate catalog gate id")
     require(manifest.get("version") == 1, "unsupported manifest version")
     gates = manifest.get("gates")
     require(isinstance(gates, list), "manifest needs gates")
     by_id = {gate["id"]: gate for gate in gates}
     require(len(by_id) == len(gates), "duplicate gate id")
-    verifiers = {item["id"]: item for item in registry["verifiers"]
-                 if item["id"] != "l001-local-suite"}
     require(set(by_id) == set(verifiers), "external verifier/manifest mismatch")
-    playlist_items = {item["id"]: item for item in playlist["items"]}
     for gate in gates:
         gate_id = gate["id"]
         require(gate.get("status") in ("unrun", "failed", "passed"),
                 f"invalid gate status: {gate_id}")
-        command = verifiers[gate_id]["commands"][0]["command"]
+        definition = verifiers[gate_id]
+        command = definition["verifierCommand"]
         require(gate.get("verifierCommand") == command,
                 f"verifier command mismatch: {gate_id}")
         words = shlex.split(command)
         require(len(words) >= 2 and words[0] == "bash" and
                 words[1].startswith("tests/external/") and words[1].endswith(".sh"),
                 f"external verifier needs documented script path: {gate_id}")
-        creator = playlist_items.get(gate.get("createdBy"))
-        require(creator is not None and creator["verifierId"] == gate_id,
-                f"verifier script must be owned by its gate item: {gate_id}")
+        require(gate.get("createdBy") == definition["createdBy"],
+                f"verifier ownership mismatch: {gate_id}")
         path = record_file(manifest_path, gate)
         if gate["status"] == "unrun":
             require(not path.exists(), f"unrun gate has an evidence record: {gate_id}")

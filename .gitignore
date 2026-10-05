@@ -2,13 +2,10 @@
 /a.out
 /a.out.c
 __pycache__/
-
-# Hold documentation and internal plans until publication review.
-*.md
-/docs/
-/codexbell*.json
-
-# Local account and assistant configuration.
+/docs/evidence/records/
+# Bell playlists and planning files are always local-only.
+codexbell*.json
+.codexbell*.json
 /.aws/
 /.codex/
 /.agents/

@@ -18,7 +18,7 @@ run_source() {
         executable="$tmp/probe-$profile"
         local flags=()
         [[ "$profile" == release ]] && flags+=(--release)
-        "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc gcc "${flags[@]}"
+        "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         status=0
         "$executable" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
         if [[ "$expected" == trap ]]; then
@@ -139,7 +139,7 @@ done
 reject_fixture() {
     local fixture="$1" code="$2" line="$3" column="${4:-}" status=0 path
     path="$root/tests/fixtures/m1/$fixture.l001"
-    "$tmp/l001c" build "$path" -o "$tmp/rejected" --cc gcc \
+    "$tmp/l001c" build "$path" -o "$tmp/rejected" --cc "${L001_TEST_CC:-gcc}" \
         >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
     [[ "$status" -eq 1 && ! -s "$tmp/stdout" &&
        ! -e "$tmp/rejected" && ! -e "$tmp/rejected.c" ]] &&
@@ -161,7 +161,7 @@ reject_fixture unsupported_enum 'Array element type must be Copy' 2
 reject_fixture unsupported_array 'Array element type must be Copy' 3
 reject_fixture unsupported_text L001-UNSUPPORTED 3
 "$tmp/l001c" build "$root/tests/fixtures/m1/unsupported_effects.l001" \
-    -o "$tmp/effect-declaration" --cc gcc
+    -o "$tmp/effect-declaration" --cc "${L001_TEST_CC:-gcc}"
 "$tmp/effect-declaration"
 count=$((count + 1))
 reject_fixture unsupported_public_function L001-UNSUPPORTED 2

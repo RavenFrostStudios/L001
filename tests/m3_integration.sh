@@ -34,7 +34,7 @@ for profile in debug release; do
     flags=()
     [[ "$profile" == release ]] && flags+=(--release)
     binary="$tmp/m3-$profile"
-    "$tmp/l001c" build "$fixture" --cc gcc -o "$binary" "${flags[@]}"
+    "$tmp/l001c" build "$fixture" --cc "${L001_TEST_CC:-gcc}" -o "$binary" "${flags[@]}"
     [[ -x "$binary" && -f "$binary.c" && -f "$binary.units/l001_modules.h" ]]
     count=$((count + 1))
     [[ -f "$tmp/l001.lock" ]] && rg -q 'name = "seed"' "$tmp/l001.lock"
@@ -76,7 +76,7 @@ PY
 done
 
 target="$tmp/driver-run-é with space.bin"
-"$tmp/l001c" run "$fixture" --cc gcc -o "$tmp/m3-driver" -- "$target" \
+"$tmp/l001c" run "$fixture" --cc "${L001_TEST_CC:-gcc}" -o "$tmp/m3-driver" -- "$target" \
     >"$tmp/out" 2>"$tmp/err"
 [[ "$(<"$tmp/out")" == '42!' && "$(<"$tmp/err")" == 'io-ok' ]]
 cmp -s "$target" "$tmp/expected"
@@ -89,7 +89,7 @@ count=$((count + 1))
 
 expect_source_error() {
     local name="$1" fragment="$2" status=0
-    "$tmp/l001c" build "$tmp/$name" -o "$tmp/rejected-$name" --cc gcc \
+    "$tmp/l001c" build "$tmp/$name" -o "$tmp/rejected-$name" --cc "${L001_TEST_CC:-gcc}" \
         >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 1 && ! -e "$tmp/rejected-$name" &&
        ! -e "$tmp/rejected-$name.c" ]] &&
@@ -125,7 +125,7 @@ expect_source_error missing-module 'L001-MOD-001'
 
 expect_config_error() {
     local name="$1" fragment="$2" status=0
-    "$tmp/l001c" build "$tmp/$name" -o "$tmp/rejected-$name" --cc gcc \
+    "$tmp/l001c" build "$tmp/$name" -o "$tmp/rejected-$name" --cc "${L001_TEST_CC:-gcc}" \
         >"$tmp/out" 2>"$tmp/err" || status=$?
     [[ "$status" -eq 2 && ! -e "$tmp/rejected-$name" &&
        ! -e "$tmp/rejected-$name.c" ]] &&
@@ -152,7 +152,7 @@ expect_config_error missing-native 'L001-CONFIG'
 cp -a "$fixture" "$tmp/missing-symbol"
 sed -i 's/l001_integration_twice/l001_unlinked_twice/' "$tmp/missing-symbol/native/twice.c"
 status=0
-"$tmp/l001c" build "$tmp/missing-symbol" -o "$tmp/rejected-symbol" --cc gcc \
+"$tmp/l001c" build "$tmp/missing-symbol" -o "$tmp/rejected-symbol" --cc "${L001_TEST_CC:-gcc}" \
     >"$tmp/out" 2>"$tmp/err" || status=$?
 [[ "$status" -eq 3 && ! -e "$tmp/rejected-symbol" &&
    -f "$tmp/rejected-symbol.c" && -f "$tmp/rejected-symbol.units/l001_modules.h" ]] &&

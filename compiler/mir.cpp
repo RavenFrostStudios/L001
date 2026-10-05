@@ -1801,11 +1801,16 @@ _Static_assert(sizeof(_Bool) == 1 && _Alignof(_Bool) == 1 &&
                sizeof(float) == 4 && _Alignof(float) == 4 &&
                sizeof(double) == 8 && _Alignof(double) == 8,
                "L001 scalar target layout mismatch");
-static void l001_trap(int line) {
+#ifdef _MSC_VER
+#define L001_NORETURN __declspec(noreturn)
+#else
+#define L001_NORETURN _Noreturn
+#endif
+static L001_NORETURN void l001_trap(int line) {
     fprintf(stderr, "L001 runtime trap at source line %d\n", line);
     exit(101);
 }
-static void l001_panic(int line, const unsigned char* message, size_t length) {
+static L001_NORETURN void l001_panic(int line, const unsigned char* message, size_t length) {
     fprintf(stderr, "L001 runtime trap at source line %d: ", line);
     fwrite(message, 1, length, stderr);
     fputc('\n', stderr);
@@ -2753,7 +2758,7 @@ _Static_assert(sizeof(l001_text) == 24 && _Alignof(l001_text) == 8 &&
 #ifndef L001_TEST_TEXT_REFCOUNT_MAX
 #define L001_TEST_TEXT_REFCOUNT_MAX SIZE_MAX
 #endif
-static void l001_text_resource_trap(int line, const char *reason) {
+static L001_NORETURN void l001_text_resource_trap(int line, const char *reason) {
     fprintf(stderr, "L001 Text %s at source line %d\n", reason, line);
     exit(102);
 }
@@ -2839,7 +2844,7 @@ static l001_text l001_text_concat(const l001_text *left, const l001_text *right,
 }
 extern int l001_process_argc;
 extern char **l001_process_argv;
-static void l001_console_write_failure(int line) {
+static L001_NORETURN void l001_console_write_failure(int line) {
     fprintf(stderr, "L001 console write failure at source line %d\n", line);
     exit(102);
 }
@@ -2981,7 +2986,7 @@ static void l001_text_release(l001_text value) {
         free(value.owner);
     }
 }
-static void l001_array_resource_trap(int line, const char *reason) {
+static L001_NORETURN void l001_array_resource_trap(int line, const char *reason) {
     fprintf(stderr, "L001 Array %s at source line %d\n", reason, line);
     exit(102);
 }

@@ -5,6 +5,7 @@
 
 import argparse
 import json
+import os
 import random
 import re
 import subprocess
@@ -248,7 +249,7 @@ def run_profiles(compiler, work, source, expected):
     for profile in ("debug", "release"):
         binary = work / f"program-{profile}"
         command = [str(compiler), "build", str(project), "-o", str(binary),
-                   "--cc", "gcc"]
+                   "--cc", os.environ.get("L001_TEST_CC", "gcc")]
         if profile == "release":
             command.append("--release")
         built = invoke(command, BUILD_TIMEOUT)

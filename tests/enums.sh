@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
@@ -17,7 +18,7 @@ run_case() {
         executable="$tmp/probe-$profile"
         local flags=()
         [[ "$profile" == release ]] && flags+=(--release)
-        "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc gcc "${flags[@]}"
+        "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
         status=0
         "$executable" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
         if [[ "$expected" == trap:* ]]; then
@@ -124,7 +125,7 @@ rg -q 'union \{' "$tmp/smoke.c"
 rg -q 'l001_payload.l001_variant_Found.l001_slot_0' "$tmp/smoke.c"
 rg -q 'if \(l001_v_[0-9]+\.l001_tag != 0U\) l001_trap' "$tmp/smoke.c"
 ! rg -q '\b(malloc|calloc|realloc|free)\(' "$tmp/smoke.c"
-gcc -std=c17 -O1 -fsanitize=undefined -fno-sanitize-recover=all "$tmp/smoke.c" -o "$tmp/smoke-ubsan"
+l001_native_cc -std=c17 -O1 -fsanitize=undefined -fno-sanitize-recover=all "$tmp/smoke.c" -o "$tmp/smoke-ubsan"
 status=0
 "$tmp/smoke-ubsan" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
 [[ "$status" -eq 23 && ! -s "$tmp/stderr" ]]
@@ -133,7 +134,7 @@ count=$((count + 1))
 expect_error() {
     local fragment="$1" source="$2" status=0
     printf 'module invalid;\n%s\n' "$source" > "$tmp/invalid.l001"
-    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc gcc \
+    "$tmp/l001c" build "$tmp/invalid.l001" -o "$tmp/invalid-exe" --cc "${L001_TEST_CC:-gcc}" \
         >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
     [[ "$status" -eq 1 && ! -e "$tmp/invalid-exe" && ! -e "$tmp/invalid-exe.c" ]] &&
         rg -Fq "$fragment" "$tmp/stderr" &&

@@ -47,21 +47,23 @@ printf '\n[native]\nsources = ["native source.c"]\n' >> "$project/l001.toml"
 expect_status 0 "$tmp/l001c" check "$project"
 [[ ! -e "$project/build" ]]
 count=$((count + 1))
-expect_status 0 "$tmp/l001c" build "$project/l001.toml" --cc gcc
+expect_status 0 "$tmp/l001c" build "$project/l001.toml" --cc "${L001_TEST_CC:-gcc}"
 artifact="$project/build/debug/demo"
 [[ -x "$artifact" && -f "$artifact.c" && -f "$artifact.build.json" &&
    -f "$project/build/debug/l001.lock" ]]
 python3 - "$artifact.build.json" "$project/build/debug/l001.lock" "$artifact" <<'PY'
-import json, pathlib, sys, tomllib
+import json, os, pathlib, sys, tomllib
 meta = json.loads(pathlib.Path(sys.argv[1]).read_text())
 with open(sys.argv[2], 'rb') as stream:
     lock = tomllib.load(stream)
 assert meta['compiler_version'] == '0.1.0-m1'
-assert 'gcc' in meta['backend_version'].lower()
+cc = os.environ.get('L001_TEST_CC', 'gcc')
+family = 'clang' if 'clang' in pathlib.Path(cc).name else 'gcc'
+assert family in meta['backend_version'].lower()
 assert meta['target'] == 'host' and meta['backend'] == 'c17'
 assert meta['manifest_hash'] == lock['manifest_hash']
 assert meta['entry_hash'] == lock['entry_hash']
-assert lock['toolchain'].startswith('gcc ')
+assert lock['toolchain'].startswith(cc + ' ')
 assert len(meta['source_hashes']) == 1
 assert meta['native_input_hashes']['native source.c'] == lock['native_source'][0]['content_hash']
 assert meta['artifact'] == sys.argv[3]
@@ -73,7 +75,7 @@ count=$((count + 1))
 [[ ! -s "$tmp/stderr" ]]
 count=$((count + 1))
 
-expect_status 101 "$tmp/l001c" run "$project" --cc gcc -- one 'two words'
+expect_status 101 "$tmp/l001c" run "$project" --cc "${L001_TEST_CC:-gcc}" -- one 'two words'
 rg -q '^L001 runtime trap at source line 2: run executed$' "$tmp/stderr"
 python3 - "$artifact.run.json" <<'PY'
 import json, pathlib, sys
@@ -83,14 +85,14 @@ assert not run['stdout_truncated'] and not run['stderr_truncated']
 PY
 count=$((count + 1))
 
-expect_status 0 "$tmp/l001c" doctor --cc gcc
+expect_status 0 "$tmp/l001c" doctor --cc "${L001_TEST_CC:-gcc}"
 rg -q 'C17 compile/link: available' "$tmp/stdout"
 count=$((count + 1))
-expect_status 0 "$tmp/l001c" doctor "$project" --cc gcc
+expect_status 0 "$tmp/l001c" doctor "$project" --cc "${L001_TEST_CC:-gcc}"
 rg -q '^project: demo$' "$tmp/stdout"
 rg -q '^target: host$' "$tmp/stdout"
 count=$((count + 1))
-expect_status 2 "$tmp/l001c" doctor "$tmp/no-manifest" --cc gcc
+expect_status 2 "$tmp/l001c" doctor "$tmp/no-manifest" --cc "${L001_TEST_CC:-gcc}"
 expect_status 3 "$tmp/l001c" doctor --cc "$tmp/missing-compiler"
 rg -q 'tool unavailable' "$tmp/stderr"
 count=$((count + 1))
