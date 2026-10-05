@@ -1785,6 +1785,10 @@ const char* runtime = R"C(
 #include <limits.h>
 #include <math.h>
 #include <string.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 _Static_assert(sizeof(size_t) == 8 && _Alignof(size_t) == 8,
                "USize requires the 64-bit target layout model");
 _Static_assert(CHAR_BIT == 8 && sizeof(void *) == 8 && _Alignof(void *) == 8,
@@ -3628,6 +3632,10 @@ static void *l001_array_grow(void *data, size_t length, size_t *capacity,
     sections.entry_adapter = "int l001_process_argc = 0;\n"
         "char **l001_process_argv = NULL;\n"
         "int main(int argc, char **argv) {\n"
+        "#ifdef _WIN32\n"
+        "    if (_setmode(_fileno(stdout), _O_BINARY) == -1 ||\n"
+        "        _setmode(_fileno(stderr), _O_BINARY) == -1) exit(103);\n"
+        "#endif\n"
         "    l001_process_argc = argc > 0 ? argc - 1 : 0;\n"
         "    l001_process_argv = argc > 0 ? argv + 1 : argv;\n"
         "    return (int)l001_fn_main();\n}\n";

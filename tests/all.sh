@@ -62,6 +62,7 @@ required_suites=(
     tests/external_sanitizer.sh
     tests/external_runtime_measurements.sh
     tests/external_clang.sh
+    tests/external_windows.sh
 )
 
 run_registered_suites() {

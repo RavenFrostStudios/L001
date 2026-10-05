@@ -6,8 +6,15 @@
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
+#include <filesystem>
 #include <sstream>
 #include <stdexcept>
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <vector>
+#endif
 
 namespace l001 {
 namespace {
@@ -55,7 +62,19 @@ std::string cache_hash(std::string_view domain, std::string_view data) {
 
 std::string compiler_binary_hash() {
     static const std::string value = [] {
+#ifdef _WIN32
+        std::vector<wchar_t> path(256);
+        for (;;) {
+            DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+            if (!length) throw std::runtime_error("cannot locate running compiler");
+            if (length < path.size()) { path.resize(length); break; }
+            if (path.size() >= 32768) throw std::runtime_error("running compiler path is too long");
+            path.resize(std::min<size_t>(path.size() * 2, 32768));
+        }
+        std::ifstream file(std::filesystem::path(std::wstring(path.begin(), path.end())), std::ios::binary);
+#else
         std::ifstream file("/proc/self/exe", std::ios::binary);
+#endif
         if (!file) throw std::runtime_error("cannot hash running compiler");
         uint64_t hash = 14695981039346656037ULL;
         char bytes[8192];

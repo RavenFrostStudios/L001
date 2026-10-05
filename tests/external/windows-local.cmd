@@ -2,15 +2,9 @@
 rem L001 - Created by RavenFrostStudios.
 rem Copyright (c) 2026 RavenFrostStudios.
 setlocal
-set "VS_ROOT=C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
-set "VCVARS=%VS_ROOT%\VC\Auxiliary\Build\vcvars64.bat"
-set "NINJA_DIR=%VS_ROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja"
-if not exist "%VCVARS%" exit /b 20
-if not exist "%NINJA_DIR%\ninja.exe" exit /b 21
-call "%VCVARS%" >nul
-if errorlevel 1 exit /b 22
-set "PATH=%NINJA_DIR%;%PATH%"
-"%NINJA_DIR%\ninja.exe" --version
+call "%~dp0windows-env.cmd"
+if errorlevel 1 exit /b %errorlevel%
+ninja --version
 if errorlevel 1 exit /b 22
 for %%I in ("%~dp0..\..") do set "ROOT=%%~fI"
 set "BUILD=%ROOT%\build\external-windows-local"

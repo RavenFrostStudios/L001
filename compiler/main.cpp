@@ -43,6 +43,8 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #include <process.h>
 #include <thread>
 #else
@@ -2461,6 +2463,7 @@ ProcessResult process(const std::vector<std::string>& arguments, int timeout_ms 
     if (arguments.empty()) throw std::logic_error("empty subprocess argv");
 #ifdef _WIN32
     auto wide = [](const std::string& value) {
+        if (value.empty()) return std::wstring{};
         int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(),
                                         static_cast<int>(value.size()), nullptr, 0);
         if (count <= 0) throw std::runtime_error("subprocess argument is not UTF-8");
@@ -2663,8 +2666,8 @@ ProcessResult process(const std::vector<std::string>& arguments, int timeout_ms 
 #endif
 }
 
-void forward_process_output(const ProcessResult& result) {
-    (json_diagnostics ? std::cerr : std::cout) << result.stdout_text;
+void forward_process_output(const ProcessResult& result, bool log_only = false) {
+    (json_diagnostics || log_only ? std::cerr : std::cout) << result.stdout_text;
     std::cerr << result.stderr_text;
     if (result.stdout_truncated) std::cerr << "l001c: child stdout truncated\n";
     if (result.stderr_truncated) std::cerr << "l001c: child stderr truncated\n";
@@ -3357,7 +3360,7 @@ int run_edit(int argc, char** argv) {
         const l001::MetadataSummary* selected = nullptr;
         auto find = [&](const auto& values) {
             for (const auto& item : values)
-                if (item.qualified_name == symbol && item.source_file == document)
+                if (item.qualified_name == symbol && std::filesystem::path(item.source_file) == target)
                     selected = &item;
         };
         find(metadata.functions);
@@ -3988,6 +3991,16 @@ int run(int argc, char** argv) {
             std::filesystem::create_directories(objects);
             args.push_back("/Fo:" + objects.string() + std::string(1, std::filesystem::path::preferred_separator));
             args.push_back("/Fe:" + partial.string());
+            std::filesystem::path utf8_manifest = output.string() + ".utf8.manifest";
+            write_file(utf8_manifest,
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+                "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">"
+                "<application xmlns=\"urn:schemas-microsoft-com:asm.v3\"><windowsSettings>"
+                "<activeCodePage xmlns=\"http://schemas.microsoft.com/SMI/2019/WindowsSettings\">"
+                "UTF-8</activeCodePage></windowsSettings></application></assembly>\n");
+            args.push_back("/link");
+            args.push_back("/MANIFEST:EMBED");
+            args.push_back("/MANIFESTINPUT:" + utf8_manifest.string());
         }
         else { args.push_back("-o"); args.push_back(partial.string()); }
         if (!msvc && std::filesystem::path(cc).filename().string().find("clang") != std::string::npos)
@@ -4040,7 +4053,7 @@ int run(int argc, char** argv) {
                 std::filesystem::perms::others_exec, std::filesystem::perm_options::add);
         } else {
             result = process(args, timeout_ms, output_limit);
-            forward_process_output(result);
+            forward_process_output(result, true);
         }
         if (result.status != 0 || !std::filesystem::is_regular_file(partial)) {
             std::error_code ignored;
@@ -4206,6 +4219,10 @@ int run(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
+#endif
     std::signal(SIGINT, cancel_handler);
     std::signal(SIGTERM, cancel_handler);
     std::vector<std::string> filtered;

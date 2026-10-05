@@ -191,5 +191,16 @@ count=$((count + 1))
 
 expect_status 2 "$tmp/l001c" check "$tmp/no-manifest"
 expect_status 2 "$tmp/l001c" build "$project" --timeout-ms 0
+
+cp "$root/tests/fixtures/driver/banner-cc.sh" "$tmp/banner-cc"
+chmod +x "$tmp/banner-cc"
+cp -R "$root/tests/fixtures/console_process/project" "$tmp/banner-project"
+L001_REAL_TEST_CC="${L001_TEST_CC:-gcc}" "$tmp/l001c" run "$tmp/banner-project" \
+    --cc "$tmp/banner-cc" -o "$tmp/banner-program" -- 'alpha beta' 'é' \
+    >"$tmp/banner-out" 2>"$tmp/banner-err"
+printf '2\nalpha beta\n\303\251\n' >"$tmp/banner-expected"
+cmp "$tmp/banner-out" "$tmp/banner-expected"
+rg -q '^L001 fixture backend build log$' "$tmp/banner-err"
+count=$((count + 1))
 echo 'manifest CLI, process limits, cancellation, and status handling passed'
 echo "L001_CASES=$count"

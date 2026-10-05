@@ -105,6 +105,14 @@ def main():
             "sanitizer job does not record compiler version")
     require("cmake --version" in commands["windows-compile-probe"],
             "Windows job does not record build tool version")
+    require(jobs["windows-compile-probe"]["runs-on"] == "windows-2022",
+            "Windows support matrix must have a pinned runner target")
+    require("tests\\external\\windows-matrix.cmd" in commands["windows-compile-probe"],
+            "Windows acceptance matrix is missing")
+    require(any(step.get("uses") == "actions/upload-artifact@v7"
+                and step.get("with", {}).get("if-no-files-found") == "error"
+                for step in jobs["windows-compile-probe"]["steps"]),
+            "Windows evidence must be retained and fail on absent artifacts")
     for path in ("tests/all.sh", "tests/build_compiler.sh", "examples/m0_exit.l001",
                  "schemas/capabilities-v1.json", "schemas/capabilities-report-v1.json",
                  "docs/reference.md", "docs/feature-map.json", "docs/limitations.md",
