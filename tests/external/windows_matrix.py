@@ -68,6 +68,8 @@ def validate_report(report, workspace):
     require(report.get("ownerDecision") == "Windows support required", "missing owner decision")
     require(all(report.get("tools", {}).get(key) for key in
                 ("cmake", "ninja", "msvc", "python")), "missing tool versions")
+    require(re.fullmatch(r"Microsoft \(R\) C/C\+\+ Optimizing Compiler Version [0-9.]+ for x64",
+                         report["tools"]["msvc"]), "missing actual MSVC version banner")
     cases = report.get("cases", [])
     expected = expected_cases()
     require(len(cases) == len(expected), "omitted or duplicate matrix cases")
@@ -107,6 +109,8 @@ def validate_report(report, workspace):
                 and not path.is_symlink() and path.stat().st_size == item.get("size")
                 and digest(path) == item.get("sha256"), "absent or changed artifact")
     require(report.get("totalCases") == len(expected), "incorrect case total")
+    require(report.get("familyCounts") == dict(Counter(f"{case['mode']}:{case['family']}" for case in cases)),
+            "incorrect family counts")
 
 
 class Matrix:
@@ -190,7 +194,12 @@ class Matrix:
                           ("python", [sys.executable, "--version"]), ("msvc", ["cl", "/?"])):
             result = self.command(argv)
             text = (result.stdout + result.stderr).decode("utf-8", errors="replace")
-            self.report["tools"][key] = text.splitlines()[0]
+            if key == "msvc":
+                banner = re.search(r"Microsoft \(R\) C/C\+\+ Optimizing Compiler Version [0-9.]+ for x64", text)
+                require(banner is not None, "cl did not report an x64 compiler version")
+                self.report["tools"][key] = banner.group(0)
+            else:
+                self.report["tools"][key] = text.splitlines()[0]
         errno_source = self.workspace / "errno.c"
         errno_source.write_text('#include <errno.h>\n#include <stdio.h>\nint main(void) { printf("%d", EILSEQ); }\n')
         errno_binary = self.workspace / "errno.exe"

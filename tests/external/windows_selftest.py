@@ -52,6 +52,7 @@ def fixture(root):
               "cases": cases, "commands": commands, "artifacts": artifacts,
               "totalCases": len(cases),
               "familyCounts": dict(Counter(f"{c['mode']}:{c['family']}" for c in cases))}
+    report["tools"]["msvc"] = "Microsoft (R) C/C++ Optimizing Compiler Version 19.40.12345 for x64"
     run = {"id": RUN_ID, "head_sha": REVISION, "repository": {"full_name": REPOSITORY},
            "event": "workflow_dispatch", "path": WORKFLOW, "status": "completed",
            "conclusion": "success", "run_attempt": 1,
@@ -103,6 +104,16 @@ class WindowsSelfTests(unittest.TestCase):
     def test_missing_artifact_rejects(self):
         (self.root / "compiler-debug.exe").unlink()
         with self.assertRaisesRegex(ValueError, "absent or changed"):
+            self.validate()
+
+    def test_help_heading_is_not_a_compiler_version(self):
+        self.report["tools"]["msvc"] = "C/C++ COMPILER OPTIONS"
+        with self.assertRaisesRegex(ValueError, "actual MSVC version"):
+            self.validate()
+
+    def test_incorrect_family_totals_reject(self):
+        self.report["familyCounts"]["debug:ownership"] = 0
+        with self.assertRaisesRegex(ValueError, "family counts"):
             self.validate()
 
     def test_changed_artifact_rejects(self):
