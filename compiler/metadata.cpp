@@ -2,8 +2,12 @@
 // Copyright (c) 2026 RavenFrostStudios.
 
 #include "metadata.hpp"
+#include "scalar.hpp"
 
 #include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -76,6 +80,8 @@ std::string call_name(const Cst& syntax, size_t id) {
 }
 
 size_t signature_end(const Cst& syntax, const CstNode& node) {
+    if (node.kind == CstKind::Constant && node.children.size() == 2)
+        return syntax.nodes[node.children.back()].token_begin - 1;
     if (node.kind == CstKind::Function && !node.children.empty()) {
         const auto& last = syntax.nodes[node.children.back()];
         if (last.kind == CstKind::Block) return last.token_begin;
@@ -109,7 +115,32 @@ void append_strings(std::ostringstream& out, const std::vector<std::string>& val
     out << ']';
 }
 
-void append_summary(std::ostringstream& out, const MetadataSummary& item) {
+std::string constant_text(const ScalarConstant& value) {
+    auto scalar = scalar_from_id(value.type);
+    if (!scalar) throw std::logic_error("constant metadata requires a checked scalar");
+    if (*scalar == ScalarType::Unit) return "unit";
+    if (*scalar == ScalarType::Bool) return value.boolean ? "true" : "false";
+    if (!floating_type(*scalar)) return signed_integer_type(*scalar)
+        ? std::to_string(value.signed_integer) : std::to_string(value.unsigned_integer);
+    if (std::isnan(value.floating)) return "nan";
+    if (std::isinf(value.floating)) return std::signbit(value.floating) ? "-inf" : "inf";
+    char buffer[64];
+    auto result = *scalar == ScalarType::F32
+        ? std::to_chars(buffer, buffer + sizeof buffer, static_cast<float>(value.floating),
+                        std::chars_format::general, std::numeric_limits<float>::max_digits10)
+        : std::to_chars(buffer, buffer + sizeof buffer, value.floating,
+                        std::chars_format::general, std::numeric_limits<double>::max_digits10);
+    if (result.ec != std::errc{}) throw std::logic_error("constant metadata formatting failed");
+    return std::string(buffer, result.ptr);
+}
+
+std::string constant_interface(const MetadataSummary& item) {
+    return hash_text("l001-constant-interface-v2", item.qualified_name + "\n" + item.signature +
+        "\n" + item.body_hash.value_or("") + "\n" + item.constant->type + "\n" +
+        item.constant->value.value_or("<unchecked>"));
+}
+
+void append_summary(std::ostringstream& out, const MetadataSummary& item, int version = 1) {
     out << '{';
     out << "\"kind\":"; append_json_string(out, item.kind);
     out << ",\"qualified_name\":"; append_json_string(out, item.qualified_name);
@@ -166,7 +197,18 @@ void append_summary(std::ostringstream& out, const MetadataSummary& item) {
     out << ",\"status\":{\"check\":"; append_json_string(out, item.check_status);
     out << ",\"test\":"; append_json_string(out, item.test_status);
     out << ",\"proof\":"; append_json_string(out, item.proof_status);
-    out << "}}";
+    out << '}';
+    if (version == 2) {
+        out << ",\"constant\":";
+        if (item.constant) {
+            out << "{\"type\":"; append_json_string(out, item.constant->type);
+            out << ",\"value\":";
+            if (item.constant->value) append_json_string(out, *item.constant->value);
+            else out << "null";
+            out << '}';
+        } else out << "null";
+    }
+    out << '}';
 }
 
 } // namespace
@@ -187,11 +229,13 @@ SymbolMetadata build_symbol_metadata(const SourceSnapshot& source, const Cst& sy
     for (const auto& declaration : semantic.declarations()) {
         const auto& node = syntax.nodes.at(semantic.node(declaration.node).origin.syntax_node);
         if (node.kind != CstKind::Function && node.kind != CstKind::ExternFunction &&
-            node.kind != CstKind::Record && node.kind != CstKind::Enum) continue;
+            node.kind != CstKind::Record && node.kind != CstKind::Enum &&
+            node.kind != CstKind::Constant) continue;
         const auto& hir = semantic.node(declaration.node);
         MetadataSummary item;
         item.kind = node.kind == CstKind::Record ? "record" : node.kind == CstKind::Enum ? "enum" :
-                    node.kind == CstKind::ExternFunction ? "extern_function" : "function";
+                    node.kind == CstKind::ExternFunction ? "extern_function" :
+                    node.kind == CstKind::Constant ? "constant" : "function";
         item.qualified_name = declaration.qualified_name;
         item.symbol = declaration.symbol;
         item.file = semantic.file_id();
@@ -206,7 +250,8 @@ SymbolMetadata build_symbol_metadata(const SourceSnapshot& source, const Cst& sy
         item.signature = token_text(syntax, node.token_begin, signature_end(syntax, node));
         item.interface_hash = hash_text("l001-symbol-interface-v1",
             semantic.module_name() + "\n" + item.kind + "\n" + item.signature);
-        if (item.is_public) public_interfaces.push_back(item.interface_hash);
+        if (item.is_public && node.kind != CstKind::Constant)
+            public_interfaces.push_back(item.interface_hash);
         item.declared_effects = hir.declared_effects;
         item.inferred_effects = hir.inferred_effects;
         std::sort(item.declared_effects.begin(), item.declared_effects.end());
@@ -225,7 +270,17 @@ SymbolMetadata build_symbol_metadata(const SourceSnapshot& source, const Cst& sy
                 part.span.end <= node.span.end) types.insert(type_text(syntax, i));
         }
         item.referenced_types.assign(types.begin(), types.end());
-        if (node.kind == CstKind::Function || node.kind == CstKind::ExternFunction) {
+        if (node.kind == CstKind::Constant) {
+            const auto& initializer = syntax.nodes.at(node.children.at(1));
+            item.body_hash = hash_text("l001-constant-body-v1",
+                token_text(syntax, initializer.token_begin, initializer.token_end));
+            item.constant = MetadataConstant{type_text(syntax, node.children.at(0)), std::nullopt};
+            if (auto value = semantic.constant_value(declaration.symbol))
+                item.constant->value = constant_text(*value);
+            item.ownership = "copy";
+            item.interface_hash = constant_interface(item);
+            result.constants.push_back(std::move(item));
+        } else if (node.kind == CstKind::Function || node.kind == CstKind::ExternFunction) {
             for (size_t child : node.children) {
                 const auto& part = syntax.nodes[child];
                 if (part.kind == CstKind::Parameter && !part.children.empty()) {
@@ -281,9 +336,10 @@ SymbolMetadata build_project_metadata(const ModuleBundle& bundle,
                                       const Cst& linked_syntax,
                                       const SemanticModel& linked_semantic) {
     auto linked = build_symbol_metadata(linked_source, linked_syntax, linked_semantic, true);
-    std::map<std::string, const MetadataSummary*> linked_functions, linked_types;
+    std::map<std::string, const MetadataSummary*> linked_functions, linked_types, linked_constants;
     for (const auto& item : linked.functions) linked_functions.emplace(item.qualified_name, &item);
     for (const auto& item : linked.types) linked_types.emplace(item.qualified_name, &item);
+    for (const auto& item : linked.constants) linked_constants.emplace(item.qualified_name, &item);
     std::map<SymbolId, std::pair<std::string, SymbolId>> symbol_map;
     SymbolMetadata result;
     for (const auto& [module, hash] : bundle.interfaces)
@@ -295,7 +351,8 @@ SymbolMetadata build_project_metadata(const ModuleBundle& bundle,
         auto original = build_symbol_metadata(source, unit.syntax, semantic, true);
         auto linked_name = [&](const MetadataSummary& item) {
             std::string bare = item.qualified_name.substr(module.size() + 1);
-            bool entry_main = unit.path.lexically_normal() == absolute_entry && bare == "main";
+            bool entry_main = item.kind == "function" &&
+                              unit.path.lexically_normal() == absolute_entry && bare == "main";
             return "l001_linked." + (item.kind == "extern_function" ? bare :
                                       entry_main ? "main" : module_mangle(module, bare));
         };
@@ -322,6 +379,16 @@ SymbolMetadata build_project_metadata(const ModuleBundle& bundle,
             item.ownership = found->second->ownership;
             result.types.push_back(std::move(item));
         }
+        for (auto& item : original.constants) {
+            auto found = linked_constants.find(linked_name(item));
+            if (found == linked_constants.end() || !found->second->constant ||
+                !found->second->constant->value)
+                throw std::logic_error("checked constant lacks linked value: " + item.qualified_name);
+            item.constant = found->second->constant;
+            item.interface_hash = constant_interface(item);
+            symbol_map.emplace(found->second->symbol, std::pair{item.qualified_name, item.symbol});
+            result.constants.push_back(std::move(item));
+        }
     }
     for (auto& item : result.functions) {
         for (auto& callee : item.callees) {
@@ -339,35 +406,56 @@ SymbolMetadata build_project_metadata(const ModuleBundle& bundle,
     };
     std::sort(result.functions.begin(), result.functions.end(), order);
     std::sort(result.types.begin(), result.types.end(), order);
+    std::sort(result.constants.begin(), result.constants.end(), order);
     return result;
 }
 
-std::string SymbolMetadata::to_json() const {
+std::string SymbolMetadata::to_json(int version) const {
+    if (version != 1 && version != 2) throw std::invalid_argument("unsupported metadata version");
     std::ostringstream out;
-    out << "{\"schema_version\":" << schema_version << ",\"module_interfaces\":[";
+    out << "{\"schema_version\":" << version << ",\"module_interfaces\":[";
     for (size_t i = 0; i < module_interfaces.size(); ++i) {
         if (i) out << ',';
         out << "{\"module\":"; append_json_string(out, module_interfaces[i].first);
-        out << ",\"interface_hash\":"; append_json_string(out, module_interfaces[i].second);
+        std::string interface_hash = module_interfaces[i].second;
+        if (version == 2) {
+            std::vector<std::string> hashes;
+            for (const auto* values : {&functions, &types, &constants})
+                for (const auto& item : *values)
+                    if (item.is_public && item.qualified_name.substr(0, item.qualified_name.rfind('.')) ==
+                        module_interfaces[i].first) hashes.push_back(item.interface_hash);
+            std::sort(hashes.begin(), hashes.end());
+            std::string canonical = "l001-interface-summary-v2 " + module_interfaces[i].first + "\n";
+            for (const auto& hash : hashes) canonical += hash + "\n";
+            interface_hash = hex(module_hash(canonical));
+        }
+        out << ",\"interface_hash\":"; append_json_string(out, interface_hash);
         out << '}';
     }
     out << "],\"functions\":[";
     for (size_t i = 0; i < functions.size(); ++i) {
         if (i) out << ',';
-        append_summary(out, functions[i]);
+        append_summary(out, functions[i], version);
     }
     out << "],\"types\":[";
     for (size_t i = 0; i < types.size(); ++i) {
         if (i) out << ',';
-        append_summary(out, types[i]);
+        append_summary(out, types[i], version);
+    }
+    if (version == 2) {
+        out << "],\"constants\":[";
+        for (size_t i = 0; i < constants.size(); ++i) {
+            if (i) out << ',';
+            append_summary(out, constants[i], version);
+        }
     }
     out << "]}\n";
     return out.str();
 }
 
-std::string metadata_summary_json(const MetadataSummary& item) {
+std::string metadata_summary_json(const MetadataSummary& item, int version) {
     std::ostringstream out;
-    append_summary(out, item);
+    append_summary(out, item, version);
     return out.str();
 }
 

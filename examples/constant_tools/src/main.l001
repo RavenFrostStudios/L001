@@ -1,0 +1,5 @@
+// L001 - Created by RavenFrostStudios.
+module app;
+import limits;
+
+fn main() -> I32 { return limits.LIMIT; }

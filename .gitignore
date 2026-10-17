@@ -1,4 +1,6 @@
 /build/
+**/build/
+**/.l001-cache/
 /a.out
 /a.out.c
 __pycache__/

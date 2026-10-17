@@ -1,0 +1,25 @@
+// L001 - Created by RavenFrostStudios.
+module package_demo;
+import stats;
+import stats.model;
+import std.console;
+import std.num;
+
+fn main() -> I32 !{io} {
+    let readings: Array<I64> = [7, -3, 9, 7];
+    let outcome: Option<stats.model.Summary> = stats.summarize(&readings);
+    match outcome {
+        Some(summary) => {
+            let count: Text = std.num.format_usize(summary.count);
+            let minimum: Text = std.num.format_i64(summary.minimum);
+            let median: Text = std.num.format_i64(summary.lower_median);
+            let maximum: Text = std.num.format_i64(summary.maximum);
+            std.console.print_text(&count);
+            std.console.print_text(&minimum);
+            std.console.print_text(&median);
+            std.console.print_text(&maximum);
+            return 0;
+        },
+        None => { return 1; },
+    }
+}

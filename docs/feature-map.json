@@ -87,6 +87,27 @@
       "implemented": ["local_manifest_resolution", "deterministic_local_lock_data", "native_input_root_validation", "deterministic_c17_module_units", "collision_safe_module_symbols", "cross_module_c_prototypes", "manifest_cli_driver", "bounded_argv_subprocesses", "build_and_run_metadata", "native_c17_emission"]
     },
     {
+      "name": "local_packages",
+      "section": "toolchain-and-agent-tools",
+      "suite": "tests/local_packages.sh",
+      "example": "examples/local_packages/app",
+      "implemented": ["cross_package_dependency_source_linking"]
+    },
+    {
+      "name": "library_analysis",
+      "section": "toolchain-and-agent-tools",
+      "suite": "tests/library_check.sh",
+      "example": "examples/local_packages/app",
+      "implemented": ["explicit_library_analysis_mode"]
+    },
+    {
+      "name": "constant_tools",
+      "section": "toolchain-and-agent-tools",
+      "suite": "tests/constant_tools.sh",
+      "example": "examples/constant_tools",
+      "implemented": ["opt_in_v2_constant_metadata_inspection_and_edits"]
+    },
+    {
       "name": "standard_numeric_library",
       "section": "types-and-numeric-semantics",
       "suite": "tests/std_num.sh",
@@ -94,6 +115,6 @@
       "implemented": ["std_num_decimal_integer_parsing", "std_num_result_numeric_conversions", "std_num_numeric_text_formatting", "std_num_typed_numeric_error"]
     }
   ],
-  "unsupported": ["cross_package_dependency_source_linking", "general_compile_time_evaluation", "implicit_numeric_conversions", "array_owned_elements", "array_float_and_stable_sort", "ffi_owned_values_borrows_variadics_callbacks", "contracts", "formal_verification", "windows_target", "test_command", "verify_command", "eval_command"],
+  "unsupported": ["general_compile_time_evaluation", "implicit_numeric_conversions", "array_owned_elements", "array_float_and_stable_sort", "ffi_owned_values_borrows_variadics_callbacks", "contracts", "formal_verification", "windows_target", "test_command", "verify_command", "eval_command"],
   "experimental": ["gcc_development_backend"]
 }

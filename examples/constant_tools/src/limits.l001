@@ -1,0 +1,7 @@
+// L001 - Created by RavenFrostStudios.
+module limits;
+
+const BASE: I32 = 40;
+pub const LIMIT: I32 = BASE + 2;
+pub const LOWEST: I64 = -9223372036854775808;
+pub const READY: Bool = true;

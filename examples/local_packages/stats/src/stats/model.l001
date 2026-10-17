@@ -1,0 +1,9 @@
+// L001 - Created by RavenFrostStudios.
+module stats.model;
+
+pub record Summary {
+    count: USize,
+    minimum: I64,
+    lower_median: I64,
+    maximum: I64
+}

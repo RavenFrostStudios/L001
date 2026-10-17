@@ -1,0 +1,38 @@
+// L001 - Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.
+module asset_audit;
+import audit.fingerprint;
+import audit.report;
+import std.console;
+import std.process;
+
+fn main() -> I32 !{io} {
+    let count: USize = std.process.arg_count();
+    if count == 0 {
+        std.console.eprint_text(&"usage: asset_audit FILE...");
+        return 2;
+    }
+    std.console.print_text(&"L001-ASSET-REPORT\t1");
+    var failures: USize = 0;
+    for index in 0 .. count {
+        let argument: Option<Text> = std.process.arg(index);
+        match move argument {
+            Some(path) => {
+                let outcome: Result<audit.fingerprint.Stats, IoError> = audit.fingerprint.inspect(&path);
+                match outcome {
+                    Ok(stats) => { audit.report.success(index, stats); },
+                    Err(error) => {
+                        audit.report.error(index, error.code);
+                        failures = failures + 1;
+                    },
+                }
+            },
+            None => {
+                std.console.eprint_text(&"argument became unavailable");
+                return 2;
+            },
+        }
+    }
+    audit.report.summary(count, failures);
+    if failures != 0 { return 1; }
+    return 0;
+}

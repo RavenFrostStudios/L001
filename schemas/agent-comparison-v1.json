@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L001 agent comparison summary v1",
+  "type": "object",
+  "required": ["version", "evidence_kind", "complete", "planned", "completed", "unexecuted", "stop_reason", "attempts", "groups"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"type": "integer", "const": 1},
+    "evidence_kind": {"enum": ["live_xai", "unrun_dry"]},
+    "complete": {"type": "boolean"},
+    "planned": {"const": 84},
+    "completed": {"type": "integer", "minimum": 0, "maximum": 84},
+    "unexecuted": {"type": "integer", "minimum": 0, "maximum": 84},
+    "stop_reason": {"type": ["null", "string"]},
+    "attempts": {"type": "array", "maxItems": 84, "items": {"type": "object", "required": ["item", "status", "raw_path", "sha256"]}},
+    "groups": {"type": "object", "required": ["l001", "python", "cpp"]}
+  }
+}

@@ -23,6 +23,36 @@ DEFAULT_CATALOG = ROOT / "tests/external/gates-v1.json"
 CAPTURE_LIMIT = 8192
 ENV_KEYS = ("CI", "CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
             "CMAKE_BUILD_PARALLEL_LEVEL", "L001_TEST_CC")
+INPUT_SNAPSHOT_ARTIFACT = "source-inputs-v1.json"
+
+
+def input_files(root):
+    """Capture execution inputs, excluding generated outputs and evidence reports."""
+    excluded = {"build", "__pycache__", ".l001-cache", ".git"}
+    paths = set()
+    for name in ("compiler", "schemas", "tests", "benchmarks", "examples", "docs",
+                 ".github", "experiments/seed-compiler"):
+        directory = root / name
+        if not directory.exists():
+            continue
+        require(not directory.is_symlink(), "source input directory is a symlink")
+        for parent, dirs, files in os.walk(directory, followlinks=False):
+            dirs[:] = sorted(item for item in dirs if item not in excluded and
+                             Path(parent) / item != root / "docs/evidence")
+            for item in dirs:
+                require(not (Path(parent) / item).is_symlink(), "source input directory is a symlink")
+            for item in files:
+                path = Path(parent) / item
+                require(not path.is_symlink(), "source input is a symlink")
+                if path.is_file():
+                    paths.add(path)
+    for name in ("CMakeLists.txt", "CMakePresets.json", "README.md", "NOTICE", ".gitignore",
+                 "RFS_AI_Language_Codex_Astra_Design_v0_1.md", "doc-support-inputs-v1.json"):
+        path = root / name
+        if path.is_file():
+            require(not path.is_symlink(), "source input is a symlink")
+            paths.add(path)
+    return {path.relative_to(root).as_posix(): sha256_file(path) for path in sorted(paths)}
 
 
 class EvidenceError(ValueError):
@@ -180,6 +210,13 @@ def execute_plan(plan, workspace):
         "exitStatus": 1,
         "reason": None,
     }
+    source_root = workspace / "source" if (workspace / "source/compiler").is_dir() else workspace
+    if (source_root / "compiler").is_dir():
+        require(INPUT_SNAPSHOT_ARTIFACT not in record["plannedArtifacts"],
+                "reserved input-snapshot artifact already declared")
+        record["plannedArtifacts"] = [*record["plannedArtifacts"], INPUT_SNAPSHOT_ARTIFACT]
+        record["inputSnapshot"] = {"sourceRoot": str(source_root),
+                                   "before": input_files(source_root), "after": None}
     for tool in plan["tools"]:
         result = invoke(tool["argv"], workspace, 20)
         result["name"] = tool["name"]
@@ -191,7 +228,7 @@ def execute_plan(plan, workspace):
             record["reason"] = f"tool version unavailable: {tool['name']}"
             return record
     record["preexistingArtifacts"] = [
-        name for name in plan["artifacts"]
+        name for name in record["plannedArtifacts"]
         if workspace_file(workspace, name).exists()
     ]
     if record["preexistingArtifacts"]:
@@ -205,7 +242,13 @@ def execute_plan(plan, workspace):
             record["exitStatus"] = result["exitStatus"]
             record["reason"] = "command failed"
             return record
-    for name in plan["artifacts"]:
+    if "inputSnapshot" in record:
+        record["inputSnapshot"]["after"] = input_files(source_root)
+        write_json_atomic(workspace / INPUT_SNAPSHOT_ARTIFACT, record["inputSnapshot"])
+        if record["inputSnapshot"]["before"] != record["inputSnapshot"]["after"]:
+            record["reason"] = "source inputs changed during gate execution"
+            return record
+    for name in record["plannedArtifacts"]:
         path = workspace_file(workspace, name)
         if not path.is_file():
             record["missingArtifacts"].append(name)
@@ -272,6 +315,17 @@ def validate_record(record, expected_id, status):
         require(path.is_file() and path.stat().st_size == item["size"] and
                 sha256_file(path) == item["sha256"],
                 f"artifact absent or changed: {name}")
+    if "inputSnapshot" in record:
+        captured = record["inputSnapshot"]
+        workspace = Path(env["workspace"]).resolve()
+        source_root = Path(captured["sourceRoot"]).resolve()
+        require(source_root == workspace or source_root == workspace / "source",
+                "input snapshot root escapes gate workspace")
+        require(captured["before"] and captured["before"] == captured["after"] == input_files(source_root),
+                "execution-time source inputs changed")
+        require(INPUT_SNAPSHOT_ARTIFACT in expected and
+                read_json(workspace / INPUT_SNAPSHOT_ARTIFACT) == captured,
+                "execution input artifact is missing or inconsistent")
 
 
 def validate_manifest(manifest, manifest_path, catalog_path=None):

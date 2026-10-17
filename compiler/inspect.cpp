@@ -69,9 +69,9 @@ struct Truncation {
 
 std::string envelope(InspectionKind kind, std::string_view query, std::string_view result,
                      const Truncation& truncation, std::string_view code = {},
-                     std::string_view message = {}) {
+                     std::string_view message = {}, int version = 1) {
     std::ostringstream out;
-    out << "{\"schema_version\":1,\"kind\":" << quote(kind_name(kind))
+    out << "{\"schema_version\":" << version << ",\"kind\":" << quote(kind_name(kind))
         << ",\"query\":" << quote(query)
         << ",\"status\":" << quote(code.empty() ? "ok" : "error")
         << ",\"result\":" << (code.empty() ? std::string(result) : "null")
@@ -109,11 +109,15 @@ MetadataSummary bounded_summary(const MetadataSummary& item, size_t max_items,
     return view;
 }
 
-const MetadataSummary* find_summary(const SymbolMetadata& metadata, std::string_view query) {
+const MetadataSummary* find_summary(const SymbolMetadata& metadata, std::string_view query,
+                                    int version = 1) {
     for (const auto& item : metadata.functions)
         if (item.qualified_name == query) return &item;
     for (const auto& item : metadata.types)
         if (item.qualified_name == query) return &item;
+    if (version == 2)
+        for (const auto& item : metadata.constants)
+            if (item.qualified_name == query) return &item;
     return nullptr;
 }
 
@@ -136,14 +140,15 @@ SourceView source_for(const MetadataSummary& item, const SourceSnapshot& source,
 std::optional<std::string_view> body_for(const MetadataSummary& item,
                                          const SourceSnapshot& source, const Cst& syntax,
                                          const ModuleBundle* bundle) {
-    if (item.kind != "function") return std::nullopt;
+    if (item.kind != "function" && item.kind != "constant") return std::nullopt;
     auto view = source_for(item, source, syntax, bundle);
     for (size_t id : view.syntax.nodes[view.syntax.root].children) {
         const auto& node = view.syntax.nodes[id];
-        if (node.kind != CstKind::Function || node.span.start != item.source_span.start ||
+        if ((node.kind != CstKind::Function && node.kind != CstKind::Constant) ||
+            node.span.start != item.source_span.start ||
             node.span.end != item.source_span.end || node.children.empty()) continue;
         const auto& body = view.syntax.nodes[node.children.back()];
-        if (body.kind != CstKind::Block) continue;
+        if (item.kind == "function" && body.kind != CstKind::Block) continue;
         return std::string_view(view.bytes).substr(body.span.start, body.span.end - body.span.start);
     }
     throw std::logic_error("checked function body lacks original CST node");
@@ -155,7 +160,7 @@ std::string symbol_result(const InspectionRequest& request, const MetadataSummar
                           Truncation& truncation) {
     std::ostringstream out;
     out << "{\"summary\":"
-        << metadata_summary_json(bounded_summary(target, request.max_items, truncation));
+        << metadata_summary_json(bounded_summary(target, request.max_items, truncation), request.metadata_version);
     out << ",\"body\":";
     bool body_clipped = false;
     if (request.include_body) {
@@ -181,7 +186,8 @@ std::string symbol_result(const InspectionRequest& request, const MetadataSummar
             auto found = by_symbol.find(symbol);
             if (found == by_symbol.end()) continue;
             if (emitted++) out << ',';
-            out << metadata_summary_json(bounded_summary(*found->second, request.max_items, truncation));
+            out << metadata_summary_json(bounded_summary(*found->second, request.max_items, truncation),
+                                         request.metadata_version);
             if (level >= request.depth) continue;
             for (const auto& callee : found->second->callees)
                 if (callee.symbol && seen.insert(*callee.symbol).second)
@@ -280,7 +286,7 @@ std::string layout_result(const InspectionRequest& request, const SymbolMetadata
             ",\"ownership\":\"copy\",\"tag_offset\":null,\"payload_offset\":null,"
             "\"fields\":[],\"variants\":[]}";
     }
-    const MetadataSummary* summary = find_summary(metadata, request.query);
+    const MetadataSummary* summary = find_summary(metadata, request.query, request.metadata_version);
     std::string lookup = request.query;
     std::string ownership = "unknown";
     if (summary && (summary->kind == "record" || summary->kind == "enum")) {
@@ -604,10 +610,10 @@ InspectionOutput inspect_checked(const InspectionRequest& request,
     if (request.kind == InspectionKind::Layout) {
         result = layout_result(request, metadata, mir, bundle, truncation);
     } else {
-        const auto* target = find_summary(metadata, request.query);
+        const auto* target = find_summary(metadata, request.query, request.metadata_version);
         if (target && request.kind == InspectionKind::Symbol)
             result = symbol_result(request, *target, metadata, source, syntax, bundle, truncation);
-        else if (target && target->kind != "record" && target->kind != "enum" &&
+        else if (target && (target->kind == "function" || target->kind == "extern_function") &&
                  request.kind == InspectionKind::Callers)
             result = callers_result(request, *target, metadata, source, syntax, semantic,
                                     bundle, truncation);
@@ -620,10 +626,12 @@ InspectionOutput inspect_checked(const InspectionRequest& request,
         error.status = 1;
         error.code = "L001-QUERY-001";
         error.message = "unknown " + std::string(kind_name(request.kind)) + " '" + request.query + "'";
-        error.json = envelope(request.kind, request.query, {}, truncation, error.code, error.message);
+        error.json = envelope(request.kind, request.query, {}, truncation, error.code, error.message,
+                              request.metadata_version);
         return error;
     }
-    return {0, {}, {}, envelope(request.kind, request.query, result, truncation)};
+    return {0, {}, {}, envelope(request.kind, request.query, result, truncation, {}, {},
+                                request.metadata_version)};
 }
 
 std::string dump_mir(const MirProgram& mir) {

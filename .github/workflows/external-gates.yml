@@ -27,7 +27,7 @@ jobs:
       - name: Install local-suite prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build gcc g++ python3-yaml ripgrep
+          sudo apt-get install -y cmake ninja-build gcc g++ python3-yaml ripgrep bubblewrap
       - name: Record versions
         run: |
           test -z "$(git status --porcelain --untracked-files=all)"
@@ -81,7 +81,7 @@ jobs:
       - name: Install sanitizer prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build gcc g++ python3-yaml ripgrep
+          sudo apt-get install -y cmake ninja-build gcc g++ python3-yaml ripgrep bubblewrap
       - name: Record sanitizer toolchain versions
         run: |
           cmake --version

@@ -867,10 +867,12 @@ private:
                 op.arithmetic_op = "-";
                 return add(std::move(op));
             }
-            if (node.name == "-" && child.kind == HirKind::Literal) {
+            const HirNode* literal = &child;
+            while (literal->kind == HirKind::Group) literal = &only_child(*literal);
+            if (node.name == "-" && literal->kind == HirKind::Literal) {
                 auto spelling = std::string_view(source_.bytes()).substr(
-                    child.origin.span.start, child.origin.span.end - child.origin.span.start);
-                if (magnitude(spelling, child.origin.span) == max_positive(type) + 1) {
+                    literal->origin.span.start, literal->origin.span.end - literal->origin.span.start);
+                if (magnitude(spelling, literal->origin.span) == max_positive(type) + 1) {
                     MirOperation minimum;
                     minimum.kind = MirOpKind::Constant;
                     minimum.type = type;
@@ -883,7 +885,7 @@ private:
                     negative.kind = MirOpKind::Constant;
                     negative.type = type;
                     negative.origin = node.origin;
-                    negative.magnitude = magnitude(spelling, child.origin.span);
+                    negative.magnitude = magnitude(spelling, literal->origin.span);
                     negative.negative_literal = true;
                     return add(std::move(negative));
                 }

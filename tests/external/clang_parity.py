@@ -17,6 +17,7 @@ import sys
 import tarfile
 
 from evidence import sha256_file
+import doc_support
 from sanitizer_matrix import CASES, validate_inventory
 
 
@@ -59,11 +60,16 @@ def parse_suite_log(text, suites):
 
 
 def native_suites(root, suites):
-    # The parser suite checks rejection before codegen, and must make no native call.
-    return [suite for suite in suites if suite != "tests/parser.sh" and
-            ("--cc" in (root / suite).read_text() or
-             "l001_native_cc " in (root / suite).read_text() or
-             suite in {"tests/differential_fuzz.sh", "tests/agent_harness.sh"})]
+    inventory = json.loads((root / 'tests/external/native-suite-inventory-v1.json').read_text())
+    require(set(inventory) == {'version', 'selectedBackend', 'fixedGccProtocol', 'nonNative'}
+            and inventory['version'] == 1, "invalid native-suite inventory")
+    groups = [inventory[name] for name in ('selectedBackend', 'fixedGccProtocol', 'nonNative')]
+    require(all(isinstance(group, list) and all(isinstance(name, str) for name in group)
+                for group in groups), "invalid native-suite classification")
+    classified = [name for group in groups for name in group]
+    require(len(classified) == len(set(classified)) and set(classified) == set(suites),
+            "native-suite inventory must classify every registered suite exactly once")
+    return [suite for suite in suites if suite in inventory['selectedBackend']]
 
 
 def read_trace(path):
@@ -270,7 +276,7 @@ def run(root, workspace):
                'matrixCases': len(matrix) * 4, 'diagnosticCases': len(diagnostics),
                'sourceHashes': {name: sha256_file(root / name) for name in files},
                'approvedTargetDifferences': [],
-               'scope': 'Registered assertions plus explicit output/status and source-diagnostic comparisons; not platform or benchmark proof.'}
+               'scope': 'All registered assertions; selected-backend native suites are explicitly inventoried. Fixed-GCC isolated agent protocol tests are not Clang program evidence. Additional output/status and diagnostic comparisons are separate; not platform or benchmark proof.'}
     (workspace / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
     print(f"CLANG_PARITY_SUITES={len(suites)}")
     print(f"L001_TOTAL_CASES={sum(counts['clang'].values())}")
@@ -283,10 +289,13 @@ def prepare(root, workspace):
     for name in ('compiler', 'tests', 'examples', 'schemas', 'benchmarks', 'docs', '.github'):
         shutil.copytree(root / name, snapshot / name,
                         ignore=shutil.ignore_patterns('__pycache__', 'build'))
+    shutil.copytree(root / 'experiments/seed-compiler', snapshot / 'experiments/seed-compiler',
+                    ignore=shutil.ignore_patterns('__pycache__', 'build'))
     files = ['CMakeLists.txt', 'CMakePresets.json', '.gitignore', 'NOTICE', 'README.md',
              'RFS_AI_Language_Codex_Astra_Design_v0_1.md']
     for name in files:
         shutil.copyfile(root / name, snapshot / name)
+    doc_support.stage(root, snapshot)
     revision = subprocess.run(['git', '-C', str(root), 'rev-parse', 'HEAD'],
                               capture_output=True, text=True, timeout=10)
     changes = subprocess.run(['git', '-C', str(root), 'status', '--porcelain'],

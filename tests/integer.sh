@@ -11,10 +11,11 @@ trap 'rm -rf "$tmp"' EXIT
 bash "$(dirname "$0")/build_compiler.sh" "$tmp/l001c"
 c++ -std=c++20 -O2 "$root/tests/integer_oracle.cpp" -o "$tmp/oracle"
 count=0
+fixtures=0
 
 run_binary() {
     local type="$1" bits="$2" sign="$3" op="$4" a="$5" b="$6"
-    local expression expected status profile executable
+    local expression expected
     case "$op" in
         add) expression='a + b' ;; sub) expression='a - b' ;;
         mul) expression='a * b' ;; div) expression='a / b' ;;
@@ -29,66 +30,16 @@ run_binary() {
     esac
     expected="$("$tmp/oracle" "$bits" "$sign" "$op" "$a" "$b")"
     printf 'module probe;\nfn calc(a: %s, b: %s) -> %s { return %s; }\nfn main() -> I32 { return std.num.to_i32_or_trap(calc(%s, %s)); }\n' \
-        "$type" "$type" "$type" "$expression" "$a" "$b" > "$tmp/probe.l001"
-    for profile in debug release sanitized; do
-        executable="$tmp/probe-$profile"
-        if [[ "$profile" == sanitized ]]; then
-            l001_native_cc -std=c17 -O2 -fsanitize=undefined,signed-integer-overflow,shift \
-                -fno-sanitize-recover=all "$tmp/probe-debug.c" -o "$executable"
-        else
-            local flags=()
-            [[ "$profile" == release ]] && flags+=(--release)
-            "$tmp/l001c" build "$tmp/probe.l001" -o "$executable" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
-        fi
-        status=0
-        "$executable" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
-        if [[ "$expected" == trap ]]; then
-            [[ "$status" -eq 101 ]] && rg -q 'L001 runtime trap at source line [23]' "$tmp/stderr" || {
-                echo "$type $op $a $b ($profile): expected trap, got $status" >&2
-                sed -n '1,5p' "$tmp/stderr" >&2
-                exit 1
-            }
-        else
-            [[ "$status" -eq "$expected" && ! -s "$tmp/stderr" ]] || {
-                echo "$type $op $a $b ($profile): expected $expected, got $status" >&2
-                sed -n '1,5p' "$tmp/stderr" >&2
-                exit 1
-            }
-        fi
-        count=$((count + 1))
-    done
+        "$type" "$type" "$type" "$expression" "$a" "$b" > "$tmp/case-$fixtures.l001"
+    printf '%s\t%s\t%s\n' "$fixtures" "$expected" "$type $op $a $b" >> "$tmp/cases.tsv"
+    fixtures=$((fixtures + 1))
 }
 
 run_source() {
-    local expected="$1" source="$2" profile executable status
-    printf 'module probe;\n%s\n' "$source" > "$tmp/custom.l001"
-    for profile in debug release sanitized; do
-        executable="$tmp/custom-$profile"
-        if [[ "$profile" == sanitized ]]; then
-            l001_native_cc -std=c17 -O2 -fsanitize=undefined,signed-integer-overflow,shift \
-                -fno-sanitize-recover=all "$tmp/custom-debug.c" -o "$executable"
-        else
-            local flags=()
-            [[ "$profile" == release ]] && flags+=(--release)
-            "$tmp/l001c" build "$tmp/custom.l001" -o "$executable" --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
-        fi
-        status=0
-        "$executable" >"$tmp/stdout" 2>"$tmp/stderr" || status=$?
-        if [[ "$expected" == trap ]]; then
-            [[ "$status" -eq 101 ]] && rg -q 'L001 runtime trap at source line [23]' "$tmp/stderr" || {
-                echo "custom source ($profile): expected trap, got $status" >&2
-                sed -n '1,5p' "$tmp/stderr" >&2
-                exit 1
-            }
-        else
-            [[ "$status" -eq "$expected" && ! -s "$tmp/stderr" ]] || {
-                echo "custom source ($profile): expected $expected, got $status" >&2
-                sed -n '1,5p' "$tmp/stderr" >&2
-                exit 1
-            }
-        fi
-        count=$((count + 1))
-    done
+    local expected="$1" source="$2"
+    printf 'module probe;\n%s\n' "$source" > "$tmp/case-$fixtures.l001"
+    printf '%s\t%s\t%s\n' "$fixtures" "$expected" "custom source $fixtures" >> "$tmp/cases.tsv"
+    fixtures=$((fixtures + 1))
 }
 
 for spec in 'I8 8 -128 127' 'I16 16 -32768 32767' \
@@ -163,6 +114,11 @@ fn main() -> I32 { return std.num.to_i32_or_trap(std.num.to_i64_or_trap(source()
 run_source trap 'fn main() -> I32 { return std.num.to_i32_or_trap(std.num.to_u64_or_trap(-1)); }'
 run_source trap 'fn main() -> I32 { return std.num.to_i32_or_trap(std.num.to_usize_or_trap(-1)); }'
 run_source trap 'fn main() -> I32 { return std.num.to_i32_or_trap(2147483648); }'
+
+[[ "$fixtures" -eq 169 ]] || { echo 'required integer fixture count changed' >&2; exit 1; }
+python3 "$root/tests/integer_batch.py" --workspace "$tmp" --compiler "$tmp/l001c" \
+    --cc "${L001_TEST_CC:-gcc}" --cases "$fixtures"
+count=$((fixtures * 3))
 
 printf 'module probe;\nfn main() -> I32 { return -1 & 1; }\n' > "$tmp/invalid.l001"
 status=0

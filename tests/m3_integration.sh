@@ -25,7 +25,8 @@ assert caps["verification"]["M3"] == "local_gcc_debug_release_integration_passed
 assert caps["verification"]["clang_lld_parity"] == "not_verified"
 assert caps["verification"]["full_baseline"] == "not_implemented"
 assert "windows_target" in caps["unsupported"]
-assert "cross_package_dependency_source_linking" in caps["unsupported"]
+assert "cross_package_dependency_source_linking" in caps["implemented"]
+assert "cross_package_dependency_source_linking" not in caps["unsupported"]
 assert "m3_integrated_required_std_modules_io_and_c_ffi" in caps["implemented"]
 PY
 count=$((count + 1))

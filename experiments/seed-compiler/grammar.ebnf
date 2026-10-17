@@ -1,0 +1,28 @@
+(* L001 - Created by RavenFrostStudios. Experimental accepted input only. *)
+file = "module", identifier, ";", { function } ;
+function = "fn", identifier, "(", [ parameter, { ",", parameter } ], ")",
+           "->", scalar_type, block ;
+parameter = identifier, ":", scalar_type ;
+scalar_type = "I32" | "I64" | "Bool" ;
+block = "{", { statement }, "}" ;
+statement = ( "let" | "var" ), identifier, ":", scalar_type, "=", expression, ";"
+          | identifier, "=", expression, ";"
+          | "return", expression, ";"
+          | if_statement | block ;
+if_statement = "if", expression, block, [ "else", ( block | if_statement ) ] ;
+expression = conjunction, { "||", conjunction } ;
+conjunction = equality, { "&&", equality } ;
+equality = comparison, { ( "==" | "!=" ), comparison } ;
+comparison = sum, [ ( "<" | "<=" | ">" | ">=" ), sum ] ;
+sum = product, { ( "+" | "-" ), product } ;
+product = unary, { ( "*" | "/" | "%" ), unary } ;
+unary = ( "-" | "!" ), unary | primary ;
+primary = decimal | "true" | "false" | "(", expression, ")" | identifier
+        | identifier, "(", [ expression, { ",", expression } ], ")" ;
+identifier = ( ascii_letter | "_" ), { ascii_letter | decimal_digit | "_" } ;
+decimal = decimal_digit, { decimal_digit } ;
+ascii_letter = "A" ... "Z" | "a" ... "z" ;
+decimal_digit = "0" ... "9" ;
+(* Production L001 keywords, type names and future words are not identifiers.
+   Whitespace and line comments are discarded. Scope/type/return rules are
+   checked after parsing; syntactic acceptance alone does not emit C. *)

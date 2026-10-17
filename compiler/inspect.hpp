@@ -20,6 +20,7 @@ struct InspectionRequest {
     size_t max_items = 8;
     bool include_body = false;
     size_t max_body_bytes = 16384;
+    int metadata_version = 1;
 };
 
 struct InspectionOutput {

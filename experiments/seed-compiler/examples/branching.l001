@@ -1,0 +1,26 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module branching;
+
+fn fibonacci(n: I32) -> I32 {
+    if n <= 1 {
+        return n;
+    }
+    return fibonacci(n - 1) + fibonacci(n - 2);
+}
+
+fn gcd(a: I32, b: I32) -> I32 {
+    if b == 0 {
+        return a;
+    }
+    return gcd(b, a % b);
+}
+
+fn main() -> I32 {
+    let answer: I32 = fibonacci(10) - gcd(84, 30) - 7;
+    if answer == 42 &&!(answer < 0) {
+        return answer;
+    } else {
+        return 1 / 0;
+    }
+}

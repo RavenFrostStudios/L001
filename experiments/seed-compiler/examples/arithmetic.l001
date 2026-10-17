@@ -1,0 +1,15 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module arithmetic;
+
+fn sum_squares(left: I32, right: I32) -> I32 {
+    let first: I32 = left * left;
+    let second: I32 = right * right;
+    return first + second;
+}
+
+fn main() -> I32 {
+    var answer: I32 = sum_squares(3, 4);
+    answer = answer + 17;
+    return answer;
+}

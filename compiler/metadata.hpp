@@ -24,6 +24,11 @@ struct MetadataCallee {
     std::optional<SymbolId> symbol;
 };
 
+struct MetadataConstant {
+    std::string type;
+    std::optional<std::string> value;
+};
+
 struct MetadataSummary {
     std::string kind;
     std::string qualified_name;
@@ -53,6 +58,7 @@ struct MetadataSummary {
     std::string check_status = "not_run";
     std::string test_status = "not_run";
     std::string proof_status = "not_requested";
+    std::optional<MetadataConstant> constant;
 };
 
 struct SymbolMetadata {
@@ -60,11 +66,12 @@ struct SymbolMetadata {
     std::vector<std::pair<std::string, std::string>> module_interfaces;
     std::vector<MetadataSummary> functions;
     std::vector<MetadataSummary> types;
+    std::vector<MetadataSummary> constants;
     std::map<SymbolId, std::pair<std::string, SymbolId>> checked_symbol_map;
-    std::string to_json() const;
+    std::string to_json(int version = 1) const;
 };
 
-std::string metadata_summary_json(const MetadataSummary& item);
+std::string metadata_summary_json(const MetadataSummary& item, int version = 1);
 
 SymbolMetadata build_symbol_metadata(const SourceSnapshot& source, const Cst& syntax,
                                      const SemanticModel& semantic, bool checked);

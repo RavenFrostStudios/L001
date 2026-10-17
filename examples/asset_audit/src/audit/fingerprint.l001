@@ -1,0 +1,19 @@
+// L001 - Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.
+module audit.fingerprint;
+import std.array;
+import std.fs;
+import std.num;
+
+pub record Stats { byte_len: USize, fingerprint: U64 }
+
+pub fn inspect(path: &Text) -> Result<Stats, IoError> !{io} {
+    let bytes: Array<U8> = std.fs.read_bytes(path)?;
+    let length: USize = std.array.len(&bytes);
+    var hash: U64 = 14695981039346656037;
+    for index in 0 .. length {
+        let octet: U64 = std.num.to_u64_or_trap(bytes[index]);
+        hash = hash ^ octet;
+        hash = std.num.wrapping_mul(hash, 1099511628211);
+    }
+    return Ok(Stats { byte_len: length, fingerprint: hash });
+}

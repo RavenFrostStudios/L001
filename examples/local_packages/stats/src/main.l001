@@ -1,0 +1,17 @@
+// L001 - Created by RavenFrostStudios.
+module stats;
+import stats.model;
+import std.array;
+
+pub fn summarize(values: &Array<I64>) -> Option<stats.model.Summary> {
+    let count: USize = std.array.len(values);
+    if count == 0 { return None; }
+    var ordered: Array<I64> = std.array.clone(values);
+    std.array.sort(&mut ordered);
+    return Some(stats.model.Summary {
+        count: count,
+        minimum: ordered[0],
+        lower_median: ordered[(count - 1) / 2],
+        maximum: ordered[count - 1]
+    });
+}

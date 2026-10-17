@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "gateId": "l001-agent-evaluation",
+  "tools": [
+    {"name": "Python", "argv": ["python3", "--version"]},
+    {"name": "GCC", "argv": ["gcc", "--version"]},
+    {"name": "G++", "argv": ["g++", "--version"]},
+    {"name": "Bubblewrap", "argv": ["bwrap", "--version"]}
+  ],
+  "commands": [
+    {
+      "argv": ["python3", "tests/validate_diagnostics.py", "schemas/agent-comparison-v1.json", "build/agent-comparison-02/summary.json"],
+      "timeoutSeconds": 30
+    },
+    {
+      "argv": ["bash", "tests/external/agent-evaluation.sh", "--report", "build/agent-comparison-02/summary.json", "--evidence-output", "build/agent-comparison-02/verified.json"],
+      "timeoutSeconds": 120
+    }
+  ],
+  "artifacts": ["build/agent-comparison-02/verified.json"]
+}

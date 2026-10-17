@@ -4,11 +4,143 @@
 """Counted fail-closed parity probes; do not execute the external gate."""
 
 import copy
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+import shutil
+import tempfile
 import unittest
 from unittest.mock import patch
 
-from clang_parity import (ParityError, encoded, native_suites, parse_suite_log,
+from clang_parity import (ParityError, encoded, native_suites, parse_suite_log, prepare,
                           registry, ROOT, run, validate_observations, validate_traces)
+import doc_support
+
+
+class DocSupportTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="l001-doc-support-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name) / "root"
+        self.snapshot = Path(self.temporary.name) / "snapshot"
+        self.root.mkdir()
+        self.snapshot.mkdir()
+        (self.root / "docs/decisions").mkdir(parents=True)
+        (self.root / "build/history").mkdir(parents=True)
+        (self.root / "build/history/report.json").write_bytes(b'{"real":true}\n')
+        (self.root / "README.md").write_text("[report](build/history/report.json)\n")
+
+    def stage(self):
+        shutil.copyfile(self.root / "README.md", self.snapshot / "README.md")
+        shutil.copytree(self.root / "docs", self.snapshot / "docs")
+        return doc_support.stage(self.root, self.snapshot)
+
+    def test_real_artifact_bytes_and_hashes_are_staged(self):
+        manifest = self.stage()
+        self.assertEqual((self.snapshot / "build/history/report.json").read_bytes(), b'{"real":true}\n')
+        self.assertEqual(manifest["files"], {"build/history/report.json":
+                                            doc_support.sha_file(self.root / "build/history/report.json")})
+        self.assertEqual(json.loads((self.snapshot / doc_support.MANIFEST).read_text()), manifest)
+
+    def test_missing_referenced_artifact_rejected(self):
+        (self.root / "build/history/report.json").unlink()
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.collect(self.root)
+
+    def test_url_decoded_build_path(self):
+        (self.root / "build/history/space name.json").write_bytes(b"unicode bytes\xc3\xa9\n")
+        (self.root / "README.md").write_text("[report](build/history/space%20name.json#ignored)\n")
+        self.assertIn("build/history/space name.json", self.stage()["files"])
+
+    def test_remote_links_do_not_require_access(self):
+        (self.root / "README.md").write_text("[a](https://invalid.example/x) [b](mailto:nobody@example.test)\n")
+        self.assertEqual(doc_support.collect(self.root)["files"], {})
+
+    def test_decoded_escape_rejected(self):
+        (self.root / "README.md").write_text("[bad](%2e%2e/outside.json)\n")
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.collect(self.root)
+
+    def test_symlinked_artifact_rejected(self):
+        (self.root / "build/history/link.json").symlink_to("report.json")
+        (self.root / "README.md").write_text("[bad](build/history/link.json)\n")
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.collect(self.root)
+
+    def test_symlinked_parent_rejected(self):
+        (self.root / "build/link").symlink_to("history", target_is_directory=True)
+        (self.root / "README.md").write_text("[bad](build/link/report.json)\n")
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.collect(self.root)
+
+    def test_bounded_file_count(self):
+        (self.root / "build/history/second.json").write_text("{}")
+        (self.root / "README.md").write_text("[history](build/history)\n")
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.collect(self.root, max_files=1)
+
+    def test_bounded_byte_count(self):
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.collect(self.root, max_bytes=1)
+
+    def test_hash_read_is_bounded_even_without_stat_check(self):
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.sha_file(self.root / "build/history/report.json", byte_limit=1)
+
+    def test_duplicate_links_are_counted_once(self):
+        (self.root / "docs/note.md").write_text("[same](../build/history/report.json)\n")
+        self.assertEqual(len(doc_support.collect(self.root, max_files=1)["files"]), 1)
+
+    def test_directory_tree_is_preserved(self):
+        (self.root / "build/history/nested").mkdir()
+        (self.root / "build/history/nested/notes.txt").write_text("full contents\n")
+        (self.root / "README.md").write_text("[history](build/history)\n")
+        self.assertEqual(len(self.stage()["files"]), 2)
+        self.assertEqual((self.snapshot / "build/history/nested/notes.txt").read_text(), "full contents\n")
+
+    def test_empty_linked_directory_is_preserved(self):
+        (self.root / "build/empty").mkdir()
+        (self.root / "README.md").write_text("[empty](build/empty)\n")
+        self.assertEqual(self.stage()["directories"], ["build/empty"])
+        self.assertTrue((self.snapshot / "build/empty").is_dir())
+
+    def test_conflicting_artifact_not_overwritten(self):
+        (self.snapshot / "build/history").mkdir(parents=True)
+        path = self.snapshot / "build/history/report.json"
+        path.write_bytes(b"different")
+        with self.assertRaises(doc_support.SupportError):
+            self.stage()
+        self.assertEqual(path.read_bytes(), b"different")
+
+    def test_fabricated_manifest_rejected(self):
+        manifest = self.stage()
+        manifest["files"]["build/history/report.json"] = "0" * 64
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.validate(self.snapshot, manifest, current_root=self.root)
+
+    def test_modified_staged_artifact_rejected(self):
+        manifest = self.stage()
+        (self.snapshot / "build/history/report.json").write_bytes(b"changed")
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.validate(self.snapshot, manifest, current_root=self.root)
+
+    def test_missing_staged_artifact_rejected(self):
+        manifest = self.stage()
+        (self.snapshot / "build/history/report.json").unlink()
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.validate(self.snapshot, manifest, current_root=self.root)
+
+    def test_modified_current_artifact_rejected(self):
+        manifest = self.stage()
+        (self.root / "build/history/report.json").write_bytes(b"changed")
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.validate(self.snapshot, manifest, current_root=self.root)
+
+    def test_existing_manifest_not_overwritten(self):
+        self.stage()
+        with self.assertRaises(doc_support.SupportError):
+            doc_support.stage(self.root, self.snapshot)
 
 
 class ParityTests(unittest.TestCase):
@@ -30,6 +162,33 @@ class ParityTests(unittest.TestCase):
         self.assertIn('tests/agent_harness.sh', required)
         self.assertNotIn('tests/parser.sh', required)
         self.assertIn('tests/external_clang.sh', suites)
+
+    def test_python_drivers_are_in_native_inventory(self):
+        required = native_suites(ROOT, registry(ROOT))
+        self.assertIn('tests/library_check.sh', required)
+        self.assertIn('tests/numeric_consistency.sh', required)
+        self.assertNotIn('tests/constant_tools.sh', required)
+        self.assertNotIn('tests/agent_comparison.sh', required)
+
+    def test_new_unclassified_suite_rejects(self):
+        with self.assertRaisesRegex(ParityError, 'classify every registered'):
+            native_suites(ROOT, registry(ROOT) + ['tests/unreviewed.sh'])
+
+    def test_duplicate_native_classification_rejects(self):
+        inventory = json.loads((ROOT / 'tests/external/native-suite-inventory-v1.json').read_text())
+        inventory['nonNative'].append('tests/m0.sh')
+        suites = registry(ROOT)
+        with patch('clang_parity.json.loads', return_value=inventory):
+            with self.assertRaisesRegex(ParityError, 'classify every registered'):
+                native_suites(ROOT, suites)
+
+    def test_prepare_retains_seed_suite_inputs(self):
+        with tempfile.TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
+            workspace = Path(directory)
+            prepare(ROOT, workspace)
+            relative = Path('experiments/seed-compiler/src/main.l001')
+            self.assertEqual((workspace / 'source' / relative).read_bytes(),
+                             (ROOT / relative).read_bytes())
 
     def test_counted_log(self):
         self.assertEqual(parse_suite_log(self.log, self.suites), {'tests/m0.sh': 17})
@@ -124,7 +283,9 @@ class ParityTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    result = unittest.TextTestRunner(verbosity=1).run(unittest.defaultTestLoader.loadTestsFromTestCase(ParityTests))
+    suite = unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(cls)
+                               for cls in (ParityTests, DocSupportTests))
+    result = unittest.TextTestRunner(verbosity=1).run(suite)
     if not result.wasSuccessful():
         raise SystemExit(1)
     print(f'L001_CASES={result.testsRun}')

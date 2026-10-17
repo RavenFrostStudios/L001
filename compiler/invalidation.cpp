@@ -129,7 +129,7 @@ InvalidationResult compare_invalidation(const std::optional<InvalidationState>& 
                                         const InvalidationState& current) {
     InvalidationResult result;
     result.context_changed = !previous || previous->context_hash != current.context_hash;
-    if (!previous || result.context_changed) {
+    if (!previous) {
         for (const auto& [name, stamp] : current.modules) {
             (void)stamp;
             result.changed.insert(name);
@@ -158,6 +158,12 @@ InvalidationResult compare_invalidation(const std::optional<InvalidationState>& 
         }
     }
     result.invalidated = result.changed;
+    // Context changes force rechecking without inventing textual interface edits.
+    if (result.context_changed)
+        for (const auto& [name, stamp] : current.modules) {
+            (void)stamp;
+            result.invalidated.insert(name);
+        }
     std::map<std::string, std::set<std::string>> dependents;
     auto add_edges = [&](const auto& modules) {
         for (const auto& [name, stamp] : modules)

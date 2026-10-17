@@ -125,6 +125,42 @@ class EvidenceSelfTests(unittest.TestCase):
         self.assertEqual(len(record["artifacts"][0]["sha256"]), 64)
         self.validate()
 
+    def test_execution_snapshot_is_hashed_and_revalidated(self):
+        source = self.workspace / "compiler/main.cpp"
+        source.parent.mkdir()
+        source.write_text("original source")
+        record = self.execute()
+        self.assertEqual(record["status"], "passed")
+        self.assertEqual(record["inputSnapshot"]["before"], record["inputSnapshot"]["after"])
+        self.assertIn("source-inputs-v1.json", record["plannedArtifacts"])
+        self.validate()
+        source.write_text("different source")
+        with self.assertRaisesRegex(EvidenceError, "source inputs changed"):
+            self.validate()
+
+    def test_gate_cannot_change_its_source_and_pass(self):
+        source = self.workspace / "compiler/main.cpp"
+        source.parent.mkdir()
+        source.write_text("original source")
+        self.plan["commands"][0]["argv"] = [sys.executable, "-c",
+            "open('result.txt','w').write('ok'); open('compiler/main.cpp','w').write('changed')"]
+        record = self.execute()
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("source inputs changed", record["reason"])
+        self.validate()
+
+    def test_old_sources_cannot_be_replaced_under_a_pass(self):
+        source = self.workspace / "compiler/main.cpp"
+        source.parent.mkdir()
+        source.write_text("old")
+        record = self.execute()
+        source.write_text("new")
+        record["inputSnapshot"]["before"]["compiler/main.cpp"] = "0" * 64
+        record["inputSnapshot"]["after"] = record["inputSnapshot"]["before"].copy()
+        write_json_atomic(self.record_path(), record)
+        with self.assertRaises(EvidenceError):
+            self.validate()
+
     def test_missing_tool_fails_closed(self):
         self.plan["tools"][0]["argv"] = [str(self.base / "missing-tool"), "--version"]
         record = self.execute()

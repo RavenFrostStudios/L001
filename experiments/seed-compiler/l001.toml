@@ -1,0 +1,10 @@
+# L001 - Created by RavenFrostStudios.
+# Copyright (c) 2026 RavenFrostStudios.
+[project]
+name = "seed_compiler"
+language = "0.1"
+entry = "src/main.l001"
+
+[build]
+target = "host"
+profile = "debug"

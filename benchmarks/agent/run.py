@@ -31,7 +31,7 @@ FAMILIES = {
 SECRET_KEYS = {"api_key", "apikey", "authorization", "password", "secret",
                "access_token", "refresh_token", "client_secret", "credential",
                "private_key"}
-SECRET_TEXT = re.compile(r"(?i)(?:sk-[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._~+/-]+|(?:api[_-]?key|password|secret|token)\s*[:=]\s*[^\s,}\"]+)")
+SECRET_TEXT = re.compile(r"(?i)(?:AIza[A-Za-z0-9_-]{20,}|AQ\.[A-Za-z0-9_.-]{20,}|xai-[A-Za-z0-9_.-]{20,}|sk-[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._~+/-]+|(?:api[_-]?key|password|secret|token)\s*[:=]\s*[^\s,}\"]+)")
 OUTPUT_LIMIT = 65536
 
 
@@ -218,6 +218,8 @@ def main():
                         help="JSON object of model/version/parameter settings (no credentials)")
     parser.add_argument("--execute", action="store_true", help="opt in to adapter calls")
     parser.add_argument("--local-adapter", action="store_true", help="only for local mock adapters")
+    parser.add_argument("--stop-on-adapter-failure", action="store_true",
+                        help="stop scheduling after an adapter failure or timeout")
     args = parser.parse_args()
     try:
         manifest = load_tasks(args.manifest)
@@ -262,11 +264,18 @@ def main():
             raise ValueError("--compiler required for executed adapter runs")
         args.output.mkdir(parents=True)
         attempts = []
+        stop_reason = None
         if provider_work in ("external_adapter_executed", "unrun_mock_only"):
             sent_references = set()
             for repeat in range(1, args.repeats + 1):
+                if stop_reason:
+                    break
                 for seed in seeds:
+                    if stop_reason:
+                        break
                     for context in contexts:
+                        if stop_reason:
+                            break
                         session = f"r{repeat}-s{seed}-{context}"
                         for task_id in selected:
                             task = by_id[task_id]
@@ -276,6 +285,9 @@ def main():
                             sent_references.update((session, name) for name in task["reference"])
                             attempts.append(attempt(task, seed, repeat, context, session if context == "reused" else run_id,
                                                     reference_names, args, run_id, credential))
+                            if args.stop_on_adapter_failure and attempts[-1]["status"] in ("adapter_failed", "timeout"):
+                                stop_reason = attempts[-1]["status"]
+                                break
         counts = {status: sum(item["status"] == status for item in attempts)
                   for status in ("passed", "acceptance_failed", "adapter_failed", "timeout")}
         aggregate = {key: sum(item["accounting"][key] or 0 for item in attempts)
@@ -304,6 +316,8 @@ def main():
         report = {"schema_version": 1, "provider_work": provider_work,
                   "planned_attempts": planned_attempts,
                   "executed_attempts": len(attempts), "counts": counts,
+                  "unexecuted_attempts": planned_attempts - len(attempts),
+                  "stop_reason": stop_reason,
                   "configuration": {"tasks": selected, "seeds": seeds,
                                     "repeats": args.repeats, "contexts": contexts,
                                     "adapter_timeout_ms": args.timeout_ms},

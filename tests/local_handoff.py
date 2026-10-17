@@ -157,11 +157,12 @@ def main():
     require(set(feature_map["experimental"]) == set(actual["experimental"]),
             "experimental capabilities differ from feature map")
     verification = actual["verification"]
-    require(verification["M5"] == "local_handoff_prepared_external_gates_unrun",
+    require(verification["M5"] == "local_handoff_external_evidence_snapshot_specific",
             "M5 status overclaims evidence")
     for gate in ("clang_lld_gate", "m2_sanitizer_full_gate", "windows_build_gate",
                  "clean_checkout_ci", "agent_provider_benchmark", "runtime_memory_benchmark"):
-        require(verification[gate] == "unrun", f"{gate} must remain unrun")
+        require(verification[gate] == "consult_snapshot_evidence",
+                f"{gate} must not embed an unscoped pass or erase historical evidence")
     require(verification["full_baseline"] == "not_implemented", "baseline is overclaimed")
     require("windows_target" in actual["unsupported"] and
             "formal_verification" in actual["unsupported"], "deferred features overclaimed")
@@ -173,7 +174,7 @@ def main():
         print("CMAKE_PRESET_TOOL=parsed")
     else:
         print("CMAKE_PRESET_TOOL=unrun_missing_cmake")
-    print("EXTERNAL_CI_GATES=unrun")
+    print("EXTERNAL_CI_GATES=consult_snapshot_evidence")
     print(f"L001_CASES={count}")
 
 

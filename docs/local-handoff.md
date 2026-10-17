@@ -1,7 +1,8 @@
 # Local Handoff and Reproduction
 
 Run these commands from the project root on Linux x86-64. Install a C++20
-compiler, GCC C17, Bash, Python 3, PyYAML, and ripgrep. Observed local tool
+compiler, GCC C17, Bash, Python 3, PyYAML, ripgrep, and Bubblewrap with working
+unprivileged namespaces. Observed local tool
 versions were GCC/G++ 13.3, Python 3.12.3, Bash 5.2, and PyYAML 6.0.1.
 CMake 3.20+ and Ninja are needed for preset builds; Clang/LLD are separate
 requirements for backend parity.
@@ -41,8 +42,8 @@ Use the separate [M2 sanitizer gate](evidence/m2-sanitizers.md). The
 [Clang/LLD gate](evidence/clang-parity.md) runs the complete registered suite,
 not merely a compiler build or M0 probe. The manual
 [workflow](../.github/workflows/external-gates.yml) has a GCC clean-checkout
-job and narrower optional probes. The first GCC CI attempt failed; no complete
-clean-checkout pass is claimed. See [CI verification](evidence/clean-ci.md).
+job and narrower optional probes. Older successful or failed CI results do not
+establish a pass for this changed revision. See [CI verification](evidence/clean-ci.md).
 
 ```sh
 bash tests/external/cmake-gcc.sh
@@ -59,6 +60,10 @@ checked raw timings and peak RSS without performance claims.
 Raw operator-held evidence is not distributed. A fresh checkout's portable
 index starts unrun; gates produce new records and artifacts for that host.
 Historical local results do not constitute a pass for a new checkout.
-Windows support and provider evaluation remain unverified. Consult
+Windows remains required; this checkout does not bundle current platform or
+provider acceptance records. External capability fields refer to snapshot
+evidence; a successful local suite is not whole-baseline completion. Consult
 [limitations](limitations.md), [dependency notices](DEPENDENCIES.md), and the
 [capability snapshot](../schemas/capabilities-v1.json).
+See the [technical update](technical-update.md) for local packages, library
+analysis, constant tooling and the strict publication verifier boundary.

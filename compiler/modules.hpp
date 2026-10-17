@@ -4,6 +4,7 @@
 #pragma once
 
 #include "lexer.hpp"
+#include "manifest.hpp"
 #include "parser.hpp"
 #include "source.hpp"
 
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <map>
 #include <optional>
@@ -147,13 +149,15 @@ inline std::optional<std::filesystem::path> find_source_root(std::filesystem::pa
 class ModuleLoader {
 public:
     ModuleLoader(std::filesystem::path root, std::filesystem::path entry,
-                 const std::map<std::filesystem::path, std::string>* overrides = nullptr)
-        : root_(std::move(root)), entry_(std::move(entry)), overrides_(overrides) {}
+                 const std::map<std::filesystem::path, std::string>* overrides = nullptr,
+                 const ResolvedManifest* manifest = nullptr)
+        : root_(std::move(root)), entry_(std::move(entry)), overrides_(overrides),
+          manifest_(manifest) {}
 
     ModuleBundle load() {
-        discover_paths();
         entry_source_ = read(entry_);
         entry_name_ = read_module_name(entry_, entry_source_);
+        discover_paths();
         visit(entry_name_, entry_);
         collect_interfaces();
         link();
@@ -170,6 +174,19 @@ private:
     std::string entry_name_;
     std::string entry_source_;
     const std::map<std::filesystem::path, std::string>* overrides_ = nullptr;
+    const ResolvedManifest* manifest_ = nullptr;
+    std::map<std::string, std::filesystem::path> module_paths_;
+    std::map<std::filesystem::path, std::string> path_names_;
+    std::map<std::filesystem::path, std::filesystem::path> path_packages_;
+    std::map<std::filesystem::path, std::set<std::filesystem::path>> visible_packages_;
+
+    static std::string folded_path(std::string name) {
+        std::replace(name.begin(), name.end(), '.', '/');
+        name += ".l001";
+        for (char& c : name)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return name;
+    }
 
     [[noreturn]] void fail(const std::filesystem::path& path, std::string_view source,
                            Span span, std::string_view code, std::string_view message) const {
@@ -192,22 +209,65 @@ private:
     }
 
     void discover_paths() {
+        if (!manifest_) {
+            discover_root(root_, root_.parent_path(), entry_);
+            return;
+        }
+        auto packages = manifest_packages(*manifest_);
+        for (const auto* package : packages) {
+            auto& visible = visible_packages_[package->root];
+            visible.insert(package->root);
+            for (const auto& dependency : package->dependency_manifests)
+                visible.insert(dependency->root);
+            discover_root(package->root / "src", package->root, package->entry);
+        }
+    }
+
+    void discover_root(const std::filesystem::path& source_root,
+                       const std::filesystem::path& package_root,
+                       const std::filesystem::path& package_entry) {
+        if (!std::filesystem::is_directory(source_root) || std::filesystem::is_symlink(source_root))
+            throw ModuleError(source_root, {}, "L001-MOD-010", "package requires a regular src directory", 1, 1, false);
         std::vector<std::filesystem::path> paths;
-        for (const auto& item : std::filesystem::recursive_directory_iterator(root_))
+        for (const auto& item : std::filesystem::recursive_directory_iterator(source_root)) {
+            if (item.is_symlink())
+                throw ModuleError(item.path(), {}, "L001-MOD-010", "symlink in source tree", 1, 1, false);
             if (item.is_regular_file() && item.path().extension() == ".l001")
                 paths.push_back(item.path().lexically_normal());
+        }
         std::sort(paths.begin(), paths.end(), [](const auto& a, const auto& b) {
             return a.generic_string() < b.generic_string();
         });
         for (const auto& path : paths) {
-            std::string relative = path.lexically_relative(root_).generic_string();
-            std::string folded = relative;
-            for (char& c : folded)
-                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            auto relative_path = path.lexically_relative(source_root);
+            relative_path.replace_extension();
+            for (const auto& part : relative_path) {
+                const auto text = part.string();
+                auto letter = [](unsigned char c) {
+                    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+                };
+                if (text.empty() || !letter(static_cast<unsigned char>(text.front())) ||
+                    !std::all_of(text.begin() + 1, text.end(), [&](unsigned char c) {
+                        return letter(c) || (c >= '0' && c <= '9');
+                    }))
+                    throw ModuleError(path, {}, "L001-MOD-003", "source path components must be identifiers", 1, 1, false);
+            }
+            std::string name = path.lexically_relative(source_root).generic_string();
+            name.resize(name.size() - 5);
+            std::replace(name.begin(), name.end(), '/', '.');
+            if (path == package_entry && path.filename() == "main.l001" &&
+                path.parent_path() == source_root)
+                name = path == entry_ ? entry_name_ : read_module_name(path, read(path));
+            if (name == "std" || name.starts_with("std."))
+                throw ModuleError(path, {}, "L001-MOD-010", "std module namespace is compiler-reserved", 1, 1, false);
+            std::string folded = folded_path(name);
             auto [found, inserted] = discovered_.emplace(folded, path);
             if (!inserted && found->second != path)
                 throw ModuleError(path, {}, "L001-MOD-002",
                                   "case-fold path collision with " + found->second.string(), 1, 1, false);
+            module_paths_.emplace(name, path);
+            path_names_.emplace(path, name);
+            path_packages_.emplace(path, package_root);
         }
     }
 
@@ -229,7 +289,8 @@ private:
     }
 
     std::filesystem::path path_for(std::string_view module) const {
-        if (module == entry_name_) return entry_;
+        auto found = module_paths_.find(std::string(module));
+        if (found != module_paths_.end()) return found->second;
         std::string relative(module);
         std::replace(relative.begin(), relative.end(), '.', '/');
         return root_ / (relative + ".l001");
@@ -265,6 +326,8 @@ private:
                 if (node.detail != name)
                     fail(path, unit.source, node.span, "L001-MOD-003",
                          "module path/declaration mismatch: expected '" + name + "'");
+                if (!path_names_.contains(path) || path_names_.at(path) != name)
+                    fail(path, unit.source, node.span, "L001-MOD-003", "module path/declaration mismatch");
             } else if (node.kind == CstKind::Import) {
                 unit.imports.push_back(node.detail);
             } else {
@@ -283,19 +346,6 @@ private:
             }
         }
         if (!declared) fail(path, unit.source, {0, 0}, "L001-MOD-003", "module declaration is required");
-        if (path.filename() != "main.l001") {
-            std::string relative = path.lexically_relative(root_).generic_string();
-            relative.resize(relative.size() - 5);
-            std::replace(relative.begin(), relative.end(), '/', '.');
-            if (relative != name)
-                fail(path, unit.source, {0, 0}, "L001-MOD-003", "module path/declaration mismatch");
-        } else if (path.parent_path() != root_) {
-            std::string relative = path.lexically_relative(root_).generic_string();
-            relative.resize(relative.size() - 5);
-            std::replace(relative.begin(), relative.end(), '/', '.');
-            if (relative != name)
-                fail(path, unit.source, {0, 0}, "L001-MOD-003", "module path/declaration mismatch");
-        }
         std::sort(unit.imports.begin(), unit.imports.end());
         unit.imports.erase(std::unique(unit.imports.begin(), unit.imports.end()), unit.imports.end());
         std::map<std::string, std::string> folded_imports;
@@ -312,7 +362,25 @@ private:
         for (const auto& imported : bundle_.units.at(name).imports) {
             if (imported == "std.array" || imported == "std.text" || imported == "std.num" ||
                 imported == "std.console" || imported == "std.fs" || imported == "std.process") continue;
-            visit(imported, path_for(imported));
+            const auto& importing = bundle_.units.at(name);
+            Span import_span{};
+            for (size_t child : importing.syntax.nodes[importing.syntax.root].children) {
+                const auto& node = importing.syntax.nodes[child];
+                if (node.kind == CstKind::Import && node.detail == imported) import_span = node.span;
+            }
+            auto destination = path_for(imported);
+            auto folded = discovered_.find(folded_path(imported));
+            if (!module_paths_.contains(imported) && folded != discovered_.end())
+                fail(importing.path, importing.source, import_span, "L001-MOD-002",
+                     "module import differs in case from '" + path_names_.at(folded->second) + "'");
+            if (manifest_ && path_packages_.contains(destination) &&
+                !visible_packages_.at(path_packages_.at(path)).contains(path_packages_.at(destination)))
+                fail(importing.path, importing.source, import_span, "L001-MOD-010",
+                     "imported module's package is not a direct dependency");
+            if (!std::filesystem::is_regular_file(destination))
+                fail(importing.path, importing.source, import_span, "L001-MOD-001",
+                     "missing module " + imported);
+            visit(imported, destination);
         }
         state_[name] = 2;
         order_.push_back(name);
@@ -377,6 +445,41 @@ private:
     void append_declaration(const ModuleUnit& unit, const CstNode& node) {
         const auto& tokens = unit.syntax.lexed.tokens;
         std::map<size_t, Replacement> replacements;
+        std::map<std::string, std::vector<std::pair<size_t, size_t>>> locals;
+        // Dotted local places are not module paths, even when a dependency owns
+        // a module with that name. Keep declaration and lexical-scope bounds.
+        auto bind = [&](const std::string& name, size_t begin, size_t end) {
+            if (!name.empty()) locals[name].emplace_back(begin, end);
+        };
+        std::function<void(const CstNode&, size_t)> collect_locals =
+            [&](const CstNode& current, size_t scope_end) {
+                if (current.kind == CstKind::Block) scope_end = current.token_end;
+                if (current.kind == CstKind::Parameter)
+                    bind(current.detail, node.token_begin, node.token_end);
+                if (current.kind == CstKind::Binding)
+                    bind(current.detail.substr(current.detail.find(' ') + 1), current.token_end, scope_end);
+                if (current.kind == CstKind::For && !current.children.empty()) {
+                    const auto& body = unit.syntax.nodes[current.children.back()];
+                    bind(current.detail, body.token_begin, body.token_end);
+                }
+                if (current.kind == CstKind::MatchArm && current.children.size() == 2) {
+                    const auto& pattern = unit.syntax.nodes[current.children.front()];
+                    const auto& body = unit.syntax.nodes[current.children.back()];
+                    std::function<void(const CstNode&)> payload_names = [&](const CstNode& payload) {
+                        if (payload.children.empty() && payload.detail.find('.') == std::string::npos)
+                            bind(payload.detail, body.token_begin, body.token_end);
+                        for (size_t child : payload.children) payload_names(unit.syntax.nodes[child]);
+                    };
+                    for (size_t child : pattern.children) payload_names(unit.syntax.nodes[child]);
+                }
+                for (size_t child : current.children) collect_locals(unit.syntax.nodes[child], scope_end);
+            };
+        if (node.kind == CstKind::Function) collect_locals(node, node.token_end);
+        auto local_at = [&](const std::string& name, size_t token) {
+            auto found = locals.find(name);
+            return found != locals.end() && std::any_of(found->second.begin(), found->second.end(),
+                [&](const auto& range) { return range.first <= token && token < range.second; });
+        };
         auto fail_at = [&](size_t token, std::string_view code, std::string_view message) {
             fail(unit.path, unit.source, tokens[token].span, code, message);
         };
@@ -401,6 +504,7 @@ private:
             for (size_t i = first + 1; i < last; ++i) replacements[i] = {{}, true};
         };
         bool entry_main = unit.path == entry_ && unit.declarations.contains("main") &&
+                          unit.declarations.at("main").kind == CstKind::Function &&
                           unit.declarations.at("main").node < unit.syntax.nodes.size();
         size_t declaration_name = node.token_begin +
             (node.kind == CstKind::ExternFunction ? 3 : tokens[node.token_begin].text == "pub" ? 2 : 1);
@@ -444,6 +548,7 @@ private:
                 cursor += 2;
                 segments.emplace_back(chain, cursor);
             }
+            if (!segments.empty() && local_at(tokens[i].text, i)) continue;
             bool qualified = false;
             for (auto it = segments.rbegin(); it != segments.rend(); ++it) {
                 size_t dot = it->first.rfind('.');
@@ -492,11 +597,16 @@ private:
 
 inline std::optional<ModuleBundle> load_module_bundle(
     const std::filesystem::path& input,
-    const std::map<std::filesystem::path, std::string>* overrides = nullptr) {
+    const std::map<std::filesystem::path, std::string>* overrides = nullptr,
+    const ResolvedManifest* manifest = nullptr) {
     auto absolute = std::filesystem::absolute(input).lexically_normal();
     auto root = find_source_root(absolute);
-    if (!root) return std::nullopt;
-    return ModuleLoader(*root, absolute, overrides).load();
+    if (!root) {
+        if (manifest && !manifest->dependencies.empty())
+            throw ManifestError("L001-CONFIG-003: local package imports require an entry under src/");
+        return std::nullopt;
+    }
+    return ModuleLoader(*root, absolute, overrides, manifest).load();
 }
 
 } // namespace l001

@@ -214,6 +214,68 @@ class WindowsSelfTests(unittest.TestCase):
         self.assertEqual(gate["status"], "failed")
         self.assertEqual(DEFAULT_MANIFEST.read_bytes(), original)
 
+    def operator_wrapper(self, overrides=None, mode="windows-scope", context=True, adapter=True):
+        project = self.root / "operator-project"
+        script = project / "tests/external/verify-ci.sh"
+        script.parent.mkdir(parents=True)
+        script.write_bytes((ROOT / "tests/external/verify-ci.sh").read_bytes())
+        if context:
+            data = project / "build/windows-evidence/accepted-windows.json"
+            data.parent.mkdir(parents=True)
+            data.write_text("{}\n")
+        if adapter:
+            helper = project / "build/publication-review/reverify-windows.py"
+            helper.parent.mkdir(parents=True)
+            # This probe proves routing, never external success or API access.
+            helper.write_text('import sys\nprint("OPERATOR_SELECTION_ONLY")\nsys.exit(42)\n')
+        env = os.environ.copy()
+        for key in ("GH_TOKEN", "GITHUB_TOKEN", "L001_EVIDENCE_MANIFEST",
+                    "L001_CI_REPOSITORY", "L001_CI_RUN_ID", "L001_CI_STAGE_ROOT"):
+            env.pop(key, None)
+        env.update(overrides or {})
+        return subprocess.run(["bash", str(script), mode], env=env, cwd=project,
+                              capture_output=True, timeout=30)
+
+    def test_default_wrapper_rejects_private_operator_routing(self):
+        result = self.operator_wrapper()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b"OPERATOR_SELECTION_ONLY", result.stdout)
+
+    def test_explicit_manifest_disables_operator_routing(self):
+        result = self.operator_wrapper({"L001_EVIDENCE_MANIFEST": str(self.root / "isolated.json")})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b"OPERATOR_SELECTION_ONLY", result.stdout)
+
+    def test_explicit_ci_context_disables_operator_routing(self):
+        result = self.operator_wrapper({"L001_CI_REPOSITORY": "example/l001", "L001_CI_RUN_ID": "123"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b"OPERATOR_SELECTION_ONLY", result.stdout)
+
+    def test_explicit_credential_disables_operator_routing(self):
+        result = self.operator_wrapper({"GH_TOKEN": "nonsecret-offline-fixture"})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b"OPERATOR_SELECTION_ONLY", result.stdout)
+
+    def test_explicit_staging_disables_operator_routing(self):
+        result = self.operator_wrapper({"L001_CI_STAGE_ROOT": str(self.root / "isolated-stage")})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b"OPERATOR_SELECTION_ONLY", result.stdout)
+
+    def test_missing_operator_adapter_fails(self):
+        result = self.operator_wrapper(adapter=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b"OPERATOR_SELECTION_ONLY", result.stdout)
+
+    def test_absent_operator_context_keeps_core_path(self):
+        result = self.operator_wrapper(context=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b"OPERATOR_SELECTION_ONLY", result.stdout)
+
+    def test_clean_gcc_never_uses_windows_operator(self):
+        result = self.operator_wrapper(mode="clean-gcc")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(b"OPERATOR_SELECTION_ONLY", result.stdout)
+
     def test_utf8_manifests_and_binary_stream_guards_exist(self):
         manifest = (ROOT / "compiler/windows-utf8.manifest").read_text()
         self.assertIn("activeCodePage", manifest)

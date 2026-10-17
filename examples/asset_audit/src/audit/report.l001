@@ -1,0 +1,37 @@
+// L001 - Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.
+module audit.report;
+import audit.fingerprint;
+import std.console;
+import std.num;
+import std.text;
+
+pub fn success(index: USize, stats: audit.fingerprint.Stats) -> Unit !{io} {
+    let position: Text = std.num.format_usize(index);
+    let length: Text = std.num.format_usize(stats.byte_len);
+    let fingerprint: Text = std.num.format_u64(stats.fingerprint);
+    let prefix: Text = std.text.concat(&position, &"\tok\t");
+    let sized: Text = std.text.concat(&prefix, &length);
+    let separated: Text = std.text.concat(&sized, &"\t");
+    let line: Text = std.text.concat(&separated, &fingerprint);
+    std.console.print_text(&line);
+    return;
+}
+
+pub fn error(index: USize, code: I64) -> Unit !{io} {
+    let position: Text = std.num.format_usize(index);
+    let error_code: Text = std.num.format_i64(code);
+    let prefix: Text = std.text.concat(&position, &"\terror\t0\t");
+    let line: Text = std.text.concat(&prefix, &error_code);
+    std.console.print_text(&line);
+    return;
+}
+
+pub fn summary(total: USize, failed: USize) -> Unit !{io} {
+    let count: Text = std.num.format_usize(total);
+    let failures: Text = std.num.format_usize(failed);
+    let prefix: Text = std.text.concat(&"end\t", &count);
+    let separated: Text = std.text.concat(&prefix, &"\t");
+    let line: Text = std.text.concat(&separated, &failures);
+    std.console.print_text(&line);
+    return;
+}

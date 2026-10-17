@@ -1,0 +1,1317 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module seed_compiler;
+
+import std.array;
+
+import std.console;
+
+import std.fs;
+
+import std.num;
+
+import std.process;
+
+import std.text;
+
+record Token {
+    kind: USize,
+    start: USize,
+    end: USize,
+    magnitude: U64
+}
+
+record Node {
+    kind: USize,
+    token: USize,
+    left: USize,
+    right: USize,
+    first: USize,
+    count: USize,
+    value: I64,
+    ty: USize,
+    binding: USize
+}
+
+record Parameter {
+    name: USize,
+    ty: USize
+}
+
+record Statement {
+    kind: USize,
+    name: USize,
+    ty: USize,
+    expression: USize,
+    binding: USize,
+    first: USize,
+    count: USize,
+    alternative: USize,
+    alternative_count: USize
+}
+
+record Block {
+    first: USize,
+    count: USize
+}
+
+record Function {
+    name: USize,
+    first_parameter: USize,
+    parameter_count: USize,
+    first_statement: USize,
+    statement_count: USize,
+    ty: USize
+}
+
+record Binding {
+    name: USize,
+    ty: USize,
+    mutable: Bool,
+    owner: USize,
+    depth: USize,
+    active: Bool
+}
+
+record Compiler {
+    bytes: Array<U8>,
+    tokens: Array<Token>,
+    nodes: Array<Node>,
+    arguments: Array<USize>,
+    parameters: Array<Parameter>,
+    statements: Array<Statement>,
+    statement_order: Array<USize>,
+    functions: Array<Function>,
+    bindings: Array<Binding>,
+    position: USize,
+    error_code: USize,
+    error_start: USize,
+    error_end: USize,
+    main_function: USize,
+    temporary: USize,
+    output: Text
+}
+
+// Kinds 0/1/2 are EOF/identifier/integer; 256..262 are -> == != <= >= && ||.
+fn fail_span(state: &mut Compiler, code: USize, start: USize, end: USize) -> Unit {
+    if state.error_code == 0 {
+        state.error_code = code;
+        state.error_start = start;
+        state.error_end = end;
+    }
+    return;
+}
+
+fn fail_token(state: &mut Compiler, code: USize, token_index: USize) -> Unit {
+    let token: Token = state.tokens[token_index];
+    fail_span(state, code, token.start, token.end);
+    return;
+}
+
+fn fail_current(state: &mut Compiler, code: USize) -> Unit {
+    let position: USize = state.position;
+    fail_token(state, code, position);
+    return;
+}
+
+fn letter(value: U8) -> Bool {
+    return(value >= 65 && value <= 90) ||(value >= 97 && value <= 122) || value == 95;
+}
+
+fn digit(value: U8) -> Bool {
+    return value >= 48 && value <= 57;
+}
+
+fn lex(state: &mut Compiler) -> Unit {
+    let length: USize = std.array.len(&state.bytes);
+    var cursor: USize = 0;
+    while cursor < length && state.error_code == 0 {
+        let value: U8 = state.bytes[cursor];
+        if value == 32 || value == 9 || value == 10 || value == 13 {
+            cursor = cursor + 1;
+            continue;
+        }
+        if value == 47 && cursor + 1 < length && state.bytes[cursor + 1] == 47 {
+            while cursor < length && state.bytes[cursor] != 10 {
+                cursor = cursor + 1;
+            }
+            continue;
+        }
+        let start: USize = cursor;
+        var kind: USize = std.num.to_usize_or_trap(value);
+        var magnitude: U64 = 0;
+        if letter(value) {
+            kind = 1;
+            cursor = cursor + 1;
+            while cursor < length &&(letter(state.bytes[cursor]) || digit(state.bytes[cursor])) {
+                cursor = cursor + 1;
+            }
+        } else {
+            if digit(value) {
+                kind = 2;
+                while cursor < length && digit(state.bytes[cursor]) {
+                    let next: U64 = std.num.to_u64_or_trap(state.bytes[cursor] - 48);
+                    if magnitude >(9223372036854775808 - next) / 10 {
+                        while cursor < length && digit(state.bytes[cursor]) {
+                            cursor = cursor + 1;
+                        }
+                        fail_span(state, 2, start, cursor);
+                        break;
+                    }
+                    magnitude = magnitude * 10 + next;
+                    cursor = cursor + 1;
+                }
+                if cursor < length &&(letter(state.bytes[cursor]) || state.bytes[cursor] == 46) {
+                    fail_span(state, 7, start, cursor + 1);
+                }
+            } else {
+                cursor = cursor + 1;
+                if value == 45 && cursor < length && state.bytes[cursor] == 62 {
+                    kind = 256;
+                    cursor = cursor + 1;
+                } else {
+                    if cursor < length && state.bytes[cursor] == 61 &&(value == 61 || value == 33 || value == 60 || value == 62) {
+                        if value == 61 {
+                            kind = 257;
+                        }
+                        if value == 33 {
+                            kind = 258;
+                        }
+                        if value == 60 {
+                            kind = 259;
+                        }
+                        if value == 62 {
+                            kind = 260;
+                        }
+                        cursor = cursor + 1;
+                    } else {
+                        if cursor < length && state.bytes[cursor] == value &&(value == 38 || value == 124) {
+                            if value == 38 {
+                                kind = 261;
+                            } else {
+                                kind = 262;
+                            }
+                            cursor = cursor + 1;
+                        } else {
+                            if value != 40 && value != 41 && value != 123 && value != 125 && value != 58 && value != 59 && value != 44 && value != 61 && value != 43 && value != 45 && value != 42 && value != 47 && value != 37 && value != 33 && value != 60 && value != 62 {
+                                fail_span(state, 7, start, cursor);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if std.array.len(&state.tokens) >= 16384 {
+            fail_span(state, 8, start, cursor);
+            break;
+        }
+        std.array.push(&mut state.tokens, Token {
+            kind: kind,
+            start: start,
+            end: cursor,
+            magnitude: magnitude
+        });
+    }
+    std.array.push(&mut state.tokens, Token {
+        kind: 0,
+        start: length,
+        end: length,
+        magnitude: 0
+    });
+    return;
+}
+
+fn spelling(state: &Compiler, token_index: USize, expected: &Array<U8>) -> Bool {
+    let token: Token = state.tokens[token_index];
+    let length: USize = std.array.len(expected);
+    if token.end - token.start != length {
+        return false;
+    }
+    for index in 0 .. length {
+        if state.bytes[token.start + index] != expected[index] {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn same_name(state: &Compiler, first: USize, second: USize) -> Bool {
+    let left: Token = state.tokens[first];
+    let right: Token = state.tokens[second];
+    if left.end - left.start != right.end - right.start {
+        return false;
+    }
+    let length: USize = left.end - left.start;
+    for index in 0 .. length {
+        if state.bytes[left.start + index] != state.bytes[right.start + index] {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn kind(state: &Compiler) -> USize {
+    return state.tokens[state.position].kind;
+}
+
+fn take(state: &mut Compiler, expected: USize) -> USize {
+    let position: USize = state.position;
+    if state.error_code != 0 {
+        return position;
+    }
+    if kind(state) != expected {
+        fail_token(state, 3, position);
+        return position;
+    }
+    if expected != 0 {
+        state.position = position + 1;
+    }
+    return position;
+}
+
+fn reserved_name(state: &Compiler, token: USize) -> Bool {
+    return spelling(state, token,&[102, 110]) || spelling(state, token,&[108, 101, 116]) || spelling(state, token,&[118, 97, 114]) || spelling(state, token,&[114, 101, 116, 117, 114, 110]) || spelling(state, token,&[109, 111, 100, 117, 108, 101]) || spelling(state, token,&[112, 117, 98]) || spelling(state, token,&[73, 51, 50]) || spelling(state, token,&[73, 54, 52]) || spelling(state, token,&[105, 102]) || spelling(state, token,&[101, 108, 115, 101]) || spelling(state, token,&[119, 104, 105, 108, 101]) || spelling(state, token,&[102, 111, 114]) || spelling(state, token,&[109, 97, 116, 99, 104]) || spelling(state, token,&[105, 109, 112, 111, 114, 116]) || spelling(state, token,&[116, 114, 117, 101]) || spelling(state, token,&[102, 97, 108, 115, 101]) || spelling(state, token,&[114, 101, 115, 117, 108, 116]) || spelling(state, token,&[116, 101, 115, 116]) || spelling(state, token,&[118, 101, 114, 105, 102, 121]) || spelling(state, token,&[99, 111, 109, 112, 116, 105, 109, 101]) || spelling(state, token,&[114, 101, 113, 117, 105, 114, 101, 115]) || spelling(state, token,&[101, 110, 115, 117, 114, 101, 115]) || spelling(state, token,&[105, 110, 118, 97, 114, 105, 97, 110, 116]) || spelling(state, token,&[111, 108, 100]) || spelling(state, token,&[112, 114, 111, 112, 101, 114, 116, 121]) || spelling(state, token,&[114, 101, 99, 111, 114, 100]) || spelling(state, token,&[101, 110, 117, 109]) || spelling(state, token,&[99, 111, 110, 115, 116]) || spelling(state, token,&[98, 114, 101, 97, 107]) || spelling(state, token,&[99, 111, 110, 116, 105, 110, 117, 101]) || spelling(state, token,&[101, 120, 116, 101, 114, 110]) || spelling(state, token,&[109, 111, 118, 101]) || spelling(state, token,&[105, 110]) || spelling(state, token,&[109, 117, 116]) || spelling(state, token,&[83, 111, 109, 101]) || spelling(state, token,&[78, 111, 110, 101]) || spelling(state, token,&[79, 107]) || spelling(state, token,&[69, 114, 114]) || spelling(state, token,&[73, 56]) || spelling(state, token,&[73, 49, 54]) || spelling(state, token,&[85, 56]) || spelling(state, token,&[85, 49, 54]) || spelling(state, token,&[85, 51, 50]) || spelling(state, token,&[85, 54, 52]) || spelling(state, token,&[85, 83, 105, 122, 101]) || spelling(state, token,&[70, 51, 50]) || spelling(state, token,&[70, 54, 52]) || spelling(state, token,&[66, 111, 111, 108]) || spelling(state, token,&[85, 110, 105, 116]) || spelling(state, token,&[84, 101, 120, 116]) || spelling(state, token,&[65, 114, 114, 97, 121]) || spelling(state, token,&[79, 112, 116, 105, 111, 110]) || spelling(state, token,&[82, 101, 115, 117, 108, 116]);
+}
+
+fn identifier(state: &mut Compiler) -> USize {
+    let position: USize = take(state, 1);
+    if state.error_code == 0 && reserved_name(state, position) {
+        fail_token(state, 7, position);
+    }
+    return position;
+}
+
+fn scalar_type(state: &mut Compiler) -> USize {
+    let position: USize = take(state, 1);
+    if state.error_code != 0 {
+        return 0;
+    }
+    if spelling(state, position,&[73, 51, 50]) {
+        return 1;
+    }
+    if spelling(state, position,&[73, 54, 52]) {
+        return 2;
+    }
+    if spelling(state, position,&[66, 111, 111, 108]) {
+        return 3;
+    }
+    fail_token(state, 7, position);
+    return 0;
+}
+
+fn node(state: &mut Compiler, tag: USize, token: USize, left: USize, right: USize, first: USize, count: USize, value: I64) -> USize {
+    let index: USize = std.array.len(&state.nodes);
+    if index >= 8192 {
+        fail_token(state, 8, token);
+        return 0;
+    }
+    std.array.push(&mut state.nodes, Node {
+        kind: tag,
+        token: token,
+        left: left,
+        right: right,
+        first: first,
+        count: count,
+        value: value,
+        ty: 0,
+        binding: 0
+    });
+    return index;
+}
+
+fn precedence(operator_kind: USize) -> USize {
+    if operator_kind == 262 {
+        return 1;
+    }
+    if operator_kind == 261 {
+        return 2;
+    }
+    if operator_kind == 257 || operator_kind == 258 {
+        return 3;
+    }
+    if relational(operator_kind) {
+        return 4;
+    }
+    if operator_kind == 43 || operator_kind == 45 {
+        return 5;
+    }
+    if operator_kind == 42 || operator_kind == 47 || operator_kind == 37 {
+        return 6;
+    }
+    return 0;
+}
+
+fn relational(operator_kind: USize) -> Bool {
+    return operator_kind == 60 || operator_kind == 62 || operator_kind == 259 || operator_kind == 260;
+}
+
+fn primary(state: &mut Compiler, depth: USize) -> USize {
+    if state.error_code != 0 {
+        return 0;
+    }
+    let token: USize = state.position;
+    if depth >= 64 {
+        fail_token(state, 8, token);
+        return 0;
+    }
+    if kind(state) == 33 {
+        take(state, 33);
+        let operand: USize = primary(state, depth + 1);
+        return node(state, 4, token, operand, 0, 0, 0, 0);
+    }
+    if kind(state) == 45 {
+        take(state, 45);
+        if kind(state) == 2 {
+            let literal: USize = take(state, 2);
+            let magnitude: U64 = state.tokens[literal].magnitude;
+            if magnitude == 9223372036854775808 {
+                return node(state, 1, literal, 0, 0, 0, 0, -9223372036854775808);
+            }
+            return node(state, 1, literal, 0, 0, 0, 0, -std.num.to_i64_or_trap(magnitude));
+        }
+        let operand: USize = primary(state, depth + 1);
+        return node(state, 4, token, operand, 0, 0, 0, 0);
+    }
+    if kind(state) == 2 {
+        take(state, 2);
+        let magnitude: U64 = state.tokens[token].magnitude;
+        if magnitude > 9223372036854775807 {
+            fail_token(state, 2, token);
+            return 0;
+        }
+        return node(state, 1, token, 0, 0, 0, 0, std.num.to_i64_or_trap(magnitude));
+    }
+    if kind(state) == 40 {
+        take(state, 40);
+        let expression: USize = parse_expression(state, 1, depth + 1);
+        take(state, 41);
+        return expression;
+    }
+    if kind(state) == 1 {
+        if spelling(state, token,&[116, 114, 117, 101]) || spelling(state, token,&[102, 97, 108, 115, 101]) {
+            var value: I64 = 0;
+            if spelling(state, token,&[116, 114, 117, 101]) {
+                value = 1;
+            }
+            take(state, 1);
+            return node(state, 6, token, 0, 0, 0, 0, value);
+        }
+        let name: USize = identifier(state);
+        if kind(state) != 40 {
+            return node(state, 2, name, 0, 0, 0, 0, 0);
+        }
+        take(state, 40);
+        var pending: Array<USize> =[];
+        if kind(state) != 41 {
+            while state.error_code == 0 {
+                if std.array.len(&pending) >= 32 {
+                    fail_current(state, 8);
+                    break;
+                }
+                let argument: USize = parse_expression(state, 1, depth + 1);
+                std.array.push(&mut pending, argument);
+                if kind(state) != 44 {
+                    break;
+                }
+                take(state, 44);
+            }
+        }
+        take(state, 41);
+        let first: USize = std.array.len(&state.arguments);
+        let count: USize = std.array.len(&pending);
+        for index in 0 .. count {
+            std.array.push(&mut state.arguments, pending[index]);
+        }
+        return node(state, 5, name, 0, 0, first, count, 0);
+    }
+    fail_token(state, 3, token);
+    return 0;
+}
+
+fn parse_expression(state: &mut Compiler, minimum: USize, depth: USize) -> USize {
+    var left: USize = primary(state, depth);
+    while state.error_code == 0 {
+        let strength: USize = precedence(kind(state));
+        if strength < minimum {
+            break;
+        }
+        let token: USize = state.position;
+        if relational(kind(state)) && state.nodes[left].kind == 3 && relational(state.tokens[state.nodes[left].token].kind) {
+            fail_token(state, 3, token);
+            return left;
+        }
+        state.position = state.position + 1;
+        let right: USize = parse_expression(state, strength + 1, depth + 1);
+        left = node(state, 3, token, left, right, 0, 0, 0);
+    }
+    return left;
+}
+
+fn parse_block(state: &mut Compiler, depth: USize) -> Block {
+    var pending: Array<USize> =[];
+    if depth >= 64 {
+        fail_current(state, 8);
+        return Block {
+            first: 0,
+            count: 0
+        };
+    }
+    take(state, 123);
+    while state.error_code == 0 && kind(state) != 125 {
+        if kind(state) == 0 {
+            fail_current(state, 3);
+            break;
+        }
+        let statement: USize = parse_statement(state, depth);
+        std.array.push(&mut pending, statement);
+    }
+    take(state, 125);
+    let first: USize = std.array.len(&state.statement_order);
+    let count: USize = std.array.len(&pending);
+    for index in 0 .. count {
+        std.array.push(&mut state.statement_order, pending[index]);
+    }
+    return Block {
+        first: first,
+        count: count
+    };
+}
+
+fn parse_statement(state: &mut Compiler, depth: USize) -> USize {
+    let index: USize = std.array.len(&state.statements);
+    if depth >= 64 || index >= 4096 {
+        fail_current(state, 8);
+        return 0;
+    }
+    var statement: Statement = Statement {
+        kind: 0,
+        name: state.position,
+        ty: 0,
+        expression: 0,
+        binding: 0,
+        first: 0,
+        count: 0,
+        alternative: 0,
+        alternative_count: 0
+    };
+    // Reserve the parent before parsing children; blocks retain immediate order.
+    std.array.push(&mut state.statements, statement);
+    if spelling(state, state.position,&[105, 102]) {
+        statement.kind = 5;
+        take(state, 1);
+        statement.expression = parse_expression(state, 1, 0);
+        let body: Block = parse_block(state, depth + 1);
+        statement.first = body.first;
+        statement.count = body.count;
+        if state.error_code == 0 && spelling(state, state.position,&[101, 108, 115, 101]) {
+            take(state, 1);
+            if spelling(state, state.position,&[105, 102]) {
+                let nested: USize = parse_statement(state, depth + 1);
+                statement.alternative = std.array.len(&state.statement_order);
+                statement.alternative_count = 1;
+                std.array.push(&mut state.statement_order, nested);
+            } else {
+                let alternative: Block = parse_block(state, depth + 1);
+                statement.alternative = alternative.first;
+                statement.alternative_count = alternative.count;
+            }
+        }
+    } else {
+        if kind(state) == 123 {
+            statement.kind = 6;
+            let body: Block = parse_block(state, depth + 1);
+            statement.first = body.first;
+            statement.count = body.count;
+        } else {
+            if spelling(state, state.position,&[108, 101, 116]) || spelling(state, state.position,&[118, 97, 114]) {
+                statement.kind = 1;
+                if spelling(state, state.position,&[118, 97, 114]) {
+                    statement.kind = 2;
+                }
+                take(state, 1);
+                statement.name = identifier(state);
+                take(state, 58);
+                statement.ty = scalar_type(state);
+                take(state, 61);
+            } else {
+                if spelling(state, state.position,&[114, 101, 116, 117, 114, 110]) {
+                    statement.kind = 4;
+                    take(state, 1);
+                } else {
+                    if kind(state) == 1 &&!reserved_name(state, state.position) {
+                        statement.kind = 3;
+                        statement.name = identifier(state);
+                        take(state, 61);
+                    } else {
+                        fail_current(state, 7);
+                        return index;
+                    }
+                }
+            }
+            statement.expression = parse_expression(state, 1, 0);
+            take(state, 59);
+        }
+    }
+    state.statements[index] = statement;
+    return index;
+}
+
+fn parse_function(state: &mut Compiler) -> Unit {
+    if!spelling(state, state.position,&[102, 110]) {
+        fail_current(state, 7);
+        return;
+    }
+    take(state, 1);
+    let name: USize = identifier(state);
+    take(state, 40);
+    let first_parameter: USize = std.array.len(&state.parameters);
+    if kind(state) != 41 {
+        while state.error_code == 0 {
+            if std.array.len(&state.parameters) - first_parameter >= 32 {
+                fail_current(state, 8);
+                break;
+            }
+            let parameter_name: USize = identifier(state);
+            take(state, 58);
+            let ty: USize = scalar_type(state);
+            std.array.push(&mut state.parameters, Parameter {
+                name: parameter_name,
+                ty: ty
+            });
+            if kind(state) != 44 {
+                break;
+            }
+            take(state, 44);
+        }
+    }
+    take(state, 41);
+    take(state, 256);
+    let ty: USize = scalar_type(state);
+    let body: Block = parse_block(state, 0);
+    let parameter_count: USize = std.array.len(&state.parameters) - first_parameter;
+    std.array.push(&mut state.functions, Function {
+        name: name,
+        first_parameter: first_parameter,
+        parameter_count: parameter_count,
+        first_statement: body.first,
+        statement_count: body.count,
+        ty: ty
+    });
+    return;
+}
+
+fn parse(state: &mut Compiler) -> Unit {
+    if!spelling(state, 0,&[109, 111, 100, 117, 108, 101]) {
+        fail_token(state, 3, 0);
+        return;
+    }
+    take(state, 1);
+    identifier(state);
+    take(state, 59);
+    while state.error_code == 0 && kind(state) != 0 {
+        if std.array.len(&state.functions) >= 128 {
+            fail_current(state, 8);
+            break;
+        }
+        parse_function(state);
+    }
+    return;
+}
+
+fn find_binding(state: &Compiler, owner: USize, name: USize) -> Option<USize> {
+    for index in 0 .. std.array.len(&state.bindings) {
+        let binding: Binding = state.bindings[index];
+        if binding.active && binding.owner == owner && same_name(state, binding.name, name) {
+            return Some(index);
+        }
+    }
+    return None;
+}
+
+fn add_binding(state: &mut Compiler, owner: USize, name: USize, ty: USize, mutable: Bool, depth: USize) -> USize {
+    let previous: Option<USize> = find_binding(state, owner, name);
+    match previous {
+        Some(_) => {
+            fail_token(state, 5, name);
+            return 0;
+        },
+        None => { },
+    }
+    let index: USize = std.array.len(&state.bindings);
+    std.array.push(&mut state.bindings, Binding {
+        name: name,
+        ty: ty,
+        mutable: mutable,
+        owner: owner,
+        depth: depth,
+        active: true
+    });
+    return index;
+}
+
+// Only typed values constrain comparison literals; unconstrained integers use I64.
+fn known_type(state: &mut Compiler, index: USize, owner: USize, depth: USize) -> USize {
+    if state.error_code != 0 {
+        return 0;
+    }
+    let expression: Node = state.nodes[index];
+    if depth >= 128 {
+        fail_token(state, 8, expression.token);
+        return 0;
+    }
+    if expression.kind == 1 {
+        return 0;
+    }
+    if expression.kind == 6 {
+        return 3;
+    }
+    if expression.kind == 2 {
+        let found: Option<USize> = find_binding(state, owner, expression.token);
+        match found {
+            Some(binding) => {
+                return state.bindings[binding].ty;
+            },
+            None => {
+                return 0;
+            },
+        }
+    }
+    if expression.kind == 5 {
+        for function_index in 0 .. std.array.len(&state.functions) {
+            let function: Function = state.functions[function_index];
+            if same_name(state, function.name, expression.token) {
+                return function.ty;
+            }
+        }
+        return 0;
+    }
+    let operator_kind: USize = state.tokens[expression.token].kind;
+    if operator_kind == 33 || operator_kind >= 257 || relational(operator_kind) {
+        return 3;
+    }
+    let left: USize = known_type(state, expression.left, owner, depth + 1);
+    if left != 0 || expression.kind == 4 {
+        return left;
+    }
+    return known_type(state, expression.right, owner, depth + 1);
+}
+
+fn check_expression(state: &mut Compiler, index: USize, expected: USize, owner: USize, depth: USize) -> Unit {
+    if state.error_code != 0 {
+        return;
+    }
+    let expression: Node = state.nodes[index];
+    if depth >= 128 {
+        fail_token(state, 8, expression.token);
+        return;
+    }
+    if expression.kind == 1 {
+        if expected == 3 {
+            fail_token(state, 4, expression.token);
+        }
+        if expected == 1 &&(expression.value < - 2147483648 || expression.value > 2147483647) {
+            fail_token(state, 2, expression.token);
+        }
+    } else {
+        if expression.kind == 6 {
+            if expected != 3 {
+                fail_token(state, 4, expression.token);
+            }
+        } else {
+            if expression.kind == 2 {
+                let found: Option<USize> = find_binding(state, owner, expression.token);
+                match found {
+                    Some(binding) => {
+                        if state.bindings[binding].ty != expected {
+                            fail_token(state, 4, expression.token);
+                        }
+                        var updated: Node = state.nodes[index];
+                        updated.binding = binding;
+                        state.nodes[index] = updated;
+                    },
+                    None => {
+                        fail_token(state, 5, expression.token);
+                    },
+                }
+            } else {
+                if expression.kind == 3 || expression.kind == 4 {
+                    let operator_kind: USize = state.tokens[expression.token].kind;
+                    var operand_type: USize = expected;
+                    if operator_kind == 33 || operator_kind >= 257 || relational(operator_kind) {
+                        if expected != 3 {
+                            fail_token(state, 4, expression.token);
+                        }
+                        operand_type = 3;
+                        if relational(operator_kind) || operator_kind == 257 || operator_kind == 258 {
+                            operand_type = known_type(state, expression.left, owner, depth + 1);
+                            if operand_type == 0 {
+                                operand_type = known_type(state, expression.right, owner, depth + 1);
+                            }
+                            if operand_type == 0 {
+                                operand_type = 2;
+                            }
+                            if relational(operator_kind) && operand_type == 3 {
+                                fail_token(state, 4, expression.token);
+                            }
+                        }
+                    } else {
+                        if expected == 3 {
+                            fail_token(state, 4, expression.token);
+                        }
+                    }
+                    check_expression(state, expression.left, operand_type, owner, depth + 1);
+                    if expression.kind == 3 {
+                        check_expression(state, expression.right, operand_type, owner, depth + 1);
+                    }
+                } else {
+                    var found: Bool = false;
+                    for function_index in 0 .. std.array.len(&state.functions) {
+                        let target: Function = state.functions[function_index];
+                        if same_name(state, target.name, expression.token) {
+                            found = true;
+                            if target.ty != expected {
+                                fail_token(state, 4, expression.token);
+                            }
+                            if target.parameter_count != expression.count {
+                                fail_token(state, 4, expression.token);
+                            }
+                            var updated: Node = state.nodes[index];
+                            updated.binding = function_index;
+                            state.nodes[index] = updated;
+                            if state.error_code == 0 {
+                                for argument_index in 0 .. expression.count {
+                                    let argument: USize = state.arguments[expression.first + argument_index];
+                                    let parameter: Parameter = state.parameters[target.first_parameter + argument_index];
+                                    check_expression(state, argument, parameter.ty, owner, depth + 1);
+                                }
+                            }
+                            break;
+                        }
+                    }
+                    if!found {
+                        fail_token(state, 5, expression.token);
+                    }
+                }
+            }
+        }
+    }
+    var updated: Node = state.nodes[index];
+    updated.ty = expected;
+    state.nodes[index] = updated;
+    return;
+}
+
+fn check_block(state: &mut Compiler, first: USize, count: USize, owner: USize, result_type: USize, depth: USize) -> Bool {
+    var returned: Bool = false;
+    for offset in 0 .. count {
+        if state.error_code != 0 {
+            return false;
+        }
+        let statement_index: USize = state.statement_order[first + offset];
+        let statement: Statement = state.statements[statement_index];
+        if returned {
+            fail_token(state, 6, statement.name);
+            return false;
+        }
+        if statement.kind == 5 {
+            check_expression(state, statement.expression, 3, owner, 0);
+            let consequent: Bool = check_block(state, statement.first, statement.count, owner, result_type, depth + 1);
+            let alternative: Bool = check_block(state, statement.alternative, statement.alternative_count, owner, result_type, depth + 1);
+            returned = consequent && alternative;
+        } else {
+            if statement.kind == 6 {
+                returned = check_block(state, statement.first, statement.count, owner, result_type, depth + 1);
+            } else {
+                var expected: USize = result_type;
+                var binding_index: USize = 0;
+                if statement.kind == 1 || statement.kind == 2 {
+                    expected = statement.ty;
+                    check_expression(state, statement.expression, expected, owner, 0);
+                    binding_index = add_binding(state, owner, statement.name, expected, statement.kind == 2, depth);
+                } else {
+                    if statement.kind == 3 {
+                        let found: Option<USize> = find_binding(state, owner, statement.name);
+                        match found {
+                            Some(binding) => {
+                                binding_index = binding;
+                                expected = state.bindings[binding].ty;
+                                if!state.bindings[binding].mutable {
+                                    fail_token(state, 6, statement.name);
+                                }
+                            },
+                            None => {
+                                fail_token(state, 5, statement.name);
+                            },
+                        }
+                    } else {
+                        returned = true;
+                    }
+                    check_expression(state, statement.expression, expected, owner, 0);
+                }
+                var updated: Statement = statement;
+                updated.binding = binding_index;
+                state.statements[statement_index] = updated;
+            }
+        }
+    }
+    for index in 0 .. std.array.len(&state.bindings) {
+        var binding: Binding = state.bindings[index];
+        if binding.owner == owner && binding.depth == depth {
+            binding.active = false;
+            state.bindings[index] = binding;
+        }
+    }
+    return returned;
+}
+
+fn check(state: &mut Compiler) -> Unit {
+    var main_found: Bool = false;
+    for index in 0 .. std.array.len(&state.functions) {
+        let function: Function = state.functions[index];
+        for previous in 0 .. index {
+            if same_name(state, function.name, state.functions[previous].name) {
+                fail_token(state, 5, function.name);
+            }
+        }
+        if spelling(state, function.name,&[109, 97, 105, 110]) {
+            main_found = true;
+            state.main_function = index;
+            if function.ty != 1 || function.parameter_count != 0 {
+                fail_token(state, 4, function.name);
+            }
+        }
+    }
+    if!main_found {
+        let eof: USize = std.array.len(&state.tokens) - 1;
+        fail_token(state, 6, eof);
+    }
+    for index in 0 .. std.array.len(&state.functions) {
+        if state.error_code != 0 {
+            return;
+        }
+        let function: Function = state.functions[index];
+        for parameter_index in 0 .. function.parameter_count {
+            let parameter: Parameter = state.parameters[function.first_parameter + parameter_index];
+            add_binding(state, index, parameter.name, parameter.ty, false, 0);
+        }
+        let returned: Bool = check_block(state, function.first_statement, function.statement_count, index, function.ty, 1);
+        if!returned {
+            fail_token(state, 6, function.name);
+        }
+    }
+    return;
+}
+
+fn append(state: &mut Compiler, chunk: &Text) -> Unit {
+    let combined: Text = std.text.concat(&state.output, chunk);
+    state.output = move combined;
+    return;
+}
+
+fn append_index(state: &mut Compiler, index: USize) -> Unit {
+    let chunk: Text = std.num.format_usize(index);
+    append(state,&chunk);
+    return;
+}
+
+fn c_integer(value: I64) -> Text {
+    if value == - 9223372036854775808 {
+        return "(-INT64_C(9223372036854775807) - INT64_C(1))";
+    }
+    let digits: Text = std.num.format_i64(value);
+    let body: Text = std.text.concat(&digits,&"LL)");
+    return std.text.concat(&"(",&body);
+}
+
+fn append_limits(state: &mut Compiler, ty: USize) -> Unit {
+    if ty == 1 {
+        append(state,&", INT32_MIN, INT32_MAX");
+    } else {
+        append(state,&", INT64_MIN, INT64_MAX");
+    }
+    return;
+}
+
+fn source_line(state: &Compiler, token_index: USize) -> USize {
+    var line: USize = 1;
+    for index in 0 .. state.tokens[token_index].start {
+        if state.bytes[index] == 10 {
+            line = line + 1;
+        }
+    }
+    return line;
+}
+
+fn emit_expression(state: &mut Compiler, index: USize) -> USize {
+    let expression: Node = state.nodes[index];
+    let operator_kind: USize = state.tokens[expression.token].kind;
+    if expression.kind == 3 &&(operator_kind == 261 || operator_kind == 262) {
+        let left: USize = emit_expression(state, expression.left);
+        let temporary: USize = state.temporary;
+        state.temporary = temporary + 1;
+        append(state,&"    int64_t t");
+        append_index(state, temporary);
+        append(state,&" = t");
+        append_index(state, left);
+        append(state,&";\n    if (");
+        if operator_kind == 262 {
+            append(state,&"!");
+        }
+        append(state,&"t");
+        append_index(state, left);
+        append(state,&") {\n");
+        // RHS temporaries and calls live inside the selected control-flow path.
+        let right: USize = emit_expression(state, expression.right);
+        append(state,&"    t");
+        append_index(state, temporary);
+        append(state,&" = t");
+        append_index(state, right);
+        append(state,&";\n    }\n");
+        return temporary;
+    }
+    var left: USize = 0;
+    var right: USize = 0;
+    var call_arguments: Array<USize> =[];
+    if expression.kind == 3 || expression.kind == 4 {
+        left = emit_expression(state, expression.left);
+        if expression.kind == 3 {
+            right = emit_expression(state, expression.right);
+        }
+    }
+    if expression.kind == 5 {
+        for argument_index in 0 .. expression.count {
+            let argument: USize = state.arguments[expression.first + argument_index];
+            let temporary: USize = emit_expression(state, argument);
+            std.array.push(&mut call_arguments, temporary);
+        }
+    }
+    let temporary: USize = state.temporary;
+    state.temporary = temporary + 1;
+    append(state,&"    int64_t t");
+    append_index(state, temporary);
+    append(state,&" = ");
+    if expression.kind == 1 || expression.kind == 6 {
+        let chunk: Text = c_integer(expression.value);
+        append(state,&chunk);
+    } else {
+        if expression.kind == 2 {
+            append(state,&"v");
+            append_index(state, expression.binding);
+        } else {
+            if expression.kind == 5 {
+                append(state,&"f");
+                append_index(state, expression.binding);
+                append(state,&"(");
+                for argument_index in 0 .. expression.count {
+                    if argument_index != 0 {
+                        append(state,&", ");
+                    }
+                    append(state,&"t");
+                    append_index(state, call_arguments[argument_index]);
+                }
+                append(state,&")");
+            } else {
+                if operator_kind == 33 || operator_kind == 257 || operator_kind == 258 || relational(operator_kind) {
+                    append(state,&"(");
+                    if operator_kind == 33 {
+                        append(state,&"!");
+                    }
+                    append(state,&"t");
+                    append_index(state, left);
+                    if expression.kind == 3 {
+                        if operator_kind == 257 {
+                            append(state,&" == ");
+                        }
+                        if operator_kind == 258 {
+                            append(state,&" != ");
+                        }
+                        if operator_kind == 60 {
+                            append(state,&" < ");
+                        }
+                        if operator_kind == 62 {
+                            append(state,&" > ");
+                        }
+                        if operator_kind == 259 {
+                            append(state,&" <= ");
+                        }
+                        if operator_kind == 260 {
+                            append(state,&" >= ");
+                        }
+                        append(state,&"t");
+                        append_index(state, right);
+                    }
+                    append(state,&")");
+                } else {
+                    if expression.kind == 4 {
+                        append(state,&"sc_neg(");
+                    } else {
+                        if operator_kind == 43 {
+                            append(state,&"sc_add(");
+                        }
+                        if operator_kind == 45 {
+                            append(state,&"sc_sub(");
+                        }
+                        if operator_kind == 42 {
+                            append(state,&"sc_mul(");
+                        }
+                        if operator_kind == 47 {
+                            append(state,&"sc_div(");
+                        }
+                        if operator_kind == 37 {
+                            append(state,&"sc_mod(");
+                        }
+                    }
+                    append(state,&"t");
+                    append_index(state, left);
+                    if expression.kind == 3 {
+                        append(state,&", t");
+                        append_index(state, right);
+                    }
+                    append_limits(state, expression.ty);
+                    let line: USize = source_line(state, expression.token);
+                    append(state,&", ");
+                    append_index(state, line);
+                    append(state,&")");
+                }
+            }
+        }
+    }
+    append(state,&";\n");
+    return temporary;
+}
+
+fn signature(state: &mut Compiler, index: USize) -> Unit {
+    let function: Function = state.functions[index];
+    append(state,&"int64_t f");
+    append_index(state, index);
+    append(state,&"(");
+    if function.parameter_count == 0 {
+        append(state,&"void");
+    }
+    for parameter_index in 0 .. function.parameter_count {
+        if parameter_index != 0 {
+            append(state,&", ");
+        }
+        let parameter: Parameter = state.parameters[function.first_parameter + parameter_index];
+        let found: Option<USize> = find_binding(state, index, parameter.name);
+        match found {
+            Some(binding) => {
+                append(state,&"int64_t v");
+                append_index(state, binding);
+            },
+            None => {
+                panic("checked parameter missing");
+            },
+        }
+    }
+    append(state,&")");
+    return;
+}
+
+fn emit_block(state: &mut Compiler, first: USize, count: USize) -> Unit {
+    for offset in 0 .. count {
+        let statement: Statement = state.statements[state.statement_order[first + offset]];
+        if statement.kind == 6 {
+            append(state,&"    {\n");
+            emit_block(state, statement.first, statement.count);
+            append(state,&"    }\n");
+        } else {
+            let temporary: USize = emit_expression(state, statement.expression);
+            if statement.kind == 5 {
+                append(state,&"    if (t");
+                append_index(state, temporary);
+                append(state,&") {\n");
+                emit_block(state, statement.first, statement.count);
+                append(state,&"    } else {\n");
+                emit_block(state, statement.alternative, statement.alternative_count);
+                append(state,&"    }\n");
+            } else {
+                if statement.kind == 4 {
+                    append(state,&"    return t");
+                    append_index(state, temporary);
+                } else {
+                    if statement.kind == 1 || statement.kind == 2 {
+                        append(state,&"    int64_t ");
+                    } else {
+                        append(state,&"    ");
+                    }
+                    append(state,&"v");
+                    append_index(state, statement.binding);
+                    append(state,&" = t");
+                    append_index(state, temporary);
+                }
+                append(state,&";\n");
+            }
+        }
+    }
+    return;
+}
+
+fn emit(state: &mut Compiler) -> Unit {
+    append(state,&"/* L001 seed compiler - Created by RavenFrostStudios. Private experimental C17 output. */\n#include <stdint.h>\n#include <limits.h>\n#include <stdio.h>\n#include <stdlib.h>\n");
+    append(state,&"#ifdef _MSC_VER\n#define SC_NORETURN __declspec(noreturn)\n#else\n#define SC_NORETURN _Noreturn\n#endif\nstatic SC_NORETURN void sc_trap(size_t line) { fprintf(stderr, \"L001 runtime trap at source line %zu\\n\", line); exit(101); }\n");
+    append(state,&"static int64_t sc_add(int64_t a,int64_t b,int64_t lo,int64_t hi,size_t l) { if ((b>0 && a>hi-b)||(b<0 && a<lo-b)) sc_trap(l); return a+b; }\n");
+    append(state,&"static int64_t sc_sub(int64_t a,int64_t b,int64_t lo,int64_t hi,size_t l) { if ((b<0 && a>hi+b)||(b>0 && a<lo+b)) sc_trap(l); return a-b; }\n");
+    append(state,&"static int64_t sc_mul(int64_t a,int64_t b,int64_t lo,int64_t hi,size_t l) { if ((a>0 && ((b>0 && a>hi/b)||(b<0 && b<lo/a)))||(a<0 && ((b>0 && a<lo/b)||(b<0 && a<hi/b)))) sc_trap(l); return a*b; }\n");
+    append(state,&"static int64_t sc_div(int64_t a,int64_t b,int64_t lo,int64_t hi,size_t l) { (void)hi; if (b==0||(a==lo && b==-1)) sc_trap(l); return a/b; }\n");
+    append(state,&"static int64_t sc_mod(int64_t a,int64_t b,int64_t lo,int64_t hi,size_t l) { (void)hi; if (b==0||(a==lo && b==-1)) sc_trap(l); return a%b; }\n");
+    append(state,&"static int64_t sc_neg(int64_t a,int64_t lo,int64_t hi,size_t l) { (void)hi; if (a==lo) sc_trap(l); return -a; }\n");
+    for index in 0 .. std.array.len(&state.functions) {
+        signature(state, index);
+        append(state,&";\n");
+    }
+    for index in 0 .. std.array.len(&state.functions) {
+        let function: Function = state.functions[index];
+        signature(state, index);
+        append(state,&" {\n");
+        emit_block(state, function.first_statement, function.statement_count);
+        append(state,&"}\n");
+    }
+    let main_function: USize = state.main_function;
+    append(state,&"int main(void) { return (int)f");
+    append_index(state, main_function);
+    append(state,&"(); }\n");
+    return;
+}
+
+fn diagnostic(state: &Compiler) -> Unit !{ io }
+{
+    let code: Text = std.num.format_usize(state.error_code);
+    let start: Text = std.num.format_usize(state.error_start);
+    let end: Text = std.num.format_usize(state.error_end);
+    var message: Text = std.text.concat(&"SC-",&code);
+    message = std.text.concat(&message,&" bytes [");
+    message = std.text.concat(&message,&start);
+    message = std.text.concat(&message,&", ");
+    message = std.text.concat(&message,&end);
+    message = std.text.concat(&message,&"): ");
+    if state.error_code == 2 {
+        message = std.text.concat(&message,&"integer literal out of range");
+    }
+    if state.error_code == 3 {
+        message = std.text.concat(&message,&"unexpected token");
+    }
+    if state.error_code == 4 {
+        message = std.text.concat(&message,&"type, arity, or entry signature mismatch");
+    }
+    if state.error_code == 5 {
+        message = std.text.concat(&message,&"unknown or duplicate name");
+    }
+    if state.error_code == 6 {
+        message = std.text.concat(&message,&"immutable write, missing return/main, or unreachable statement");
+    }
+    if state.error_code == 7 {
+        message = std.text.concat(&message,&"unsupported syntax or reserved name");
+    }
+    if state.error_code == 8 {
+        message = std.text.concat(&message,&"compiler resource limit exceeded");
+    }
+    std.console.eprint_text(&message);
+    return;
+}
+
+fn compile_file(input: &Text, output: &Text) -> I32 !{ io }
+{
+    let read: Result<Array<U8>,
+    IoError> = std.fs.read_bytes(input);
+    match move read {
+        Err(_) => {
+            std.console.eprint_text(&"SC-IO: cannot read source");
+            return 2;
+        },
+        Ok(bytes) => {
+            if std.array.len(&bytes) > 65536 {
+                std.console.eprint_text(&"SC-LIMIT: source exceeds 65536 bytes");
+                return 1;
+            }
+            let utf8: Result<Text,
+            Utf8Error> = std.text.from_utf8(&bytes);
+            match move utf8 {
+                Err(_) => {
+                    std.console.eprint_text(&"SC-UTF8: invalid source encoding");
+                    return 1;
+                },
+                Ok(_) => { },
+            }
+            var state: Compiler = Compiler {
+                bytes: move bytes,
+                tokens:[],
+                nodes:[],
+                arguments:[],
+                parameters:[],
+                statements:[],
+                statement_order:[],
+                functions:[],
+                bindings:[],
+                position: 0,
+                error_code: 0,
+                error_start: 0,
+                error_end: 0,
+                main_function: 0,
+                temporary: 0,
+                output: ""
+            };
+            lex(&mut state);
+            if state.error_code == 0 {
+                parse(&mut state);
+            }
+            if state.error_code == 0 {
+                check(&mut state);
+            }
+            if state.error_code != 0 {
+                diagnostic(&state);
+                return 1;
+            }
+            emit(&mut state);
+            let existing: Result<Array<U8>,
+            IoError> = std.fs.read_bytes(output);
+            match move existing {
+                Ok(_) => {
+                    std.console.eprint_text(&"SC-IO: output already exists");
+                    return 2;
+                },
+                Err(_) => { },
+            }
+            let written: Result<Unit,
+            IoError> = std.fs.write_text(output,&state.output);
+            match written {
+                Ok(_) => {
+                    return 0;
+                },
+                Err(_) => {
+                    std.console.eprint_text(&"SC-IO: cannot write C output");
+                    return 2;
+                },
+            }
+        },
+    }
+}
+
+fn main() -> I32 !{ io }
+{
+    if std.process.arg_count() != 2 {
+        std.console.eprint_text(&"usage: seedc INPUT.l001 OUTPUT.c");
+        return 2;
+    }
+    let input: Option<Text> = std.process.arg(0);
+    let output: Option<Text> = std.process.arg(1);
+    match move input {
+        Some(input_path) => {
+            match move output {
+                Some(output_path) => {
+                    if std.text.equals(&input_path,&output_path) {
+                        std.console.eprint_text(&"SC-IO: source and output must differ");
+                        return 2;
+                    }
+                    return compile_file(&input_path,&output_path);
+                },
+                None => {
+                    return 2;
+                },
+            }
+        },
+        None => {
+            return 2;
+        },
+    }
+}

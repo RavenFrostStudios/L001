@@ -1,0 +1,7 @@
+[project]
+name = "package_demo"
+language = "0.1"
+entry = "src/main.l001"
+
+[dependencies]
+stats = { path = "../stats" }

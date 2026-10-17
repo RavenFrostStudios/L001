@@ -364,10 +364,15 @@ public:
             config_error("001", "missing l001.toml: '" + path.string() + "'");
         if (manifest_path.filename() != "l001.toml")
             config_error("001", "expected l001.toml: '" + manifest_path.string() + "'");
+        if (auto found = resolved_.find(manifest_path); found != resolved_.end())
+            return *found->second;
+        if (active_.size() + resolved_.size() >= 128)
+            config_error("006", "too many local packages or dependency depth (limit 128)");
         if (!active_.insert(manifest_path).second)
             config_error("006", "cyclic local dependency at '" + manifest_path.string() + "'");
         try {
             auto result = resolve_one(manifest_path);
+            resolved_.emplace(manifest_path, std::make_shared<const ResolvedManifest>(result));
             active_.erase(manifest_path);
             return result;
         } catch (...) {
@@ -378,6 +383,7 @@ public:
 
 private:
     std::set<std::filesystem::path> active_;
+    std::map<std::filesystem::path, std::shared_ptr<const ResolvedManifest>> resolved_;
 
     ResolvedManifest resolve_one(const std::filesystem::path& manifest_path) {
         std::string bytes = read_file(manifest_path, 1024 * 1024);
@@ -442,6 +448,7 @@ private:
             hash_bytes(hash, tree_hash(dep_root));
             hash_bytes(hash, child.lock_data());
             result.dependencies.push_back({name, dep_root.lexically_relative(root).generic_string(), hex(hash)});
+            result.dependency_manifests.push_back(std::make_shared<const ResolvedManifest>(std::move(child)));
         }
 
         std::vector<std::filesystem::path> external_roots;
@@ -566,7 +573,11 @@ std::string ResolvedManifest::lock_data(std::string_view toolchain) const {
 }
 
 ResolvedManifest resolve_manifest(const std::filesystem::path& manifest_path) {
-    try { return Resolver().resolve(manifest_path); }
+    try {
+        auto result = Resolver().resolve(manifest_path);
+        (void)manifest_packages(result);
+        return result;
+    }
     catch (const std::filesystem::filesystem_error& error) {
         config_error("005", "filesystem error while resolving manifest: " + std::string(error.what()));
     }

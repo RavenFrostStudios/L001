@@ -845,7 +845,7 @@ public:
                 throw Diagnostic(fn.span, "duplicate function '" + fn.name + "'");
         }
     }
-    void check() {
+    void check(bool library = false) {
         for (auto& record : program.records) {
             if (l001::scalar_from_name(record.name) || record_declarations.contains(record.name) ||
                 semantic.enum_layout(record.name) || semantic.function_symbol(record.name))
@@ -940,8 +940,10 @@ public:
         for (auto& constant : program.constants) evaluate_constant(constant.name);
         auto main_symbol = semantic.function_symbol("main");
         auto main = main_symbol ? functions.find(*main_symbol) : functions.end();
-        if (main == functions.end()) throw Diagnostic({0, 0}, "missing fn main() -> I32");
-        if (main->second->external || !main->second->params.empty() || main->second->result != Type::I32)
+        if (main == functions.end() && !library)
+            throw Diagnostic({0, 0}, "missing fn main() -> I32");
+        if (main != functions.end() && (main->second->external || !main->second->params.empty() ||
+                                       main->second->result != Type::I32))
             throw Diagnostic(main->second->span, "main must have signature fn main() -> I32");
         auto ffi_type = [&](Type type, Span at, bool result) {
             if (type.borrowed)
@@ -1744,7 +1746,9 @@ private:
                 if (expr.value == "+") overflow = constant_add(left.signed_integer, right.signed_integer, value);
                 else if (expr.value == "-") overflow = constant_sub(left.signed_integer, right.signed_integer, value);
                 else if (expr.value == "*") overflow = constant_mul(left.signed_integer, right.signed_integer, value);
-                else if (right.signed_integer == 0 || (left.signed_integer == INT64_MIN && right.signed_integer == -1))
+                else if (right.signed_integer == 0 ||
+                         (left.signed_integer == -static_cast<int64_t>(l001::integer_literal_max(type)) - 1 &&
+                          right.signed_integer == -1))
                     overflow = true;
                 else if (expr.value == "/") value = left.signed_integer / right.signed_integer;
                 else if (expr.value == "%") value = left.signed_integer % right.signed_integer;
@@ -3033,7 +3037,14 @@ int init_project(const std::string& name) {
         write_file(root / "l001.toml", "[project]\nname = " + json_string(name) +
             "\nlanguage = \"0.1\"\nentry = \"src/main.l001\"\n\n"
             "[build]\ntarget = \"host\"\nprofile = \"debug\"\n");
-        write_file(root / "src/main.l001", "module main;\n\nfn main() -> I32 {\n    return 0;\n}\n");
+        std::string module = "pkg_";
+        static constexpr char digits[] = "0123456789abcdef";
+        for (unsigned char c : name) {
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+                module += static_cast<char>(c);
+            else { module += '_'; module += digits[c >> 4]; module += digits[c & 15]; }
+        }
+        write_file(root / "src/main.l001", "module " + module + ";\n\nfn main() -> I32 {\n    return 0;\n}\n");
     } catch (...) {
         std::error_code ignored;
         std::filesystem::remove_all(root, ignored);
@@ -3168,7 +3179,8 @@ std::vector<std::filesystem::path> write_module_units(
     return paths;
 }
 
-void preflight_checked_syntax(const l001::Cst& cst, const SemanticModel& semantic) {
+void preflight_checked_syntax(const l001::Cst& cst, const SemanticModel& semantic,
+                              bool library = false) {
     std::vector<size_t> parent(cst.nodes.size(), cst.nodes.size());
     for (size_t i = 0; i < cst.nodes.size(); ++i)
         for (size_t child : cst.nodes[i].children) parent[child] = i;
@@ -3231,7 +3243,7 @@ void preflight_checked_syntax(const l001::Cst& cst, const SemanticModel& semanti
                           syntax.detail != "unit";
             break;
         case l001::CstKind::Function:
-            unsupported = syntax.detail.starts_with("pub "); break;
+            unsupported = !library && syntax.detail.starts_with("pub "); break;
         default: break;
         }
         if (unsupported) {
@@ -3256,8 +3268,9 @@ struct CheckedEditProgram {
 
 CheckedEditProgram check_edit_program(
     const std::filesystem::path& entry,
-    const std::map<std::filesystem::path, std::string>* overrides = nullptr) {
-    auto bundle = l001::load_module_bundle(entry, overrides);
+    const std::map<std::filesystem::path, std::string>* overrides = nullptr,
+    const l001::ResolvedManifest* manifest = nullptr, bool library = false) {
+    auto bundle = l001::load_module_bundle(entry, overrides, manifest);
     std::string bytes;
     if (bundle) bytes = bundle->source;
     else if (overrides) {
@@ -3272,9 +3285,9 @@ CheckedEditProgram check_edit_program(
     }
     auto semantic = SemanticModel::build(snapshot, syntax);
     semantic.analyze_effects(syntax);
-    preflight_checked_syntax(syntax, semantic);
+    preflight_checked_syntax(syntax, semantic, library);
     Program program = M0Parser(syntax.lexed.tokens, semantic).parse();
-    Checker(program, semantic).check();
+    Checker(program, semantic).check(library);
     auto mir = l001::lower_m0_mir(semantic, snapshot);
     l001::verify_mir(mir);
     return {std::move(snapshot), std::move(syntax), std::move(semantic),
@@ -3297,13 +3310,17 @@ int run_edit(int argc, char** argv) {
     bool applied = false, diff_available = false, diff_truncated = false;
     std::vector<std::string> rechecked;
     try {
-        if (argc < 3 || argc > 5)
-            throw l001::EditError("L001-EDIT-001", "usage: l001c edit REQUEST.json [PROJECT] [--json]");
+        if (argc < 3 || argc > 6)
+            throw l001::EditError("L001-EDIT-001", "usage: l001c edit REQUEST.json [PROJECT] [--json] [--library]");
         std::filesystem::path request_path;
         std::optional<std::filesystem::path> project_path;
+        bool library = false;
         for (int i = 2; i < argc; ++i) {
             std::string_view argument = argv[i];
             if (argument == "--json") continue;
+            if (argument == "--library") { library = true; continue; }
+            if (argument.starts_with("--"))
+                throw l001::EditError("L001-EDIT-001", "unknown edit option '" + std::string(argument) + "'");
             if (request_path.empty()) request_path = argument;
             else if (!project_path) project_path = argument;
             else throw l001::EditError("L001-EDIT-001", "too many edit arguments");
@@ -3351,7 +3368,7 @@ int run_edit(int argc, char** argv) {
         actual_hash = l001::module_hash_hex(SemanticModel::fingerprint(disk_snapshot));
         if (actual_hash != expected_hash)
             throw l001::EditError("L001-EDIT-002", "document hash is stale");
-        auto original = check_edit_program(entry);
+        auto original = check_edit_program(entry, nullptr, manifest ? &*manifest : nullptr, library);
         auto metadata = original.bundle
             ? l001::build_project_metadata(*original.bundle, entry, original.snapshot,
                                            original.syntax, original.semantic)
@@ -3365,6 +3382,7 @@ int run_edit(int argc, char** argv) {
         };
         find(metadata.functions);
         find(metadata.types);
+        find(metadata.constants);
         if (!selected)
             throw l001::EditError("L001-EDIT-003", "symbol does not resolve to a declaration in document");
         symbol_id = l001::module_hash_hex(selected->symbol.value);
@@ -3400,6 +3418,7 @@ int run_edit(int argc, char** argv) {
         }
         auto expected_kind = selected->kind == "record" ? l001::CstKind::Record :
             selected->kind == "enum" ? l001::CstKind::Enum :
+            selected->kind == "constant" ? l001::CstKind::Constant :
             selected->kind == "extern_function" ? l001::CstKind::ExternFunction :
             l001::CstKind::Function;
         std::string bare = symbol.substr(symbol.rfind('.') + 1);
@@ -3417,7 +3436,7 @@ int run_edit(int argc, char** argv) {
         diff_truncated = old_clipped || new_clipped;
         diff_available = true;
         std::map<std::filesystem::path, std::string> overrides{{target, staged}};
-        auto checked = check_edit_program(entry, &overrides);
+        auto checked = check_edit_program(entry, &overrides, manifest ? &*manifest : nullptr, library);
         auto updated_metadata = checked.bundle
             ? l001::build_project_metadata(*checked.bundle, entry, checked.snapshot,
                                            checked.syntax, checked.semantic)
@@ -3427,6 +3446,8 @@ int run_edit(int argc, char** argv) {
         for (const auto& item : updated_metadata.functions)
             if (item.qualified_name == symbol && item.symbol == selected->symbol) same_symbol = true;
         for (const auto& item : updated_metadata.types)
+            if (item.qualified_name == symbol && item.symbol == selected->symbol) same_symbol = true;
+        for (const auto& item : updated_metadata.constants)
             if (item.qualified_name == symbol && item.symbol == selected->symbol) same_symbol = true;
         if (!same_symbol)
             throw l001::EditError("L001-EDIT-003", "edited symbol identity changed");
@@ -3581,6 +3602,9 @@ std::string capabilities_json() {
         "versioned_preview_and_apply_declaration_replacement",
         "project_scoped_incremental_check_and_native_artifact_cache", "hir_mir_c_emit_kinds",
         "local_effect_cost_summaries", "local_manifest_resolution",
+        "cross_package_dependency_source_linking",
+        "explicit_library_analysis_mode",
+        "opt_in_v2_constant_metadata_inspection_and_edits",
         "deterministic_local_lock_data", "native_input_root_validation",
         "deterministic_c17_module_units", "collision_safe_module_symbols",
         "cross_module_c_prototypes", "std_num_decimal_integer_parsing",
@@ -3590,7 +3614,7 @@ std::string capabilities_json() {
         "capabilities_json", "reserved_future_commands_and_keywords"
     });
     static constexpr auto unsupported = std::to_array<std::string_view>({
-        "cross_package_dependency_source_linking", "general_compile_time_evaluation",
+        "general_compile_time_evaluation",
         "implicit_numeric_conversions", "array_owned_elements", "array_float_and_stable_sort",
         "ffi_owned_values_borrows_variadics_callbacks", "contracts", "formal_verification",
         "windows_target", "test_command", "verify_command", "eval_command"
@@ -3610,15 +3634,15 @@ std::string capabilities_json() {
         << "\"M2_sanitizer_gate\":\"pending_separate_verifier\","
         << "\"M3\":\"local_gcc_debug_release_integration_passed_parity_pending\","
         << "\"M4\":\"local_gcc_tooling_gate_passed_external_parity_pending\","
-        << "\"M5\":\"local_handoff_prepared_external_gates_unrun\","
+        << "\"M5\":\"local_handoff_external_evidence_snapshot_specific\","
         << "\"layout_model\":\"c17-pointer64-align8-v1_local_gcc_only\","
         << "\"clang_lld_parity\":\"not_verified\","
-        << "\"clang_lld_gate\":\"unrun\","
-        << "\"m2_sanitizer_full_gate\":\"unrun\","
-        << "\"windows_build_gate\":\"unrun\","
-        << "\"clean_checkout_ci\":\"unrun\","
-        << "\"agent_provider_benchmark\":\"unrun\","
-        << "\"runtime_memory_benchmark\":\"unrun\","
+        << "\"clang_lld_gate\":\"consult_snapshot_evidence\","
+        << "\"m2_sanitizer_full_gate\":\"consult_snapshot_evidence\","
+        << "\"windows_build_gate\":\"consult_snapshot_evidence\","
+        << "\"clean_checkout_ci\":\"consult_snapshot_evidence\","
+        << "\"agent_provider_benchmark\":\"consult_snapshot_evidence\","
+        << "\"runtime_memory_benchmark\":\"consult_snapshot_evidence\","
         << "\"full_baseline\":\"not_implemented\"},\"implemented\":";
     append_list(out, implemented);
     out << ",\"experimental\":[\"gcc_development_backend\"],\"unsupported\":";
@@ -3752,9 +3776,12 @@ int run(int argc, char** argv) {
         "clang";
 #endif
     bool release = false;
+    bool library = false;
     bool dump_hir = false;
     bool dump_interfaces = false;
     bool dump_metadata = false;
+    int metadata_version = 1;
+    bool metadata_version_set = false;
     bool incremental = false;
     bool dump_invalidation = false;
     std::string emit_kind = "c";
@@ -3770,9 +3797,20 @@ int run(int argc, char** argv) {
         if (option == "-o" && i + 1 < argc) { output = argv[++i]; output_set = true; }
         else if (option == "--cc" && i + 1 < argc) cc = argv[++i];
         else if (option == "--release") release = true;
+        else if (option == "--library") library = true;
         else if (option == "--dump-hir" && command == "check") dump_hir = true;
         else if (option == "--dump-interfaces" && command == "check") dump_interfaces = true;
         else if (option == "--dump-metadata" && command == "check") dump_metadata = true;
+        else if (option == "--metadata-version") {
+            if (i + 1 >= argc || (std::string_view(argv[i + 1]) != "1" &&
+                                  std::string_view(argv[i + 1]) != "2")) {
+                add_record("configuration", "--metadata-version requires 1 or 2", "L001-CLI-001");
+                if (!json_diagnostics) std::cerr << "l001c: --metadata-version requires 1 or 2\n";
+                return 2;
+            }
+            metadata_version = argv[++i][0] - '0';
+            metadata_version_set = true;
+        }
         else if (option == "--incremental" &&
                  (command == "check" || command == "build" || command == "run")) incremental = true;
         else if (option == "--dump-invalidation" &&
@@ -3805,9 +3843,24 @@ int run(int argc, char** argv) {
             return 2;
         }
     }
+    if (metadata_version_set && !inspection && !(command == "check" && dump_metadata)) {
+        add_record("configuration", "--metadata-version requires check --dump-metadata or inspect",
+                   "L001-CLI-001");
+        if (!json_diagnostics)
+            std::cerr << "l001c: --metadata-version requires check --dump-metadata or inspect\n";
+        return 2;
+    }
+    if (inspection) inspection->metadata_version = metadata_version;
     if (command == "emit" && emit_kind != "hir" && emit_kind != "mir" && emit_kind != "c") {
         if (!json_diagnostics) std::cerr << "l001c: --kind requires hir, mir, or c\n";
         add_record("configuration", "--kind requires hir, mir, or c", "L001-CLI-001");
+        return 2;
+    }
+    if (library && command != "check" && command != "inspect" &&
+        !(command == "emit" && (emit_kind == "hir" || emit_kind == "mir"))) {
+        const std::string message = "--library supports check, inspect, edit, and emit --kind hir|mir only; native library emission is unsupported";
+        if (!json_diagnostics) std::cerr << "l001c: " << message << '\n';
+        add_record("configuration", message, "L001-CLI-001");
         return 2;
     }
     if (dump_metadata && (dump_hir || dump_interfaces)) {
@@ -3844,14 +3897,15 @@ int run(int argc, char** argv) {
     l001::InvalidationResult check_changes;
     std::filesystem::path cache_root;
     try {
-        module_bundle = l001::load_module_bundle(input);
+        module_bundle = l001::load_module_bundle(input, nullptr, manifest ? &*manifest : nullptr);
         if (module_bundle) source = module_bundle->source;
         if (incremental) {
             if (!module_bundle)
                 throw l001::ManifestError("incremental mode requires an entry under src/");
             cache_root = manifest->root / "build" / ".l001-cache";
             if (command == "check") {
-                auto context = cache_context_base(*manifest, release, cc) + "mode=check\n";
+                auto context = cache_context_base(*manifest, release, cc) +
+                    (library ? "mode=check-library\n" : "mode=check\n");
                 check_cache_state = l001::capture_invalidation_state(*module_bundle, context);
                 auto previous = read_invalidation_state(cache_root / "check-state-v1.txt");
                 check_changes = l001::compare_invalidation(previous, *check_cache_state);
@@ -3892,9 +3946,9 @@ int run(int argc, char** argv) {
         }
         auto semantic = SemanticModel::build(snapshot, cst);
         semantic.analyze_effects(cst);
-        preflight_checked_syntax(cst, semantic);
+        preflight_checked_syntax(cst, semantic, library);
         Program program = M0Parser(cst.lexed.tokens, semantic).parse();
-        Checker(program, semantic).check();
+        Checker(program, semantic).check(library);
         auto mir = l001::lower_m0_mir(semantic, snapshot);
         l001::verify_mir(mir);
         if (inspection) {
@@ -3914,8 +3968,8 @@ int run(int argc, char** argv) {
                 auto metadata = module_bundle
                     ? l001::build_project_metadata(*module_bundle, input, snapshot, cst, semantic)
                     : l001::build_symbol_metadata(snapshot, cst, semantic, true);
-                if (json_diagnostics) emitted_metadata_json = metadata.to_json();
-                else std::cout << metadata.to_json();
+                if (json_diagnostics) emitted_metadata_json = metadata.to_json(metadata_version);
+                else std::cout << metadata.to_json(metadata_version);
             }
             if (dump_hir) (json_diagnostics ? std::cerr : std::cout) << semantic.dump();
             if (dump_interfaces && module_bundle)
@@ -3971,18 +4025,20 @@ int run(int argc, char** argv) {
         }
         for (const auto& path : c_paths) args.push_back(path.string());
         if (manifest) {
-            auto local_path = [&](const std::string& path) {
-                return (manifest->root / path).string();
-            };
-            for (const auto& native : manifest->native_sources)
-                args.push_back(local_path(native.path));
-            for (const auto& include : manifest->native_include_dirs) {
-                if (msvc) args.push_back("/I" + local_path(include.path));
-                else { args.push_back("-I"); args.push_back(local_path(include.path)); }
+            const auto packages = l001::manifest_packages(*manifest);
+            for (const auto* package : packages) {
+                for (const auto& native : package->native_sources)
+                    args.push_back((package->root / native.path).string());
+                for (const auto& include : package->native_include_dirs) {
+                    auto path = (package->root / include.path).string();
+                    if (msvc) args.push_back("/I" + path);
+                    else { args.push_back("-I"); args.push_back(std::move(path)); }
+                }
             }
-            for (const auto& library : manifest->native_libraries)
-                args.push_back(library.local_file ? local_path(library.value) :
-                               msvc ? library.value + ".lib" : "-l" + library.value);
+            for (const auto* package : packages)
+                for (const auto& library : package->native_libraries)
+                    args.push_back(library.local_file ? (package->root / library.value).string() :
+                                   msvc ? library.value + ".lib" : "-l" + library.value);
         }
         std::filesystem::path partial = output.string() + ".partial-" +
             std::to_string(process_id()) + (msvc ? ".exe" : "");
@@ -4122,15 +4178,29 @@ int run(int argc, char** argv) {
                  << ",\n  \"native_input_hashes\": {";
         bool first_native = true;
         if (manifest) {
+            std::map<std::string, std::string> native_hashes;
             auto add_hash = [&](const std::string& path, const std::string& hash) {
+                auto [found, inserted] = native_hashes.emplace(path, hash);
+                if (!inserted && found->second != hash)
+                    throw l001::ManifestError("L001-CONFIG-005: native input changed during resolution: '" + path + "'");
+            };
+            for (const auto* package : l001::manifest_packages(*manifest)) {
+                auto display = [&](const std::string& path) {
+                    auto resolved = (package->root / path).lexically_normal();
+                    auto relative = resolved.lexically_relative(manifest->root);
+                    return !relative.empty() && *relative.begin() != std::filesystem::path("..")
+                        ? relative.generic_string() : resolved.generic_string();
+                };
+                for (const auto& item : package->native_sources) add_hash(display(item.path), item.hash);
+                for (const auto& item : package->native_include_dirs) add_hash(display(item.path), item.hash);
+                for (const auto& item : package->native_libraries)
+                    if (item.local_file) add_hash(display(item.value), item.content_hash);
+            }
+            for (const auto& [path, hash] : native_hashes) {
                 if (!first_native) metadata << ',';
                 metadata << "\n    " << json_string(path) << ": " << json_string(hash);
                 first_native = false;
-            };
-            for (const auto& item : manifest->native_sources) add_hash(item.path, item.hash);
-            for (const auto& item : manifest->native_include_dirs) add_hash(item.path, item.hash);
-            for (const auto& item : manifest->native_libraries)
-                if (item.local_file) add_hash(item.value, item.content_hash);
+            }
         }
         metadata << "\n  },\n  \"dependency_hashes\": {";
         bool first_dependency = true;

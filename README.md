@@ -12,7 +12,9 @@ a formal verifier, or a verified Windows toolchain.
 ## Build and Test
 
 Linux x86-64 prerequisites: a C++20 compiler, GCC with C17 support, Bash,
-Python 3, PyYAML, and ripgrep. CMake 3.20+ and Ninja support preset builds.
+Python 3, PyYAML, ripgrep, and Bubblewrap with working unprivileged namespaces.
+CMake 3.20+ and Ninja support preset builds. Isolated benchmark tests fail
+closed when their sandbox is unavailable; they never fall back to host execution.
 
 ```sh
 cmake --preset debug
@@ -46,21 +48,32 @@ The [language reference](docs/reference.md), [grammar](docs/grammar.ebnf),
 [feature map](docs/feature-map.json), and [capability snapshot](schemas/capabilities-v1.json)
 describe the supported subset. Parsing alone does not enable semantics.
 
+The current update adds local-package source linking, explicit `--library`
+analysis, opt-in v2 constant metadata/inspection, and checked constant edits.
+See the [technical update](docs/technical-update.md) for commands and limits.
+
 ## Evidence and Limits
 
-The recorded local Linux GCC/Clang comparison passed 57 suites and 3,266 cases
-per backend, plus 132 matrix executions and 32 diagnostic comparisons.
-That operator-held result is not clean-checkout CI or another-platform proof.
-The first real clean-checkout CI attempt failed on a missing ripgrep
-prerequisite; the workflow repair still requires a successful committed run.
-Windows remains in the intended baseline but unsupported as a verified target.
-Paid-provider agent evaluations remain unrun. Runtime measurements are raw
-observations, not a universal speed or memory claim.
+External results apply only to their recorded sources, target, tools and flags.
+Historical [GCC CI](docs/evidence/clean-ci.md) and
+[Windows](docs/evidence/windows-scope.md) evidence does not automatically verify
+this updated revision. Windows remains required in the intended baseline; the
+current capability report stays unsupported pending scoped verification and
+resolution of the Windows MSVC versus Clang/LLD baseline toolchain question.
+This update makes no new clean-checkout CI or Windows acceptance claim.
+
+The agent harness includes local mock and isolation checks. Retained real-provider
+experiments are separate from a new checkout; neither the draft study configuration
+nor a mock run proves an AI-authoring advantage. Aggregate tests do not invoke paid
+providers. Runtime measurements remain raw observations, not universal speed or
+memory claims.
 
 The portable [evidence index](docs/evidence/gates-v1.json) starts unrun for a
 fresh checkout. Private raw records and workstation artifacts are not bundled;
 run the documented gates to produce evidence for your own revision and host.
-The built-in capability snapshot is conservative and is not promoted by tests.
+External capability fields say `consult_snapshot_evidence`, not an unqualified
+pass. Legacy milestone, pending and local-GCC labels describe local verification
+slices, not live external gate outcomes. Compilation and tests do not confer proof.
 See [limitations](docs/limitations.md) and [evidence scope](docs/evidence/README.md).
 
 The [technical baseline excerpt](RFS_AI_Language_Codex_Astra_Design_v0_1.md)

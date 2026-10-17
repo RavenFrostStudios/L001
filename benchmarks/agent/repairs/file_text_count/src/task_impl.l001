@@ -1,0 +1,10 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module task_impl;
+import std.fs;
+import std.text;
+
+pub fn text_byte_count(path: &Text) -> Result<USize, IoError> !{io} {
+    let payload: Text = std.fs.read_text(path)?;
+    return Ok(std.text.byte_len(&payload));
+}

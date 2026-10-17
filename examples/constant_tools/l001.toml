@@ -1,0 +1,4 @@
+[project]
+name = "constant_tools"
+language = "0.1"
+entry = "src/main.l001"

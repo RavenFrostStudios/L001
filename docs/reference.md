@@ -202,10 +202,13 @@ with cause recorded separately. See
 debug/release profile, local `[dependencies]`, and `[native]` sources,
 include_dirs, libraries, external_roots. Paths are canonicalized and validated;
 native values are argv data, never shell text. Dependencies are recursively
-hashed for lock data but their source is **not** imported or linked by the
-current module loader. No downloads or build scripts. See
+hashed for lock data and manifest-driven commands can link their source with
+direct-dependency visibility and fully qualified collision-checked names.
+No aliases, network resolution or build scripts are enabled. Source-file
+commands retain source-tree-only resolution. See
 [manifest example](../tests/fixtures/m3_integration/project/l001.toml) and
-[decision 0026](decisions/0026-manifest.md).
+[the technical update](technical-update.md) for the current package rules;
+[decision 0026](decisions/0026-manifest.md) records the original manifest slice.
 
 The C bridge accepts Bool, fixed-width integers, USize, F32/F64, Unit returns,
 and nonempty plain Copy records made only of non-Unit scalar fields. It rejects
@@ -227,6 +230,13 @@ header. See [decision 0034](decisions/0034-c-ffi.md).
 | `l001c edit REQUEST.json [PROJECT] --json` | Preview by default; apply validates document hash/symbol, rechecks dependents, atomically replaces the target declaration; [edit schemas](../schemas/edit-request-v1.json). |
 | `l001c capabilities --json` | Built-in support registry; [schema](../schemas/capabilities-report-v1.json). |
 | `l001c test`, `verify`, `eval` | Reserved, unsupported, nonzero; no placeholder proof or test result. |
+
+Explicit `--library` supports check/inspection/edits and HIR/MIR emission without
+`main`, over the reachable import graph only. It does not enable native library
+generation or C emission. Metadata/inspection defaults remain version 1;
+`--metadata-version 2` exposes checked scalar constants and their initializer
+hashes/values. Existing declaration edits can replace constants with the same
+stale-document and recheck protections. See [technical examples](technical-update.md).
 
 `check/build PROJECT --incremental` keys caches on source/interface/body graph,
 compiler/runtime versions, target, flags, native inputs, and output path. A
@@ -288,10 +298,11 @@ describes possible future obligations and `unknown`/timeout outcomes; none is
 claimed here. See [decision 0044](decisions/0044-reference-scope.md).
 
 Unsupported or deferred: owned-element/nested arrays, float/stable sort,
-cross-package source imports, general compile-time execution, contracts,
+package aliases/re-exports, native static/shared library generation, general compile-time execution, contracts,
 formal verification, Windows, broad FFI (owned values, borrows, callbacks,
 variadics), arbitrary pointer values, escaping/stored borrows, implicit numeric
 conversion, match guards/nested payload patterns, block comments, and a public
-stable ABI. The local GCC M2 generated-program sanitizer gate has passed;
-Clang/LLD parity, benchmark evidence, other-platform layout, and full M5
-baseline evaluation require separate gates.
+stable ABI. Historical local GCC M2 generated-program sanitizer results are
+source-snapshot-specific. Sanitizers, Clang/LLD parity, benchmark evidence,
+other-platform layout and full M5 baseline evaluation require separate evidence
+for the sources, tools and target being claimed.

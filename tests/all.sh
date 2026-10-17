@@ -54,6 +54,13 @@ required_suites=(
     tests/conformance.sh
     tests/differential_fuzz.sh
     tests/agent_harness.sh
+    tests/gemini_adapter.sh
+    tests/xai_adapter.sh
+    tests/agent_comparison.sh
+    tests/agent_study.sh
+    tests/agent_numeric.sh
+    tests/agent_arrays.sh
+    tests/agent_remaining.sh
     tests/runtime_harness.sh
     tests/local_handoff.sh
     tests/external_evidence.sh
@@ -63,12 +70,64 @@ required_suites=(
     tests/external_runtime_measurements.sh
     tests/external_clang.sh
     tests/external_windows.sh
+    tests/seed_compiler.sh
+    tests/asset_audit.sh
+    tests/local_packages.sh
+    tests/library_check.sh
+    tests/constant_tools.sh
+    tests/numeric_consistency.sh
+    tests/external_local_suite.sh
+    tests/external_reconciliation.sh
 )
+
+# Prints "<clock-name> <integer-milliseconds>" from a monotonic source, or
+# returns nonzero when none is available. /proc/uptime has 10 ms resolution.
+l001_monotonic_ms() {
+    local up _rest
+    if [[ -r /proc/uptime ]] && read -r up _rest < /proc/uptime \
+       && [[ "$up" =~ ^([0-9]+)\.([0-9][0-9])$ ]]; then
+        echo "boottime-10ms $(( 10#${BASH_REMATCH[1]} * 1000 + 10#${BASH_REMATCH[2]} * 10 ))"
+        return 0
+    fi
+    local py ns
+    for py in python3 python; do
+        if command -v "$py" >/dev/null 2>&1 \
+           && ns="$("$py" -c 'import time; print(time.monotonic_ns())' 2>/dev/null)" \
+           && [[ "$ns" =~ ^[0-9]+$ ]]; then
+            echo "python-monotonic $(( ns / 1000000 ))"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Duration diagnostics are measurements of local suite wall time only; they are
+# not provider generation time or benchmark evidence. Clock failures fail closed.
+l001_duration_record() {
+    printf 'L001_SUITE_DURATION suite=%s status=%s elapsed_ms=%s clock=%s\n' "$@"
+}
+
+# Prints the integer milliseconds elapsed since "<clock> <t0>" and fails closed
+# when no clock exists, the clock source changed, or time went backwards.
+l001_elapsed_since() {
+    local clock="$1" t0="$2" suite="$3" end_info
+    if ! end_info="$(l001_monotonic_ms)"; then
+        echo "no monotonic clock is available for suite timing" >&2
+        return 1
+    fi
+    if [[ "${end_info% *}" != "$clock" || ! "${end_info#* }" =~ ^[0-9]+$ ]] \
+       || (( ${end_info#* } < t0 )); then
+        echo "suite timing clock was not monotonic: $suite" >&2
+        return 1
+    fi
+    echo "$(( ${end_info#* } - t0 ))"
+}
 
 run_registered_suites() {
     local suite_root="$1"
     shift
     local suite output status line count reports total=0
+    local clock t0 elapsed total_ms=0 start_info
 
     if (( $# == 0 )); then
         echo "no required suites are registered" >&2
@@ -81,16 +140,29 @@ run_registered_suites() {
             return 1
         fi
 
+        if ! start_info="$(l001_monotonic_ms)" || [[ ! "${start_info#* }" =~ ^[0-9]+$ ]]; then
+            echo "no monotonic clock is available for suite timing" >&2
+            return 1
+        fi
+        clock="${start_info% *}"
+        t0="${start_info#* }"
         if output="$(cd "$suite_root" && L001_TEST_CC="${L001_TEST_CC:-gcc}" \
                       L001_TEST_SUITE="$suite" bash "$suite" 2>&1)"; then
             :
         else
             status=$?
             printf '%s\n' "$output" >&2
+            if ! elapsed="$(l001_elapsed_since "$clock" "$t0" "$suite")"; then
+                echo "suite failed (exit $status): $suite" >&2
+                return 1
+            fi
+            l001_duration_record "$suite" failed "$elapsed" "$clock" >&2
             echo "suite failed (exit $status): $suite" >&2
             return 1
         fi
 
+        elapsed="$(l001_elapsed_since "$clock" "$t0" "$suite")" || return 1
+        total_ms=$((total_ms + elapsed))
         printf '%s\n' "$output"
         count=0
         reports=0
@@ -103,13 +175,16 @@ run_registered_suites() {
             fi
         done <<< "$output"
         if (( reports != 1 || count == 0 )); then
+            l001_duration_record "$suite" invalid_count "$elapsed" "$clock" >&2
             echo "suite must report exactly one positive L001_CASES count: $suite" >&2
             return 1
         fi
         total=$((total + count))
+        l001_duration_record "$suite" passed "$elapsed" "$clock"
         echo "suite passed: $suite ($count cases)"
     done
 
+    echo "L001_SUITES_ELAPSED_MS=$total_ms"
     echo "L001_TOTAL_CASES=$total"
 }
 

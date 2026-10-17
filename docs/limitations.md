@@ -7,24 +7,27 @@ Parsing can precede support, but unsupported constructs fail before emission.
 There is no solver, formal proof, or general compile-time evaluator.
 
 The `0.1.0-m1` version remains a build/cache identifier, not milestone proof.
-The built-in verification fields are conservative snapshots. A fresh
+The built-in verification fields are conservative snapshots; external fields
+refer to snapshot evidence rather than embedding live pass labels. A fresh
 checkout's [evidence index](evidence/gates-v1.json) starts unrun; private
 operator-held artifacts are not distributed or represented as checkout passes.
 
 | Area | Evidence and Boundary |
 | --- | --- |
-| Linux GCC | The full local aggregate passed 57 suites and 3,266 cases on the recorded snapshot. It is not clean-checkout CI. |
-| Clang/LLD | Local Linux x86-64 parity passed with GCC 13.3 and Clang/LLD 18.1.3, including 132 matrix executions and 32 diagnostic comparisons. See [parity scope](evidence/clang-parity.md). Other targets and versions are not established. |
-| Sanitizers | The separate local GCC generated-program gate passed 132 ASan/UBSan executions over 33 fixtures and 40 matrix cases. See [sanitizer scope](evidence/m2-sanitizers.md); this is not universal memory-safety proof. |
-| Windows | Included in the intended baseline but unsupported as a verified target. A local 23-case probe does not establish full support. See [scope](evidence/windows-scope.md). |
-| Clean-checkout CI | The first real run failed because ripgrep was absent. The prerequisite repair requires a successful committed rerun. See [CI verification](evidence/clean-ci.md). |
-| Agent evaluation | Fake-adapter cases pass; paid-provider tasks and comparative agent studies remain unrun. Acceptance separation is not a security sandbox. |
-| Runtime measurements | Local checked L001/C++ samples cover six families, 13 cases, and 104 raw samples. See [measurement scope](evidence/runtime-measurements.md). No speed or memory advantage is established. |
-| CMake | Local GCC debug, release, and sanitized compiler preset builds passed. These do not replace generated-program sanitizer or CI gates. |
+| Linux GCC | Run the entire registered aggregate for this revision. Older local suite totals do not establish coverage of newly added suites or clean-checkout CI. |
+| Clang/LLD | Historical local Linux x86-64 parity passed with GCC 13.3 and Clang/LLD 18.1.3, including 132 matrix executions and 32 diagnostic comparisons. See [parity scope](evidence/clang-parity.md). This changed publication tree and other targets/versions need their own evidence. |
+| Sanitizers | The separate historical local GCC generated-program gate passed 132 ASan/UBSan executions over 33 fixtures and 40 matrix cases. See [sanitizer scope](evidence/m2-sanitizers.md); this is not this publication tree's acceptance or universal memory-safety proof. |
+| Windows | Required in the baseline. Historical native Windows Server 2022 x64/MSVC acceptance applies only to its recorded revision, not this changed tree or Windows Clang/LLD. Capabilities remain conservative while current evidence and baseline toolchain scope are unresolved. See [scope](evidence/windows-scope.md). |
+| Clean-checkout CI | Historical committed results do not verify this update. A real successful run must name this exact revision and include the complete positive-count registry. See [CI verification](evidence/clean-ci.md). |
+| Agent evaluation | Local mocks and Bubblewrap-isolated fixture checks do not constitute provider results. Historical operator-held real-provider experiments are separate. Draft study configuration is unrun preparation, not an AI-advantage claim. No host-execution fallback is permitted. |
+| Runtime measurements | Historical checked L001/C++ samples cover six families, 13 cases, and 104 raw samples. See [measurement scope](evidence/runtime-measurements.md). They do not measure this changed publication tree or establish a speed/memory advantage. |
+| CMake | Historical local GCC debug, release, and sanitized compiler preset builds passed. A changed publication tree needs its own checks; these do not replace generated-program sanitizer or CI gates. |
 
 Restrictions include Copy-only array elements, no stable or floating array
-sort, no cross-package dependency source linking, restricted trusted C FFI,
+sort, no network package resolution or package aliases, restricted trusted C FFI,
 conservative borrow overlap, target-private layouts, and no Windows ABI claim.
 M6 contracts, attached tests, compile-time execution, solver integration,
 richer containers, and direct LLVM remain separate proposals.
 See [dependency notices](DEPENDENCIES.md) and [setup](local-handoff.md).
+Local-package linking, library analysis and constant tools are scoped in the
+[technical update](technical-update.md); native library generation remains unsupported.

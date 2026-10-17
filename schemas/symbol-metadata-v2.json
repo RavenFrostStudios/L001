@@ -1,0 +1,573 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://l001.dev/schemas/symbol-metadata-v2.json",
+  "title": "L001 checked symbol metadata v2 (explicit opt-in)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "module_interfaces",
+    "functions",
+    "types",
+    "constants"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "module_interfaces": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "module",
+          "interface_hash"
+        ],
+        "properties": {
+          "module": {
+            "type": "string",
+            "minLength": 1
+          },
+          "interface_hash": {
+            "$ref": "#/$defs/hash"
+          }
+        }
+      }
+    },
+    "functions": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ordinary_summary"
+      }
+    },
+    "types": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ordinary_summary"
+      }
+    },
+    "constants": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/constant_summary"
+      }
+    }
+  },
+  "$defs": {
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "span": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end",
+        "line",
+        "column",
+        "end_line",
+        "end_column"
+      ],
+      "properties": {
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "column": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_line": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "end_column": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "strings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "summary": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ordinary_summary"
+        },
+        {
+          "$ref": "#/$defs/constant_summary"
+        }
+      ]
+    },
+    "ownership": {
+      "enum": [
+        "copy",
+        "owned",
+        "shared_borrow",
+        "mutable_borrow",
+        "unknown"
+      ]
+    },
+    "ordinary_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "qualified_name",
+        "symbol_id",
+        "file_id",
+        "source_file",
+        "source_span",
+        "document_hash",
+        "source_hash",
+        "interface_hash",
+        "body_hash",
+        "public",
+        "signature",
+        "parameters",
+        "return_type",
+        "ownership",
+        "declared_effects",
+        "inferred_effects",
+        "callees",
+        "referenced_types",
+        "cost",
+        "trap",
+        "specifications",
+        "status",
+        "constant"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "function",
+            "extern_function",
+            "record",
+            "enum"
+          ]
+        },
+        "qualified_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol_id": {
+          "$ref": "#/$defs/hash"
+        },
+        "file_id": {
+          "$ref": "#/$defs/hash"
+        },
+        "source_file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_span": {
+          "$ref": "#/$defs/span"
+        },
+        "document_hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "source_hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "interface_hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "body_hash": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/hash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "public": {
+          "type": "boolean"
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "type",
+              "ownership"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "ownership": {
+                "$ref": "#/$defs/ownership"
+              }
+            }
+          }
+        },
+        "return_type": {
+          "type": "string"
+        },
+        "ownership": {
+          "$ref": "#/$defs/ownership"
+        },
+        "declared_effects": {
+          "$ref": "#/$defs/strings"
+        },
+        "inferred_effects": {
+          "$ref": "#/$defs/strings"
+        },
+        "callees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "qualified_name",
+              "symbol_id"
+            ],
+            "properties": {
+              "qualified_name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "symbol_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/hash"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "referenced_types": {
+          "$ref": "#/$defs/strings"
+        },
+        "cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "local_allocates",
+            "local_mutates",
+            "transitive"
+          ],
+          "properties": {
+            "local_allocates": {
+              "type": "boolean"
+            },
+            "local_mutates": {
+              "type": "boolean"
+            },
+            "transitive": {
+              "const": "unknown"
+            }
+          }
+        },
+        "trap": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "local_possible",
+            "transitive"
+          ],
+          "properties": {
+            "local_possible": {
+              "type": "boolean"
+            },
+            "transitive": {
+              "const": "unknown"
+            }
+          }
+        },
+        "specifications": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "preconditions",
+            "postconditions",
+            "invariants"
+          ],
+          "properties": {
+            "preconditions": {
+              "$ref": "#/$defs/strings"
+            },
+            "postconditions": {
+              "$ref": "#/$defs/strings"
+            },
+            "invariants": {
+              "$ref": "#/$defs/strings"
+            }
+          }
+        },
+        "status": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "check",
+            "test",
+            "proof"
+          ],
+          "properties": {
+            "check": {
+              "enum": [
+                "not_run",
+                "passed"
+              ]
+            },
+            "test": {
+              "const": "not_run"
+            },
+            "proof": {
+              "const": "not_requested"
+            }
+          }
+        },
+        "constant": {
+          "type": "null"
+        }
+      }
+    },
+    "constant_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "qualified_name",
+        "symbol_id",
+        "file_id",
+        "source_file",
+        "source_span",
+        "document_hash",
+        "source_hash",
+        "interface_hash",
+        "body_hash",
+        "public",
+        "signature",
+        "parameters",
+        "return_type",
+        "ownership",
+        "declared_effects",
+        "inferred_effects",
+        "callees",
+        "referenced_types",
+        "cost",
+        "trap",
+        "specifications",
+        "status",
+        "constant"
+      ],
+      "properties": {
+        "kind": {
+          "const": "constant"
+        },
+        "qualified_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "symbol_id": {
+          "$ref": "#/$defs/hash"
+        },
+        "file_id": {
+          "$ref": "#/$defs/hash"
+        },
+        "source_file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source_span": {
+          "$ref": "#/$defs/span"
+        },
+        "document_hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "source_hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "interface_hash": {
+          "$ref": "#/$defs/hash"
+        },
+        "body_hash": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/hash"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "public": {
+          "type": "boolean"
+        },
+        "signature": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parameters": {
+          "type": "array",
+          "maxItems": 0
+        },
+        "return_type": {
+          "const": ""
+        },
+        "ownership": {
+          "const": "copy"
+        },
+        "declared_effects": {
+          "type": "array",
+          "maxItems": 0
+        },
+        "inferred_effects": {
+          "type": "array",
+          "maxItems": 0
+        },
+        "callees": {
+          "type": "array",
+          "maxItems": 0
+        },
+        "referenced_types": {
+          "$ref": "#/$defs/strings"
+        },
+        "cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "local_allocates",
+            "local_mutates",
+            "transitive"
+          ],
+          "properties": {
+            "local_allocates": {
+              "type": "boolean"
+            },
+            "local_mutates": {
+              "type": "boolean"
+            },
+            "transitive": {
+              "const": "unknown"
+            }
+          }
+        },
+        "trap": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "local_possible",
+            "transitive"
+          ],
+          "properties": {
+            "local_possible": {
+              "type": "boolean"
+            },
+            "transitive": {
+              "const": "unknown"
+            }
+          }
+        },
+        "specifications": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "preconditions",
+            "postconditions",
+            "invariants"
+          ],
+          "properties": {
+            "preconditions": {
+              "$ref": "#/$defs/strings"
+            },
+            "postconditions": {
+              "$ref": "#/$defs/strings"
+            },
+            "invariants": {
+              "$ref": "#/$defs/strings"
+            }
+          }
+        },
+        "status": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "check",
+            "test",
+            "proof"
+          ],
+          "properties": {
+            "check": {
+              "enum": [
+                "not_run",
+                "passed"
+              ]
+            },
+            "test": {
+              "const": "not_run"
+            },
+            "proof": {
+              "const": "not_requested"
+            }
+          }
+        },
+        "constant": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "type",
+            "value"
+          ],
+          "properties": {
+            "type": {
+              "enum": [
+                "Unit",
+                "Bool",
+                "I8",
+                "I16",
+                "I32",
+                "I64",
+                "U8",
+                "U16",
+                "U32",
+                "U64",
+                "USize",
+                "F32",
+                "F64"
+              ]
+            },
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
