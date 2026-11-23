@@ -319,9 +319,15 @@ std::string layout_result(const InspectionRequest& request, const SymbolMetadata
             ownership = "owned";
             for (const auto& item : mir.type_layouts) if (item.type == array.type) layout = &item;
         }
+    for (const auto& map : mir.maps)
+        if (map.name == lookup) {
+            ownership = "owned";
+            for (const auto& item : mir.type_layouts) if (item.type == map.type) layout = &item;
+        }
     if (!layout) return {};
     std::string_view kind = layout->kind == MirLayoutKind::Record ? "record" :
-                            layout->kind == MirLayoutKind::Enum ? "enum" : "array";
+                            layout->kind == MirLayoutKind::Enum ? "enum" :
+                            layout->kind == MirLayoutKind::Array ? "array" : "map";
     std::ostringstream out;
     out << "{\"type_name\":" << quote(request.query)
         << ",\"type_id\":" << quote(hex(layout->type.value))
@@ -433,17 +439,28 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                 add(intent, "mutation", "assignment", node.origin);
             if (node.kind == HirKind::Call && !node.children.empty()) {
                 auto name = call_name(call_name, semantic.node(node.children.front()));
-                if (name == "std.text.clone" || name == "std.array.clone")
+                if (name == "std.text.clone" || name == "std.array.clone" || name == "std.map.clone")
                     add(intent, "explicit_clone", name, node.origin);
                 if (name == "std.array.reserve") add(intent, "reserve", name, node.origin);
-                if (name == "std.array.push") add(intent, "growth", name, node.origin);
+                if (name == "std.array.push" || name == "std.map.insert") add(intent, "growth", name, node.origin);
                 if (name == "std.array.push" || name == "std.array.reserve" ||
-                    name == "std.array.pop" || name == "std.array.sort")
+                    name == "std.array.pop" || name == "std.array.sort" ||
+                    name == "std.map.insert" || name == "std.map.remove" || name == "std.map.clear" ||
+                    name == "std.tensor.backward" || name == "std.tensor.zero_grad" ||
+                    name == "std.tensor.sgd_step")
                     add(intent, "mutation", name, node.origin);
                 if (name == "std.text.concat" || name == "std.text.from_utf8" ||
-                    name == "std.array.clone" || name.starts_with("std.num.format_") ||
+                    name == "std.text.to_bytes" || name == "std.text.slice_utf8" ||
+                    name == "std.array.clone" || name == "std.map.clone" || name == "std.map.keys" ||
+                    name.starts_with("std.num.format_") ||
                     name == "std.process.arg" || name == "std.fs.read_bytes" ||
-                    name == "std.fs.read_text")
+                    name == "std.fs.read_text" || name == "std.fs.open_read" ||
+                    name == "std.fs.open_write" || name == "std.fs.read_chunk" ||
+                    (name.starts_with("std.tensor.") && name != "std.tensor.rows" &&
+                     name != "std.tensor.cols" && name != "std.tensor.is_f64" &&
+                     name != "std.tensor.zero_grad" && name != "std.tensor.sgd_step" &&
+                     name != "std.tensor.item_f64" && name != "std.tensor.item_f32" &&
+                     name != "std.tensor.argmax_row"))
                     add(intent, "allocation", name, node.origin);
                 if (name == "panic") add(intent, "trap", name, node.origin);
                 if (node.ffi_trust_boundary)
@@ -488,7 +505,8 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     if (op.arithmetic_op == "clone") {
                         add(lowered, "explicit_clone", "text_clone", op.origin);
                         add(lowered, "retain", "text_retain_if_owned", op.origin);
-                    } else if (op.arithmetic_op == "concat" || op.arithmetic_op == "from_utf8")
+                    } else if (op.arithmetic_op == "concat" || op.arithmetic_op == "from_utf8" ||
+                               op.arithmetic_op == "to_bytes" || op.arithmetic_op == "slice_utf8")
                         add(lowered, "allocation", "text_" + op.arithmetic_op, op.origin);
                     break;
                 case MirOpKind::ArrayConstruct:
@@ -497,12 +515,26 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     if (op.arithmetic_op == "clone") {
                         add(lowered, "explicit_clone", "array_clone", op.origin);
                         add(lowered, "allocation", "array_clone_storage", op.origin);
-                    } else if (op.arithmetic_op == "push" || op.arithmetic_op == "reserve") {
-                        add(lowered, op.arithmetic_op == "push" ? "growth" : "reserve",
+                    } else if (op.arithmetic_op == "push" || op.arithmetic_op == "reserve" ||
+                               op.arithmetic_op == "extend") {
+                        add(lowered, op.arithmetic_op == "reserve" ? "reserve" : "growth",
                             "array_" + op.arithmetic_op, op.origin);
                         add(lowered, "mutation", "array_" + op.arithmetic_op, op.origin);
                     } else if (op.arithmetic_op == "pop" || op.arithmetic_op == "sort")
                         add(lowered, "mutation", "array_" + op.arithmetic_op, op.origin);
+                    break;
+                case MirOpKind::MapCall:
+                    if (op.arithmetic_op == "clone") {
+                        add(lowered, "explicit_clone", "map_clone", op.origin);
+                        add(lowered, "allocation", "map_clone_storage", op.origin);
+                    } else if (op.arithmetic_op == "keys") {
+                        add(lowered, "allocation", "map_keys", op.origin);
+                    } else if (op.arithmetic_op == "insert") {
+                        add(lowered, "growth", "map_insert", op.origin);
+                        add(lowered, "mutation", "map_insert", op.origin);
+                    } else if (op.arithmetic_op == "remove" || op.arithmetic_op == "clear") {
+                        add(lowered, "mutation", "map_" + op.arithmetic_op, op.origin);
+                    }
                     break;
                 case MirOpKind::NumFormat:
                     add(lowered, "allocation", op.arithmetic_op, op.origin); break;
@@ -510,8 +542,24 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     if (op.arithmetic_op == "arg") add(lowered, "allocation", "process_arg", op.origin);
                     break;
                 case MirOpKind::Fs:
-                    if (op.arithmetic_op.starts_with("read_"))
+                    if (op.arithmetic_op.starts_with("read_") || op.arithmetic_op.starts_with("open_"))
                         add(lowered, "allocation", "fs_" + op.arithmetic_op, op.origin);
+                    break;
+                case MirOpKind::Tensor:
+                    if (op.arithmetic_op == "backward" || op.arithmetic_op == "zero_grad" ||
+                        op.arithmetic_op == "sgd_step")
+                        add(lowered, "mutation", "tensor_" + op.arithmetic_op, op.origin);
+                    if (op.arithmetic_op != "rows" && op.arithmetic_op != "cols" &&
+                        op.arithmetic_op != "is_f64" && op.arithmetic_op != "zero_grad" &&
+                        op.arithmetic_op != "sgd_step" && op.arithmetic_op != "item_f64" &&
+                        op.arithmetic_op != "item_f32" && op.arithmetic_op != "argmax_row")
+                        add(lowered, "allocation", "tensor_" + op.arithmetic_op, op.origin);
+                    break;
+                case MirOpKind::Json:
+                    if (op.arithmetic_op != "kind" && op.arithmetic_op != "as_bool" &&
+                        op.arithmetic_op != "as_i64" && op.arithmetic_op != "as_f64" &&
+                        op.arithmetic_op != "len")
+                        add(lowered, "allocation", "json_" + op.arithmetic_op, op.origin);
                     break;
                 default: break;
                 }
@@ -558,6 +606,7 @@ std::string_view op_name(MirOpKind kind) {
     case MirOpKind::Deref: return "deref";
     case MirOpKind::StoreRef: return "store_ref";
     case MirOpKind::FieldBorrow: return "field_borrow";
+    case MirOpKind::IndexBorrow: return "index_borrow";
     case MirOpKind::Check: return "check";
     case MirOpKind::Unary: return "unary";
     case MirOpKind::Binary: return "binary";
@@ -569,6 +618,8 @@ std::string_view op_name(MirOpKind kind) {
     case MirOpKind::Console: return "console";
     case MirOpKind::Process: return "process";
     case MirOpKind::Fs: return "fs";
+    case MirOpKind::Tensor: return "tensor";
+    case MirOpKind::Json: return "json";
     case MirOpKind::NumParse: return "num_parse";
     case MirOpKind::NumConvert: return "num_convert";
     case MirOpKind::NumFormat: return "num_format";
@@ -576,6 +627,7 @@ std::string_view op_name(MirOpKind kind) {
     case MirOpKind::ArrayGet: return "array_get";
     case MirOpKind::ArraySet: return "array_set";
     case MirOpKind::ArrayCall: return "array_call";
+    case MirOpKind::MapCall: return "map_call";
     case MirOpKind::RecordConstruct: return "record_construct";
     case MirOpKind::RecordField: return "record_field";
     case MirOpKind::EnumConstruct: return "enum_construct";

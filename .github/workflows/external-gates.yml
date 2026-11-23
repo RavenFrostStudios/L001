@@ -38,12 +38,24 @@ jobs:
           printf 'L001_TOOL_GXX=%s\n' "$(g++ --version | sed -n '1p')"
           printf 'L001_TOOL_PYTHON=%s\n' "$(python3 --version | sed -n '1p')"
           printf 'L001_TOOL_PYYAML=%s\n' "$(python3 -c 'import yaml; print(yaml.__version__)')"
+      - name: Capture committed source
+        run: python3 tests/external/ci_receipt.py capture
       - name: Build debug compiler
         run: |
-          cmake --preset debug
-          cmake --build --preset debug
+          python3 tests/external/ci_receipt.py command configure -- cmake --preset debug
+          python3 tests/external/ci_receipt.py command build -- cmake --build --preset debug
       - name: Run counted GCC suite
-        run: bash tests/all.sh
+        run: python3 tests/external/ci_receipt.py suite -- bash tests/all.sh
+      - name: Finalize clean GCC receipt
+        run: python3 tests/external/ci_receipt.py finish
+      - name: Retain clean GCC artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: l001-clean-gcc
+          path: build/clean-gcc-evidence/data
+          if-no-files-found: error
+          retention-days: 7
 
   linux-clang-lld-probe:
     if: ${{ inputs.run_clang }}

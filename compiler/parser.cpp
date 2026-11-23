@@ -397,6 +397,21 @@ private:
             expect("{"); auto no = expression(); expect("}");
             return node(CstKind::IfExpression, b, {cond, yes, no});
         }
+        if (take("match")) {
+            bool consuming = take("move");
+            std::vector<size_t> children{expression(0, true)};
+            expect("{");
+            while (!at("}") && !end()) {
+                size_t arm_start = pos;
+                std::vector<size_t> arm{pattern()};
+                if (at("if")) fail("L001-SYN-005", "match guards are unsupported", current().span);
+                expect("=>"); arm.push_back(expression());
+                children.push_back(node(CstKind::MatchArm, arm_start, std::move(arm)));
+                if (!take(",")) break;
+            }
+            expect("}");
+            return node(CstKind::MatchExpression, b, std::move(children), consuming ? "move" : "");
+        }
         if (take("(")) {
             if (take(")")) return node(CstKind::Literal, b, {}, "unit");
             auto inner = expression(); expect(")"); return node(CstKind::Group, b, {inner});
@@ -461,6 +476,7 @@ const char* cst_kind_name(CstKind kind) {
     case CstKind::ExpressionStatement: return "expression statement";
     case CstKind::Pattern: return "pattern";
     case CstKind::IfExpression: return "if expression";
+    case CstKind::MatchExpression: return "match expression";
     case CstKind::ArrayExpression: return "array expression";
     case CstKind::RecordExpression: return "record expression";
     case CstKind::Call: return "call";

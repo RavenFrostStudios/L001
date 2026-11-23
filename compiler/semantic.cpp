@@ -1,6 +1,7 @@
 // L001 - Created by RavenFrostStudios.
 // Copyright (c) 2026 RavenFrostStudios.
 
+#include "builtins.hpp"
 #include "semantic.hpp"
 
 #include <filesystem>
@@ -82,7 +83,7 @@ OwnershipMode type_ownership(const Cst& syntax, const CstNode& node) {
         "F32", "F64", "Bool", "Unit"
     };
     for (auto name : copy_types) if (node.detail == name) return OwnershipMode::Copy;
-    if (node.detail == "Text") return OwnershipMode::Owned;
+    if (node.detail == "Text" || node.detail == "Map" || is_builtin_handle(node.detail)) return OwnershipMode::Owned;
     return OwnershipMode::Unknown;
 }
 
@@ -282,6 +283,69 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
     utf8_error.variants.push_back({"InvalidEncoding", {}, utf8_error.origin});
     model.enums_.emplace("Utf8Error", std::move(utf8_error));
 
+    if (auto found = model.records_.find("File"); found != model.records_.end())
+        throw Diagnostic(found->second.origin.span, "File is a reserved standard type");
+    if (auto found = model.enums_.find("File"); found != model.enums_.end())
+        throw Diagnostic(found->second.origin.span, "File is a reserved standard type");
+
+    if (auto found = model.records_.find("Tensor"); found != model.records_.end())
+        throw Diagnostic(found->second.origin.span, "Tensor is a reserved standard type");
+    if (auto found = model.enums_.find("Tensor"); found != model.enums_.end())
+        throw Diagnostic(found->second.origin.span, "Tensor is a reserved standard type");
+
+    if (auto found = model.enums_.find("TensorError"); found != model.enums_.end())
+        throw Diagnostic(found->second.origin.span, "TensorError is a reserved standard type");
+    if (auto found = model.records_.find("TensorError"); found != model.records_.end())
+        throw Diagnostic(found->second.origin.span, "TensorError is a reserved standard type");
+    HirEnumLayout tensor_error;
+    tensor_error.symbol = {hash_parts({"l001-builtin-enum-v1", "TensorError"})};
+    tensor_error.type = intern_type("TensorError");
+    tensor_error.name = "TensorError";
+    tensor_error.origin = model.nodes_.front().origin;
+    tensor_error.builtin = true;
+    tensor_error.copy = true;
+    for (std::string_view err_name : {"ShapeMismatch", "DtypeMismatch", "InvalidShape",
+                                      "InvalidOperation", "OutOfMemory", "NoGradient"})
+        tensor_error.variants.push_back({std::string(err_name), {}, tensor_error.origin});
+    model.enums_.emplace("TensorError", std::move(tensor_error));
+
+    if (auto found = model.records_.find("Json"); found != model.records_.end())
+        throw Diagnostic(found->second.origin.span, "Json is a reserved standard type");
+    if (auto found = model.enums_.find("Json"); found != model.enums_.end())
+        throw Diagnostic(found->second.origin.span, "Json is a reserved standard type");
+
+    if (auto found = model.enums_.find("JsonError"); found != model.enums_.end())
+        throw Diagnostic(found->second.origin.span, "JsonError is a reserved standard type");
+    if (auto found = model.records_.find("JsonError"); found != model.records_.end())
+        throw Diagnostic(found->second.origin.span, "JsonError is a reserved standard type");
+    HirEnumLayout json_error;
+    json_error.symbol = {hash_parts({"l001-builtin-enum-v1", "JsonError"})};
+    json_error.type = intern_type("JsonError");
+    json_error.name = "JsonError";
+    json_error.origin = model.nodes_.front().origin;
+    json_error.builtin = true;
+    json_error.copy = true;
+    for (std::string_view err_name : {"InvalidSyntax", "UnexpectedEof", "InvalidNumber",
+                                      "InvalidEscape", "DepthLimitExceeded", "TrailingTokens",
+                                      "OutOfMemory"})
+        json_error.variants.push_back({std::string(err_name), {}, json_error.origin});
+    model.enums_.emplace("JsonError", std::move(json_error));
+
+    if (auto found = model.enums_.find("JsonKind"); found != model.enums_.end())
+        throw Diagnostic(found->second.origin.span, "JsonKind is a reserved standard type");
+    if (auto found = model.records_.find("JsonKind"); found != model.records_.end())
+        throw Diagnostic(found->second.origin.span, "JsonKind is a reserved standard type");
+    HirEnumLayout json_kind;
+    json_kind.symbol = {hash_parts({"l001-builtin-enum-v1", "JsonKind"})};
+    json_kind.type = intern_type("JsonKind");
+    json_kind.name = "JsonKind";
+    json_kind.origin = model.nodes_.front().origin;
+    json_kind.builtin = true;
+    json_kind.copy = true;
+    for (std::string_view k_name : {"Null", "Boolean", "Number", "String", "List", "Object"})
+        json_kind.variants.push_back({std::string(k_name), {}, json_kind.origin});
+    model.enums_.emplace("JsonKind", std::move(json_kind));
+
     if (auto found = model.records_.find("IoError"); found != model.records_.end())
         throw Diagnostic(found->second.origin.span, "IoError is a reserved standard type");
     if (auto found = model.enums_.find("IoError"); found != model.enums_.end())
@@ -309,8 +373,11 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
         std::string name = call_name(call_name, call.children.front());
         if (name.starts_with("std.fs.")) {
             model.register_array("U8", intern_type("U8"), model.nodes_.front().origin);
-            std::string okay = name == "std.fs.read_bytes" ? "Array<U8>" :
-                               name == "std.fs.read_text" ? "Text" : "Unit";
+            std::string okay =
+                (name == "std.fs.read_bytes" || name == "std.fs.read_chunk") ? "Array<U8>" :
+                name == "std.fs.read_text" ? "Text" :
+                (name == "std.fs.open_read" || name == "std.fs.open_write") ? "File" :
+                name == "std.fs.write_chunk" ? "USize" : "Unit";
             std::string result_name = "Result<" + okay + ",IoError>";
             HirEnumLayout layout;
             layout.symbol = {hash_parts({"l001-builtin-sum-v1", result_name})};
@@ -336,7 +403,7 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
             layout.variants.push_back({"None", {}, layout.origin});
             model.enums_.emplace(std::string(option_name), std::move(layout));
         }
-        if (name == "std.text.from_utf8") {
+        if (name == "std.text.from_utf8" || name == "std.text.slice_utf8") {
             constexpr std::string_view result_name = "Result<Text,Utf8Error>";
             HirEnumLayout layout;
             layout.symbol = {hash_parts({"l001-builtin-sum-v1", result_name})};
@@ -348,6 +415,122 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
             layout.variants.push_back({"Ok", {intern_type("Text")}, layout.origin});
             layout.variants.push_back({"Err", {intern_type("Utf8Error")}, layout.origin});
             model.enums_.emplace(std::string(result_name), std::move(layout));
+        }
+        if (name == "std.text.byte_at") {
+            constexpr std::string_view option_name = "Option<U8>";
+            HirEnumLayout layout;
+            layout.symbol = {hash_parts({"l001-builtin-sum-v1", option_name})};
+            layout.type = intern_type(option_name);
+            layout.name = option_name;
+            layout.origin = model.nodes_.front().origin;
+            layout.builtin = true;
+            layout.copy = true;
+            layout.variants.push_back({"Some", {intern_type("U8")}, layout.origin});
+            layout.variants.push_back({"None", {}, layout.origin});
+            model.enums_.emplace(std::string(option_name), std::move(layout));
+        }
+        if (name == "std.text.find_byte") {
+            constexpr std::string_view option_name = "Option<USize>";
+            HirEnumLayout layout;
+            layout.symbol = {hash_parts({"l001-builtin-sum-v1", option_name})};
+            layout.type = intern_type(option_name);
+            layout.name = option_name;
+            layout.origin = model.nodes_.front().origin;
+            layout.builtin = true;
+            layout.copy = true;
+            layout.variants.push_back({"Some", {intern_type("USize")}, layout.origin});
+            layout.variants.push_back({"None", {}, layout.origin});
+            model.enums_.emplace(std::string(option_name), std::move(layout));
+        }
+        if (name == "std.text.to_bytes") {
+            model.register_array("U8", intern_type("U8"), model.nodes_.front().origin);
+        }
+        if (name.starts_with("std.tensor.")) {
+            std::string op = name.substr(11);
+            if (op == "from_f64" || op == "to_f64" || op == "grad_f64")
+                model.register_array("F64", intern_type("F64"), model.nodes_.front().origin);
+            if (op == "from_f32" || op == "to_f32" || op == "grad_f32")
+                model.register_array("F32", intern_type("F32"), model.nodes_.front().origin);
+            std::string okay;
+            if (op == "from_f64" || op == "from_f32" || op == "add" || op == "sub" ||
+                op == "mul" || op == "matmul" || op == "add_bias" || op == "scale" ||
+                op == "tanh" || op == "relu" || op == "sum" || op == "mean" ||
+                op == "mse_loss" || op == "softmax_ce_loss")
+                okay = "Tensor";
+            else if (op == "to_f64" || op == "grad_f64") okay = "Array<F64>";
+            else if (op == "to_f32" || op == "grad_f32") okay = "Array<F32>";
+            else if (op == "item_f64") okay = "F64";
+            else if (op == "item_f32") okay = "F32";
+            else if (op == "argmax_row") okay = "USize";
+            else if (op == "backward" || op == "sgd_step") okay = "Unit";
+            if (!okay.empty()) {
+                std::string result_name = "Result<" + okay + ",TensorError>";
+                HirEnumLayout layout;
+                layout.symbol = {hash_parts({"l001-builtin-sum-v1", result_name})};
+                layout.type = intern_type(result_name);
+                layout.name = result_name;
+                layout.origin = model.nodes_.front().origin;
+                layout.builtin = true;
+                layout.requires_cleanup = true;
+                layout.variants.push_back({"Ok", {intern_type(okay)}, layout.origin});
+                layout.variants.push_back({"Err", {intern_type("TensorError")}, layout.origin});
+                model.enums_.emplace(result_name, std::move(layout));
+            }
+        }
+        if (name.starts_with("std.json.")) {
+            std::string op = name.substr(9);
+            auto ensure_option = [&](std::string elem, bool is_copy) {
+                std::string opt_name = "Option<" + elem + ">";
+                HirEnumLayout layout;
+                layout.symbol = {hash_parts({"l001-builtin-sum-v1", opt_name})};
+                layout.type = intern_type(opt_name);
+                layout.name = opt_name;
+                layout.origin = model.nodes_.front().origin;
+                layout.builtin = true;
+                layout.copy = is_copy;
+                layout.requires_cleanup = !is_copy;
+                layout.variants.push_back({"Some", {intern_type(elem)}, layout.origin});
+                layout.variants.push_back({"None", {}, layout.origin});
+                model.enums_.emplace(opt_name, std::move(layout));
+            };
+            if (op == "parse" || op == "from_f64") {
+                std::string result_name = "Result<Json,JsonError>";
+                HirEnumLayout layout;
+                layout.symbol = {hash_parts({"l001-builtin-sum-v1", result_name})};
+                layout.type = intern_type(result_name);
+                layout.name = result_name;
+                layout.origin = model.nodes_.front().origin;
+                layout.builtin = true;
+                layout.requires_cleanup = true;
+                layout.variants.push_back({"Ok", {intern_type("Json")}, layout.origin});
+                layout.variants.push_back({"Err", {intern_type("JsonError")}, layout.origin});
+                model.enums_.emplace(result_name, std::move(layout));
+            } else if (op == "as_bool") {
+                ensure_option("Bool", true);
+            } else if (op == "as_i64") {
+                ensure_option("I64", true);
+            } else if (op == "as_f64") {
+                ensure_option("F64", true);
+            } else if (op == "as_text") {
+                ensure_option("Text", false);
+            } else if (op == "get_index" || op == "get_key") {
+                ensure_option("Json", false);
+            } else if (op == "keys") {
+                model.register_array("Text", intern_type("Text"), model.nodes_.front().origin);
+            } else if (op == "from_array") {
+                model.register_array("Json", intern_type("Json"), model.nodes_.front().origin);
+            } else if (op == "to_array") {
+                model.register_array("Json", intern_type("Json"), model.nodes_.front().origin);
+                ensure_option("Array<Json>", false);
+            } else if (op == "from_object") {
+                model.register_map("Text", intern_type("Text"), "Json", intern_type("Json"),
+                                   model.nodes_.front().origin);
+            } else if (op == "to_object") {
+                model.register_map("Text", intern_type("Text"), "Json", intern_type("Json"),
+                                   model.nodes_.front().origin);
+                ensure_option("Json", false);
+                ensure_option("Map<Text,Json>", false);
+            }
         }
         for (const auto& [suffix, scalar] : {
                  std::pair{"i8", "I8"}, {"i16", "I16"}, {"i32", "I32"},
@@ -403,6 +586,14 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
             size_t element = concrete.children[0];
             model.register_array(canonical_type(syntax, element),
                                  *model.nodes_[element].type, model.nodes_[i].origin);
+        }
+        if (concrete.kind == CstKind::Type && concrete.detail == "Map" &&
+            concrete.children.size() == 2) {
+            size_t key = concrete.children[0];
+            size_t value = concrete.children[1];
+            model.register_map(canonical_type(syntax, key), *model.nodes_[key].type,
+                               canonical_type(syntax, value), *model.nodes_[value].type,
+                               model.nodes_[i].origin);
         }
     }
 
@@ -483,13 +674,15 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
                     if (callee.starts_with("std.console.") || callee.starts_with("std.fs.") ||
                         callee.starts_with("std.process.")) function.required.insert("io");
                     if (callee.starts_with("std.num.format_") ||
-                        callee == "std.text.from_utf8" ||
+                        callee == "std.text.from_utf8" || callee == "std.text.to_bytes" ||
+                        callee == "std.text.slice_utf8" ||
                         callee == "std.text.concat" || callee == "std.array.clone" ||
                         callee == "std.array.push" || callee == "std.array.reserve")
                         summary.local_allocates = true;
                     if (callee == "std.array.push" || callee == "std.array.reserve")
                         summary.local_mutates = true;
                     if (callee == "panic" || callee == "std.text.from_utf8" ||
+                        callee == "std.text.to_bytes" || callee == "std.text.slice_utf8" ||
                         callee.starts_with("std.num.format_") ||
                         (callee.starts_with("std.num.to_") && callee.ends_with("_or_trap")))
                         summary.local_traps = true;
@@ -607,6 +800,41 @@ TypeId SemanticModel::register_array(std::string element_name, TypeId element, S
     option.builtin = true;
     option.requires_cleanup = true;
     option.variants.push_back({"Some", {element}, origin});
+    option.variants.push_back({"None", {}, origin});
+    enums_.emplace(option_name, std::move(option));
+    return type;
+}
+
+const HirMapLayout* SemanticModel::map_layout(std::string_view name) const {
+    auto found = maps_.find(std::string(name));
+    return found == maps_.end() ? nullptr : &found->second;
+}
+
+const HirMapLayout* SemanticModel::map_layout(TypeId type) const {
+    for (const auto& [name, layout] : maps_) {
+        (void)name;
+        if (layout.type == type) return &layout;
+    }
+    return nullptr;
+}
+
+TypeId SemanticModel::register_map(std::string key_name, TypeId key,
+                                   std::string value_name, TypeId value, SourceOrigin origin) {
+    std::string name = "Map<" + key_name + "," + value_name + ">";
+    TypeId type = intern_type(name);
+    auto [found, inserted] = maps_.emplace(name, HirMapLayout{type, key, value, name, origin});
+    if (!inserted && (found->second.key != key || found->second.value != value))
+        throw std::logic_error("map type identity collision");
+    register_array(key_name, key, origin);
+    std::string option_name = "Option<" + value_name + ">";
+    HirEnumLayout option;
+    option.symbol = {hash_parts({"l001-builtin-sum-v1", option_name})};
+    option.type = intern_type(option_name);
+    option.name = option_name;
+    option.origin = origin;
+    option.builtin = true;
+    option.requires_cleanup = true;
+    option.variants.push_back({"Some", {value}, origin});
     option.variants.push_back({"None", {}, origin});
     enums_.emplace(option_name, std::move(option));
     return type;

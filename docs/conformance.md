@@ -33,7 +33,7 @@ line/column, and the end-exclusive source-byte slice named below.
 | --- | --- | --- |
 | [negative_scalar.l001](../tests/fixtures/conformance/negative_scalar.l001) | `L001-TYPE-001` | `1` in a Bool condition |
 | [negative_record.l001](../tests/fixtures/conformance/negative_record.l001) | `L001-CHECK-001` | `Player { health: 10 }` missing `armor` |
-| [negative_array.l001](../tests/fixtures/conformance/negative_array.l001) | `L001-TYPE-001` | `Array<Text>` with non-Copy element |
+| [negative_array.l001](../tests/fixtures/conformance/negative_array.l001) | `L001-OWN-001` | `Array` with stored borrow element (`Array<&Text>`) |
 | [negative_error.l001](../tests/fixtures/conformance/negative_error.l001) | `L001-CHECK-001` | `outcome()` discarded Result |
 | [negative_enum.l001](../tests/fixtures/conformance/negative_enum.l001) | `L001-CHECK-001` | entire nonexhaustive `match choice { ... }` |
 

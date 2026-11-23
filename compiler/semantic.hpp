@@ -39,6 +39,7 @@ enum class HirKind {
     Break = static_cast<int>(CstKind::Break), Continue = static_cast<int>(CstKind::Continue),
     ExpressionStatement = static_cast<int>(CstKind::ExpressionStatement),
     Pattern = static_cast<int>(CstKind::Pattern), IfExpression = static_cast<int>(CstKind::IfExpression),
+    MatchExpression = static_cast<int>(CstKind::MatchExpression),
     ArrayExpression = static_cast<int>(CstKind::ArrayExpression),
     RecordExpression = static_cast<int>(CstKind::RecordExpression),
     Call = static_cast<int>(CstKind::Call), Index = static_cast<int>(CstKind::Index),
@@ -139,6 +140,14 @@ struct HirArrayLayout {
     SourceOrigin origin;
 };
 
+struct HirMapLayout {
+    TypeId type;
+    TypeId key;
+    TypeId value;
+    std::string name;
+    SourceOrigin origin;
+};
+
 class SemanticModel {
 public:
     static SemanticModel build(const SourceSnapshot& source, const Cst& syntax);
@@ -166,6 +175,10 @@ public:
     const HirArrayLayout* array_layout(TypeId type) const;
     const std::map<std::string, HirArrayLayout>& arrays() const { return arrays_; }
     TypeId register_array(std::string element_name, TypeId element, SourceOrigin origin);
+    const HirMapLayout* map_layout(std::string_view name) const;
+    const HirMapLayout* map_layout(TypeId type) const;
+    const std::map<std::string, HirMapLayout>& maps() const { return maps_; }
+    TypeId register_map(std::string key_name, TypeId key, std::string value_name, TypeId value, SourceOrigin origin);
     void mark_enum_copy(std::string_view name);
     void mark_enum_owned(std::string_view name);
     SymbolId bind_pattern(Span use, TypeId type, std::string_view name);
@@ -200,6 +213,7 @@ private:
     std::map<std::string, HirRecordLayout> records_;
     std::map<std::string, HirEnumLayout> enums_;
     std::map<std::string, HirArrayLayout> arrays_;
+    std::map<std::string, HirMapLayout> maps_;
     std::map<SymbolId, ScalarConstant> constant_values_;
     std::map<SymbolId, std::map<std::string, SymbolId>> parameters_;
     std::map<SymbolId, std::map<std::string, SymbolId>> locals_;

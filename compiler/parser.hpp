@@ -14,7 +14,7 @@ enum class CstKind {
     File, Module, Import, Function, ExternFunction, Record, Enum, Constant,
     Field, Variant, Parameter, Type, Effects, Block, Binding, Assignment,
     Return, IfStatement, While, For, Match, MatchArm, Break, Continue,
-    ExpressionStatement, Pattern, IfExpression, ArrayExpression,
+    ExpressionStatement, Pattern, IfExpression, MatchExpression, ArrayExpression,
     RecordExpression, Call, Index, FieldAccess, Try, Unary, Binary,
     Literal, Name, Group
 };

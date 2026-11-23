@@ -35,18 +35,18 @@ and [decision 0024](decisions/0024-modules.md).
 | `if cond { ... } else { ... }` and `if cond { a } else { b }` | Conditions are Bool; if-expression arms have the same type. Only the selected arm runs. | [conditional fixture](../tests/fixtures/conditional/smoke.l001) |
 | `while cond { ... }`, `for i in start .. end { ... }` | `while` rechecks Bool; `for` evaluates endpoints once, left to right, and visits the half-open integer interval. | [loop suite](../tests/loops.sh) |
 | `break;`, `continue;` | Targets the nearest loop; outside-loop use and following unreachable statements are errors. | [loop suite](../tests/loops.sh) |
-| `match value { pattern => { ... }, ... }` | Subject runs once. Bool arms must be exhaustive; integer matches need `_`; duplicate/unreachable arms reject. | [match suite](../tests/match_const.sh) |
+| `match value { pattern => { ... }, ... }` and `match [move] value { pattern => expr, ... }` | Subject runs once. Bool arms must be exhaustive; integer matches need `_`; match expressions unify arm types and drop unmoved owned payloads. | [match suite](../tests/match_const.sh), [match expression fixture](../tests/fixtures/match_expr/ops.l001) |
 | `const LIMIT: I32 = 4 + 2;` | Top-level typed scalar folding allows scalar operators and const references, not calls or general evaluation. | [match/const suite](../tests/match_const.sh) |
 | `record Pair { left: I32, right: I32 }`, `Pair { right: 2, left: 1 }`, `p.left` | Nominal identity; all fields exactly once; constructor expressions run in written order. Inline recursion rejects. | [record fixture](../tests/fixtures/records/smoke.l001) |
 | `enum Choice { One(I32), Empty }`, `Choice.One(4)` | Qualified constructors, positional payloads, nominal types, exhaustive variant matches; inactive payloads are never read. | [enum fixture](../tests/fixtures/enums/smoke.l001) |
 | `Option<T>`, `Result<T,E>`, `Some(x)`, `None`, `Ok(x)`, `Err(e)` | Constructors need an expected type; unannotated ambiguous forms reject. Payload Copy status is derived transitively. | [sum fixture](../tests/fixtures/option_result/result.l001) |
 | `match move owned { ... }`, `result?` | Consuming match transfers selected owned payload and drops unused payloads; `?` propagates exactly matching error `E` with cleanup. | [Result fixture](../tests/fixtures/question_mark/propagate.l001) |
-| `Array<T>`, `[1, 2]`, `[]`, `a[i]`, `a[i] = value` | `T` must be Copy; empty literal needs context; `i` is USize and checked in both profiles. | [array fixture](../tests/fixtures/array_runtime/smoke.l001) |
-| `extern "C" fn twice(x: I32) -> I32 !{ffi};` | Exact C symbol and restricted ABI; native definition remains trusted. | [FFI project](../tests/fixtures/c_ffi/project) |
+| `Array<T>`, `[1, 2]`, `[]`, `a[i]`, `&a[i]`, `a[i] = value` | Non-borrow `T` (Copy or owned); empty literal needs context; `i` is USize and checked in both profiles; partial moves reject. | [array fixture](../tests/fixtures/array_runtime/smoke.l001), [owned array fixture](../tests/fixtures/array_owned/text_array.l001) |
+| `extern "C" fn twice(x: I32) -> I32 !{ffi};` | Exact C symbol and restricted ABI (scalars, plain records, scoped scalar array views); native definition remains trusted. | [FFI project](../tests/fixtures/c_ffi/project) |
 
 Expressions include literals, names, calls, grouping, field/index access, record
 and array construction, unary `! - ~ move & &mut`, binary arithmetic/bitwise/
-comparison/Bool operators, if-expressions, and postfix `?`. The
+comparison/Bool operators, if-expressions, match-expressions ([decision 0062](decisions/0062-match-expressions.md)), and postfix `?`. The
 [grammar](grammar.ebnf) gives precedence. Comparison chains (`a < b < c`) are
 syntax errors, not implied conjunctions. `panic("message")` is a diverging
 intrinsic with a literal argument; no catch mechanism exists. The formatter
@@ -69,7 +69,7 @@ and [decisions 0005](decisions/0005-scalar-types.md),
 
 | Operation | Defined result or failure | Example |
 | --- | --- | --- |
-| Integer `+ - *`, unary `-`, `/ %` | Every width checks overflow/underflow and zero division; signed min divided/remaindered by -1 traps. Quotient truncates toward zero; remainder has dividend sign. | [numeric edges](../tests/integer.sh) |
+| Integer `+ - *`, unary `-`, `/ %` | Every width checks overflow/underflow and zero division; signed min divided/remaindered by -1 traps. Quotient truncates toward zero; remainder has dividend sign. | [numeric edges](../tests/integer.sh), [constant/runtime consistency](../tests/numeric_consistency.sh) |
 | Unsigned `& ^ \| ~ << >>` | Bitwise only on unsigned types. Shift count has the same type and must be below width; left shift is modulo 2^width. | [numeric edges](../tests/integer.sh) |
 | `std.num.wrapping_add/sub/mul(a,b)` | Same integer type, modulo 2^width; named operations do not change default checked arithmetic. | [std.num fixture](../tests/fixtures/std_num/smoke.l001) |
 | Float `+ - * /`, unary `-` | IEEE-754 NaN, infinity, signed zero; divide by zero does not trap. `%` on floats rejects. Backend disables fast math and FMA contraction. | [float fixture](../tests/fixtures/float/operations.l001) |
@@ -135,19 +135,69 @@ is O(1), `clone(&t)` is an O(1) retain, `equals(&a,&b)` is O(1) for length or
 storage-identity shortcut and O(n) otherwise, and `concat(&a,&b)` allocates
 and copies O(a+b). `from_utf8(&Array<U8>)` validates and copies into a fresh
 Text, returning `Result<Text, Utf8Error>` with `InvalidEncoding` on malformed
-bytes. No character/grapheme indexing API is implied. See
-[Text fixture](../tests/fixtures/std_text/unicode_nul.l001) and
-[decision 0031](decisions/0031-std-text.md).
+bytes. `std.text.byte_at(&t, index)` returns `Option<U8>` in O(1),
+`std.text.find_byte(&t, needle, start)` returns `Option<USize>` in O(n),
+`std.text.to_bytes(&t)` copies raw bytes into an owned `Array<U8>`, and
+`std.text.slice_utf8(&t, start, end)` returns `Result<Text, Utf8Error>` on
+valid half-open UTF-8 byte boundaries (rejecting out-of-bounds, reversed, or
+mid-codepoint indices without allocating). No character/grapheme indexing API
+is implied. See [Text fixture](../tests/fixtures/std_text/unicode_nul.l001),
+[slicing fixture](../tests/fixtures/std_text_slicing/ops.l001),
+[decision 0031](decisions/0031-std-text.md), and
+[decision 0059](decisions/0059-std-text-slicing.md).
 
-`Array<T>` uses contiguous storage for Copy T. `std.array.len/capacity(&a)`
-are O(1); `push(&mut a, value)` is amortized O(1), worst O(n) growth;
-`pop(&mut a)` is O(1) and returns `Option<T>`; `reserve(&mut a, additional)`
-guarantees room for `len + additional`, O(1) without growth or O(n) with it;
-`clone(&a)` is O(n) time/storage and independent. `sort(&mut a)` is ascending,
-deterministic, unstable heapsort only for I64/U64, O(n log n) worst-case time
-and O(1) auxiliary element storage. Capacity growth is geometric but exact
-capacity is not promised. See [array fixture](../tests/fixtures/std_array/growth.l001)
-and [decision 0030](decisions/0030-std-array.md).
+`Array<T>` uses contiguous storage for any non-borrow value type `T` (Copy
+scalars/aggregates, `Text`, nested `Array<U>`, owned records, and owned enums).
+Borrows cannot be stored in `Array<T>`, and partial moves out of an owned array
+(`let x = a[i]`) are rejected; access owned elements via `&a[i]`, `&mut a[i]`,
+`a[i] = rhs` (evaluating `rhs` before dropping the replaced element), or
+`pop(&mut a)` (returning `Option<T>`). Dropping an owned-element array drops
+elements in reverse index order before freeing the buffer.
+`std.array.len/capacity(&a)` are O(1); `push(&mut a, value)` is amortized O(1),
+worst O(n) growth; `pop(&mut a)` is O(1) and returns `Option<T>`;
+`reserve(&mut a, additional)` guarantees room for `len + additional`, O(1)
+without growth or O(n) with it; `extend(&mut dst, &src)` reserves once and
+appends all elements of `src` (via `memcpy` for Copy elements or deep clone for
+cloneable owned elements, rejecting non-cloneable handles and self-aliasing);
+`clone(&a)` deep-clones owned elements into
+independent storage (O(n) for Copy/Text elements, proportional to nested size
+for nested arrays). `sort(&mut a)` is ascending, deterministic, unstable
+heapsort only for I64/U64, O(n log n) worst-case time and O(1) auxiliary element
+storage. Capacity growth is geometric but exact capacity is not promised. See
+[array fixture](../tests/fixtures/std_array/growth.l001),
+[owned array fixture](../tests/fixtures/array_owned/text_array.l001),
+[decision 0030](decisions/0030-std-array.md), and
+[decision 0060](decisions/0060-array-owned-elements.md).
+
+`Map<K, V>` is a built-in owned associative container with deterministic
+insertion order. Key type `K` must be `Text`, `Bool`, or an integer scalar;
+value type `V` may be any non-borrow value type (Copy scalars/aggregates,
+`Text`, `Array<T>`, nested `Map<K2, V2>`, or move-only handles such as `File`
+and `Tensor`). Lookup operations take `&Text` for `Text` keys or `K` by value
+for Copy keys. `std.map.new()` constructs an empty map from expected type
+context; `len(&m)` is O(1); `contains(&m, k)` and `get(&m, k)` (`Option<V>`,
+cloning owned `V` and rejected for non-cloneable `V`) are expected O(1);
+`insert(&mut m, k, v)` returns `Option<V>` (previous value on overwrite,
+dropping duplicate `Text` keys) in amortized O(1); `remove(&mut m, k)` returns
+`Option<V>` by move while preserving insertion order of remaining entries;
+`keys(&m)` returns `Array<K>` in insertion order; `clone(&m)` deep-clones
+cloneable maps; `clear(&mut m)` drops all entries in reverse insertion order.
+See [map fixture](../tests/fixtures/map_runtime/ops.l001) and
+[decision 0063](decisions/0063-map-container.md).
+
+`Json` is a built-in owned, deep-cloneable handle for checked RFC 8259 JSON
+values (`JsonKind` classifies `Null`, `Boolean`, `Number`, `String`, `List`, and
+`Object`; `JsonError` reports `InvalidSyntax`, `UnexpectedEof`, `InvalidNumber`,
+`InvalidEscape`, `DepthLimitExceeded`, `TrailingTokens`, and `OutOfMemory`).
+`std.json.parse(&Text)` returns `Result<Json, JsonError>` with bounded nesting
+depth (64), exact `I64` integer preservation, UTF-16 surrogate pair decoding,
+and deterministic key insertion order; `std.json.stringify(&Json)` produces
+compact UTF-8 JSON `Text`. Constructors (`null`, `from_bool`, `from_i64`,
+`from_f64`, `from_text`, `from_array`, `from_object`, `clone`) and extractors
+(`kind`, `len`, `as_bool`, `as_i64`, `as_f64`, `as_text`, `get_index`,
+`get_key`, `keys`, `to_array`, `to_object`) bridge directly with `Array<Json>`
+and `Map<Text, Json>`. See [JSON fixture](../tests/fixtures/std_json/ops.l001)
+and [decision 0064](decisions/0064-std-json.md).
 
 `std.console.print_i64(I64)`, `print_usize(USize)`, and `print_text(&Text)`
 return Unit and write stdout. `std.console.eprint_i64(I64)`,
@@ -160,17 +210,40 @@ and [decision 0032](decisions/0032-console-process.md).
 
 `std.fs.read_bytes/read_text(&path)` return `Result<Array<U8>, IoError>` and
 `Result<Text, IoError>`; `write_bytes(&path,&bytes)` and
-`write_text(&path,&text)` return `Result<Unit, IoError>`. All require `io`.
+`write_text(&path,&text)` return `Result<Unit, IoError>`. Bounded streaming I/O
+uses the built-in move-only owned handle `File`: `std.fs.open_read(&path)` and
+`std.fs.open_write(&path)` return `Result<File, IoError>`;
+`std.fs.read_chunk(&mut f, max_bytes)` returns `Result<Array<U8>, IoError>`
+(empty array at EOF); `std.fs.write_chunk(&mut f, &bytes)` returns
+`Result<USize, IoError>`; `std.fs.flush(&mut f)` and `std.fs.close(move f)`
+return `Result<Unit, IoError>`. Unclosed `File` handles are flushed (if
+writable) and closed deterministically on scope exit, early return, `?`
+propagation, or overwrite. All `std.fs.*` calls require `io`.
 `IoError.code` is host errno on this Linux target. Embedded-NUL paths return
 EINVAL; invalid UTF-8 in `read_text` returns EILSEQ. Writes preserve bytes but
 are not atomic and can leave partial files on failure. See
-[filesystem fixture](../tests/fixtures/filesystem/roundtrip.l001) and
-[decision 0033](decisions/0033-filesystem.md).
+[filesystem fixture](../tests/fixtures/filesystem/roundtrip.l001),
+[native resources fixture](../tests/fixtures/native_resources/stream_fs.l001),
+[decision 0033](decisions/0033-filesystem.md), and
+[decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md).
 
 `std.discard_result(value, "reason")` deliberately consumes an otherwise
 forbidden discarded Result; the reason must be a nonempty literal, and source
 should explain the decision at the call site. See
 [Result fixture](../tests/fixtures/question_mark/discard.l001).
+
+`Tensor` is a built-in move-only owned handle for 2D CPU `F64`/`F32` tensors
+with reverse-mode automatic differentiation (`TensorError` reports
+`ShapeMismatch`, `DtypeMismatch`, `InvalidShape`, `InvalidOperation`,
+`OutOfMemory`, and `NoGradient`). Operations include `std.tensor.from_f64/from_f32`,
+`add`, `sub`, `mul`, `matmul`, `add_bias`, `scale`, `tanh`, `relu`, `sum`,
+`mean`, `mse_loss`, `softmax_ce_loss`, `backward`, `zero_grad`, `sgd_step`,
+`rows`, `cols`, `is_f64`, `to_f64/to_f32`, `grad_f64/grad_f32`,
+`item_f64/item_f32`, and `argmax_row`. Intermediate autograd nodes are released
+deterministically when owning handles drop. CPU-only scope; GPU/distributed
+execution remains unsupported. See
+[tensor autodiff fixture](../tests/fixtures/tensor_autodiff/ops_and_grad.l001)
+and [decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md).
 
 ## Failures and diagnostics
 
@@ -180,9 +253,12 @@ exit 101 with source line; resource failures such as OOM, size/refcount
 overflow, and console write failure exit 102. Traps do not guarantee cleanup.
 Recoverable `Result`/`Option` paths are distinct from traps: numeric parsing,
 checked conversion, UTF-8 conversion, filesystem I/O, and missing argv use
-typed outcomes. `?` propagates only an exact error type. See
-[decision 0021](decisions/0021-question-mark.md) and
-[decision 0028](decisions/0028-driver.md).
+typed outcomes. `?` propagates an exact `Result<T, E>` error type in
+`Result`-returning functions and propagates `None` for `Option<T>` in
+`Option`-returning functions (running reverse scope and in-flight temporary
+cleanup). See [decision 0021](decisions/0021-question-mark.md),
+[decision 0028](decisions/0028-driver.md), and
+[decision 0066](decisions/0066-option-try-and-array-extend.md).
 
 `--diagnostics text|json` selects human positions or a versioned
 [diagnostics-v1](../schemas/diagnostics-v1.json) envelope with stable codes,
@@ -201,26 +277,38 @@ with cause recorded separately. See
 `l001.toml` supports `[project]` name/language/entry, `[build]` host target and
 debug/release profile, local `[dependencies]`, and `[native]` sources,
 include_dirs, libraries, external_roots. Paths are canonicalized and validated;
-native values are argv data, never shell text. Dependencies are recursively
-hashed for lock data and manifest-driven commands can link their source with
-direct-dependency visibility and fully qualified collision-checked names.
-No aliases, network resolution or build scripts are enabled. Source-file
-commands retain source-tree-only resolution. See
+native values are argv data, never shell text. Manifest-driven commands import
+source from directly declared local packages; each dependency may import its
+own declared dependencies. Transitive reachability alone does not authorize
+an import. Qualified module names remain global and collision-checked; `pub`
+visibility/effects are checked across packages. Each manifest's `src/main.l001`
+entry retains the module-name exception without adding a native entry point.
+Dependency native inputs retain their package-relative origins and appear
+once in deterministic dependent-before-dependency order. Source/native changes
+invalidate caches. Source-file commands remain source-tree-only. No downloads
+or build scripts. See [package example](../examples/local_packages/app),
+[package rules](decisions/0054-local-packages.md),
 [manifest example](../tests/fixtures/m3_integration/project/l001.toml) and
-[the technical update](technical-update.md) for the current package rules;
-[decision 0026](decisions/0026-manifest.md) records the original manifest slice.
+[decision 0026](decisions/0026-manifest.md).
 
 The C bridge accepts Bool, fixed-width integers, USize, F32/F64, Unit returns,
-and nonempty plain Copy records made only of non-Unit scalar fields. It rejects
-owned values, borrows, enums, callbacks, variadics, nested/empty records, and
-Unit parameters before code generation. C definitions, calling conventions,
-and memory behavior are trusted; wrappers must use the generated target-specific
-header. See [decision 0034](decisions/0034-c-ffi.md).
+nonempty plain Copy records made only of non-Unit scalar fields, and scoped
+scalar array buffer views (`&Array<S>` / `&mut Array<S>` for non-Unit scalar
+`S`, passed as `l001_slice_const_<s>` / `l001_slice_mut_<s>` `{ data, length }`
+structs without capacity so native code cannot reallocate). It rejects owned
+values (`Text`, `Array<T>`, `File`), non-array borrows, array-of-owned views,
+enums, callbacks, variadics, nested/empty records, and Unit parameters before
+code generation. C definitions, calling conventions, and memory behavior are
+trusted; wrappers must use the generated target-specific header and must not
+retain scoped buffer pointers after returning. See
+[decision 0034](decisions/0034-c-ffi.md) and
+[decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md).
 
 | Command | Contract and example |
 | --- | --- |
 | `l001c init NAME` | Creates manifest and entry source without replacing paths; [driver suite](../tests/driver.sh). |
 | `l001c check [PATH]` | Checks source/project without running user code; [M3 project](../tests/fixtures/m3_integration/project). |
+| `l001c check [PATH] --library` | Checks the reachable library graph without requiring `main`; also supported by inspection, edits and HIR/MIR emission, not native builds; [decision 0055](decisions/0055-library-analysis.md). |
 | `l001c build [PATH] -o FILE --cc gcc [--release]` | Emits per-module C17 units, private runtime headers, native executable, lock/build metadata; no user-code execution. GCC is a fallback, not parity. |
 | `l001c run PROJECT -- args` | Builds then executes, forwarding argv, bounding child streams and time; [driver suite](../tests/driver.sh). |
 | `l001c doctor [PROJECT] --cc gcc` | Probes host compiler/SDK; default probes Clang/LLD. |
@@ -230,13 +318,6 @@ header. See [decision 0034](decisions/0034-c-ffi.md).
 | `l001c edit REQUEST.json [PROJECT] --json` | Preview by default; apply validates document hash/symbol, rechecks dependents, atomically replaces the target declaration; [edit schemas](../schemas/edit-request-v1.json). |
 | `l001c capabilities --json` | Built-in support registry; [schema](../schemas/capabilities-report-v1.json). |
 | `l001c test`, `verify`, `eval` | Reserved, unsupported, nonzero; no placeholder proof or test result. |
-
-Explicit `--library` supports check/inspection/edits and HIR/MIR emission without
-`main`, over the reachable import graph only. It does not enable native library
-generation or C emission. Metadata/inspection defaults remain version 1;
-`--metadata-version 2` exposes checked scalar constants and their initializer
-hashes/values. Existing declaration edits can replace constants with the same
-stale-document and recheck protections. See [technical examples](technical-update.md).
 
 `check/build PROJECT --incremental` keys caches on source/interface/body graph,
 compiler/runtime versions, target, flags, native inputs, and output path. A
@@ -259,6 +340,26 @@ transitive cost when unresolved. See
 [decision 0038](decisions/0038-symbol-metadata.md), and
 [decision 0040](decisions/0040-cost-sites.md).
 
+`check --dump-metadata --metadata-version 2` adds checked scalar constants in a
+separate array; version 1 remains the default. Each constant has `constant`
+containing its scalar `type` and a folded value string (or null for internal
+unchecked metadata). Integers are exact decimal strings, Bool is `true`/`false`,
+Unit is `unit`, and finite floats use round-trip decimal strings preserving
+negative zero. The signature excludes the initializer; `body_hash` hashes its
+tokens and the v2 interface hash also binds the folded value. Public constants
+depending on private inputs therefore update the v2 module interface view.
+This view is separate from legacy cache/interface hash domains.
+
+`inspect symbol module.CONST PATH --metadata-version 2 --body` exposes only the
+initializer expression, with existing byte/item limits and explicit truncation.
+Constants are not functions or layouts; callers/cost/layout queries on them
+reject. Edit-v1 requests may replace one same-name scalar constant and recheck
+the selected reachable graph before preview/apply. Default schemas and proof
+statuses are unchanged. See [decision 0056](decisions/0056-constant-tools.md),
+[metadata v2](../schemas/symbol-metadata-v2.json),
+[inspection v2](../schemas/inspection-v2.json), and the
+[example](../examples/constant_tools/README.md).
+
 ## Complexity and cost
 
 Complexity below is for the named operation on current data sizes; it is not
@@ -267,10 +368,11 @@ length. Allocation and OOM behavior remain observable and separately reported.
 
 | Operation | Time | Additional storage |
 | --- | --- | --- |
-| `std.text.byte_len`, `std.text.clone` | O(1) | O(1) handle; clone retains backing |
-| `std.text.equals` | O(1) identity/length shortcut, else O(n) | O(1) |
+| `std.text.byte_len`, `std.text.clone`, `std.text.byte_at` | O(1) | O(1) handle; clone retains backing |
+| `std.text.equals`, `std.text.find_byte` | O(1) identity/length shortcut for equals, else O(n) | O(1) |
 | `std.text.concat` | O(a+b) | O(a+b) new bytes |
-| `std.text.from_utf8` | O(n) validate and copy | O(n) on success |
+| `std.text.from_utf8`, `std.text.slice_utf8` | O(n) validate and copy | O(n) on success |
+| `std.text.to_bytes` | O(n) byte copy | O(n) independent `Array<U8>` |
 | `std.array.len/capacity/pop` | O(1) | O(1) |
 | `std.array.push` | Amortized O(1), worst O(n) | Up to O(n) growth |
 | `std.array.reserve` | O(1) without growth, else O(n) | Up to O(n) growth |
@@ -298,11 +400,11 @@ describes possible future obligations and `unknown`/timeout outcomes; none is
 claimed here. See [decision 0044](decisions/0044-reference-scope.md).
 
 Unsupported or deferred: owned-element/nested arrays, float/stable sort,
-package aliases/re-exports, native static/shared library generation, general compile-time execution, contracts,
-formal verification, Windows, broad FFI (owned values, borrows, callbacks,
+network packages, general compile-time execution, contracts,
+formal verification, unverified Windows configurations, broad FFI (owned values, borrows, callbacks,
 variadics), arbitrary pointer values, escaping/stored borrows, implicit numeric
 conversion, match guards/nested payload patterns, block comments, and a public
-stable ABI. Historical local GCC M2 generated-program sanitizer results are
-source-snapshot-specific. Sanitizers, Clang/LLD parity, benchmark evidence,
-other-platform layout and full M5 baseline evaluation require separate evidence
-for the sources, tools and target being claimed.
+stable ABI. Historical GCC M2 sanitizer, Linux Clang/LLD parity and bounded native
+Windows evidence covers its recorded snapshots, not this changed compiler.
+See [current limitations](limitations.md); current-candidate sanitizer/parity,
+other-platform layout and full M5 baseline evaluation require separate gates.

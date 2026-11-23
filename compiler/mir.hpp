@@ -19,10 +19,10 @@ namespace l001 {
 struct BlockId { uint32_t value = 0; auto operator<=>(const BlockId&) const = default; };
 struct ValueId { uint32_t value = 0; auto operator<=>(const ValueId&) const = default; };
 
-enum class MirOpKind { Constant, ParameterLoad, Copy, Move, Own, Drop, DropValue, Borrow, Deref, StoreRef, FieldBorrow,
-                       Check, Unary, Binary, Compare, Call, Wrap, Convert, Text, Console, Process, Fs,
+enum class MirOpKind { Constant, ParameterLoad, Copy, Move, Own, Drop, DropValue, Borrow, Deref, StoreRef, FieldBorrow, IndexBorrow,
+                       Check, Unary, Binary, Compare, Call, Wrap, Convert, Text, Console, Process, Fs, Tensor, Json,
                        NumParse, NumConvert, NumFormat,
-                       ArrayConstruct, ArrayGet, ArraySet, ArrayCall,
+                       ArrayConstruct, ArrayGet, ArraySet, ArrayCall, MapCall,
                        RecordConstruct, RecordField, EnumConstruct, EnumTag, EnumPayload };
 enum class MirTerminatorKind { None, Return, Jump, Branch, Trap };
 
@@ -105,7 +105,7 @@ struct MirVariantLayout {
     bool operator==(const MirVariantLayout&) const = default;
 };
 
-enum class MirLayoutKind { Record, Enum, Array };
+enum class MirLayoutKind { Record, Enum, Array, Map };
 
 struct MirTypeLayout {
     TypeId type;
@@ -127,6 +127,7 @@ struct MirProgram {
     std::vector<HirRecordLayout> records;
     std::vector<HirEnumLayout> enums;
     std::vector<HirArrayLayout> arrays;
+    std::vector<HirMapLayout> maps = {};
     std::vector<MirBorrowType> borrow_types = {};
     std::vector<MirTypeLayout> type_layouts = {};
     std::string target_layout_model = "c17-pointer64-align8-v1";
