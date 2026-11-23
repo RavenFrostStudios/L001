@@ -18,6 +18,7 @@ required_suites=(
     tests/conditionals.sh
     tests/loops.sh
     tests/match_const.sh
+    tests/match_expr.sh
     tests/m1_gate.sh
     tests/records.sh
     tests/enums.sh
@@ -27,7 +28,11 @@ required_suites=(
     tests/cleanup.sh
     tests/text_runtime.sh
     tests/array_runtime.sh
+    tests/array_owned.sh
+    tests/map_runtime.sh
+    tests/std_json.sh
     tests/question_mark.sh
+    tests/option_try_and_extend.sh
     tests/m2_matrix.sh
     tests/layout.sh
     tests/modules.sh
@@ -38,9 +43,14 @@ required_suites=(
     tests/std_num.sh
     tests/std_array.sh
     tests/std_text.sh
+    tests/std_text_slicing.sh
     tests/console_process.sh
     tests/filesystem.sh
     tests/c_ffi.sh
+    tests/native_resources.sh
+    tests/tensor_autodiff.sh
+    tests/model_cpu.sh
+    tests/jsonl_metrics.sh
     tests/m3_integration.sh
     tests/json_diagnostics.sh
     tests/formatter.sh
@@ -78,6 +88,17 @@ required_suites=(
     tests/numeric_consistency.sh
     tests/external_local_suite.sh
     tests/external_reconciliation.sh
+    tests/external_input_impact.sh
+    tests/app_reference.sh
+    tests/app_differential.sh
+    tests/app_deployment.sh
+    tests/app_measurement_contract.sh
+    tests/model_evidence_schema.sh
+    tests/model_independent_oracle.sh
+    tests/model_gradient_protocol.sh
+    tests/model_checkpoint_receipts.sh
+    tests/model_workflow_runner.sh
+    tests/model_handoff.sh
 )
 
 # Prints "<clock-name> <integer-milliseconds>" from a monotonic source, or
@@ -189,6 +210,7 @@ run_registered_suites() {
 }
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    python3 "$project_root/tests/external/source_privacy.py" --root "$project_root"
     compiler_dir="$(mktemp -d)"
     trap 'rm -rf "$compiler_dir"' EXIT
     bash "$project_root/tests/build_compiler.sh" "$compiler_dir/l001c"

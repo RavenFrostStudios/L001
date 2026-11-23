@@ -312,8 +312,17 @@ int main() {
                 require(rejected, label);
                 ++cases;
             };
-            check_bad_array("owned array element", [](auto& p) {
-                p.arrays[0].element = SemanticModel::intern_type("Text");
+            check_bad_array("owned array get rejected", [](auto& p) {
+                TypeId text = SemanticModel::intern_type("Text");
+                p.arrays[0].element = text;
+                p.functions[0].blocks[0].operations[0].type = text;
+                p.functions[0].blocks[0].operations[0].text_bytes = "a";
+                p.functions[0].blocks[0].operations.back().type = text;
+            });
+            check_bad_array("borrow array element", [](auto& p) {
+                TypeId ref = SemanticModel::intern_type("&I32");
+                p.borrow_types.push_back({ref, i32(), false});
+                p.arrays[0].element = ref;
             });
             check_bad_array("array constructor element", [](auto& p) {
                 p.arrays[0].element = i64();

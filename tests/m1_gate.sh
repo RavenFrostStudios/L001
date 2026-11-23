@@ -156,9 +156,12 @@ reject_fixture invalid_syntax L001-SYN 3 22
 reject_fixture invalid_match L001-SYN 3
 reject_fixture invalid_for L001-SYN 3
 reject_fixture invalid_const L001-SYN 2
-reject_fixture unsupported_record 'Array element type must be Copy' 2
-reject_fixture unsupported_enum 'Array element type must be Copy' 2
-reject_fixture unsupported_array 'Array element type must be Copy' 3
+for fixture in unsupported_record unsupported_enum unsupported_array; do
+    "$tmp/l001c" build "$root/tests/fixtures/m1/$fixture.l001" \
+        -o "$tmp/$fixture" --cc "${L001_TEST_CC:-gcc}"
+    "$tmp/$fixture"
+    count=$((count + 1))
+done
 reject_fixture unsupported_text L001-UNSUPPORTED 3
 "$tmp/l001c" build "$root/tests/fixtures/m1/unsupported_effects.l001" \
     -o "$tmp/effect-declaration" --cc "${L001_TEST_CC:-gcc}"
@@ -175,10 +178,11 @@ with open(sys.argv[1], encoding="utf-8") as stream:
 implemented = set(manifest["implemented"])
 unsupported = set(manifest["unsupported"])
 deferred = {
-    "array_owned_elements", "array_float_and_stable_sort",
+    "array_float_and_stable_sort",
     "ffi_owned_values_borrows_variadics_callbacks",
     "contracts", "formal_verification", "windows_target",
 }
+assert "array_owned_elements" in implemented
 assert manifest["schema_version"] == 1
 assert manifest["compiler_version"] == "0.1.0-m1"
 assert {"local_scalar_inference", "control_flow_return_and_reachability_checks",

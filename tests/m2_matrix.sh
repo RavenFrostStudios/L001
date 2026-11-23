@@ -110,7 +110,10 @@ expect_error borrow_escape 'borrow cannot escape through a return type'
 expect_error result_error_type 'exact same Result error type'
 expect_error discard_result 'Result value must be handled'
 expect_error nonexhaustive_enum 'nonexhaustive enum match'
-expect_error array_owned_element 'Array element type must be Copy'
+"$tmp/l001c" build "$root/tests/fixtures/m2_matrix/array_owned_element.l001" \
+    -o "$tmp/array-owned-element" --cc "${L001_TEST_CC:-gcc}"
+"$tmp/array-owned-element"
+count=$((count + 1))
 expect_error unsupported_contract 'unsupported syntax: requires'
 expect_error unsupported_test 'unsupported syntax: test'
 

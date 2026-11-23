@@ -1,0 +1,93 @@
+module text_array;
+
+fn maybe_word(ok: Bool) -> Result<Text, I32> {
+    if ok {
+        return Ok("third");
+    }
+    return Err(7);
+}
+
+fn build_with_try(ok: Bool) -> Result<Array<Text>, I32> {
+    let items: Array<Text> = ["first", "second", maybe_word(ok)?];
+    return Ok(move items);
+}
+
+fn join_ref(left: &Text, right: &Text) -> Text {
+    return std.text.concat(left, right);
+}
+
+fn main() -> I32 {
+    var empty: Array<Text> = [];
+    if std.array.len(&empty) != 0 { return 1; }
+    std.array.reserve(&mut empty, 4);
+    std.array.push(&mut empty, "hello");
+    std.array.push(&mut empty, "world");
+    if std.array.len(&empty) != 2 { return 2; }
+
+    var lines: Array<Text> = ["alpha", "beta"];
+    std.array.push(&mut lines, "gamma");
+    if std.array.len(&lines) != 3 { return 3; }
+
+    if !std.text.equals(&lines[0], &"alpha") { return 4; }
+    if !std.text.equals(&lines[1], &"beta") { return 5; }
+    if !std.text.equals(&lines[2], &"gamma") { return 6; }
+
+    // RHS-before-drop replacement reading the element being overwritten.
+    lines[0] = join_ref(&lines[0], &"!");
+    if !std.text.equals(&lines[0], &"alpha!") { return 7; }
+
+    // Deep clone independence.
+    var copy: Array<Text> = std.array.clone(&lines);
+    copy[0] = "changed";
+    std.array.push(&mut copy, "extra");
+    if !std.text.equals(&lines[0], &"alpha!") { return 8; }
+    if std.array.len(&lines) != 3 { return 9; }
+    if !std.text.equals(&copy[0], &"changed") { return 10; }
+    if std.array.len(&copy) != 4 { return 11; }
+
+    // Owned pop extracted via consuming match.
+    let popped: Option<Text> = std.array.pop(&mut lines);
+    var popped_ok: Bool = false;
+    match move popped {
+        Some(word) => {
+            popped_ok = std.text.equals(&word, &"gamma");
+        },
+        None => {
+            popped_ok = false;
+        },
+    }
+    if !popped_ok { return 12; }
+    if std.array.len(&lines) != 2 { return 13; }
+
+    // Temporary owned array borrow.
+    if std.text.byte_len(&["temp1", "temp22"][1]) != 6 { return 14; }
+
+    // Early ? cleanup of already-evaluated array literal elements.
+    let err_res: Result<Array<Text>, I32> = build_with_try(false);
+    var saw_err: I32 = 0;
+    match move err_res {
+        Ok(arr) => {
+            let _drop_arr: Array<Text> = move arr;
+            return 15;
+        },
+        Err(code) => {
+            saw_err = code;
+        },
+    }
+    if saw_err != 7 { return 16; }
+
+    let ok_res: Result<Array<Text>, I32> = build_with_try(true);
+    var ok_len: USize = 0;
+    match move ok_res {
+        Ok(arr) => {
+            ok_len = std.array.len(&arr);
+            if !std.text.equals(&arr[2], &"third") { return 17; }
+        },
+        Err(_code) => {
+            return 18;
+        },
+    }
+    if ok_len != 3 { return 19; }
+
+    return 0;
+}

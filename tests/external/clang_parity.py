@@ -18,6 +18,7 @@ import tarfile
 
 from evidence import sha256_file
 import doc_support
+import source_privacy
 from sanitizer_matrix import CASES, validate_inventory
 
 
@@ -84,11 +85,19 @@ def validate_traces(gcc, clang, required):
     for family, records in (("gcc", gcc), ("clang", clang)):
         by_suite = {}
         for record in records:
-            require(record.get("backend") == family and isinstance(record.get("argv"), list),
+            require(record.get("backend") == family and isinstance(record.get("argv"), list) and
+                    record["argv"] and all(isinstance(arg, str) and arg for arg in record["argv"]),
                     "wrong native backend or malformed trace")
+            require(record.get("kind") in ("compile", "probe") and
+                    type(record.get("exitStatus")) is int,
+                    "unknown native trace kind or invalid exit status")
+            hashes = record.get("sourceHashes")
+            require(isinstance(hashes, list) and all(isinstance(value, str) and
+                    re.fullmatch(r"[0-9a-f]{64}", value) for value in hashes),
+                    "native trace source hashes must be SHA-256 values")
             if record.get("kind") != "compile":
                 continue
-            require(type(record.get("exitStatus")) is int and record.get("sourceHashes"),
+            require(hashes,
                     "native compile lacks status or source hashes")
             if family == "clang":
                 require("-fuse-ld=lld" in record["argv"], "Clang compile did not select LLD")
@@ -225,6 +234,7 @@ def compare_diagnostics(root, workspace, compiler, tools):
 def run(root, workspace):
     global COMMAND_LOG
     COMMAND_LOG = workspace / 'commands.jsonl'
+    privacy = source_privacy.validate(root)
     require(platform.system() == 'Linux' and platform.machine() == 'x86_64',
             "this gate currently verifies only the Linux x86-64 target model")
     tools = {name: shutil.which(name) for name in ('gcc', 'clang')}
@@ -237,6 +247,8 @@ def run(root, workspace):
     require('clang version' in versions['clang'] and 'LLD' in versions['ld.lld'] and
             'gcc' in versions['gcc'].lower(), "unexpected tool versions; fake candidate is not evidence")
     suites = registry(root)
+    with (workspace / 'source-privacy.json').open('x') as stream:
+        stream.write(json.dumps(privacy, indent=2) + '\n')
     compiler = workspace / 'l001c'
     env = os.environ.copy()
     env.pop('L001_TEST_COMPILER', None)
@@ -262,6 +274,7 @@ def run(root, workspace):
     audited = validate_traces(traces['gcc'], traces['clang'], native_suites(root, suites))
     matrix = compare_matrix(root, workspace, compiler, tools)
     diagnostics = compare_diagnostics(root, workspace, compiler, tools)
+    require(source_privacy.validate(root) == privacy, "source privacy identity changed during parity")
     (workspace / 'observations.json').write_text(json.dumps(matrix, indent=2) + '\n')
     (workspace / 'diagnostics.json').write_text(json.dumps(diagnostics, indent=2) + '\n')
     with tarfile.open(workspace / 'matrix.tar.gz', 'w:gz') as archive:
@@ -270,6 +283,7 @@ def run(root, workspace):
              and '__pycache__' not in path.parts and 'build' not in path.relative_to(root).parts
              and not path.is_relative_to(root / 'docs/evidence')]
     summary = {'version': 1, 'status': 'passed', 'target': 'Linux x86-64 host',
+               'sourcePrivacy': privacy,
                'snapshotOrigin': json.loads((root / 'snapshot-origin.json').read_text()),
                'environment': platform.platform(), 'toolVersions': versions,
                'suiteCounts': counts, 'nativeCompileCounts': audited,
@@ -284,6 +298,7 @@ def run(root, workspace):
 
 
 def prepare(root, workspace):
+    privacy = source_privacy.validate(root)
     snapshot = workspace / 'source'
     snapshot.mkdir()
     for name in ('compiler', 'tests', 'examples', 'schemas', 'benchmarks', 'docs', '.github'):
@@ -303,16 +318,34 @@ def prepare(root, workspace):
     origin = {'baseRevision': revision.stdout.strip() if revision.returncode == 0 else None,
               'uncommittedSourceSnapshot': changes.returncode != 0 or bool(changes.stdout.strip()),
               'documentationIncludedLocally': True, 'cleanCheckoutCI': False}
+    if privacy['kind'] == 'frozen-source':
+        origin['baseRevision'] = None
+        origin['uncommittedSourceSnapshot'] = True
+        origin['parentIdentitySha256'] = privacy['identitySha256']
     (snapshot / 'snapshot-origin.json').write_text(json.dumps(origin, indent=2) + '\n')
+    files = source_privacy.inventory(snapshot)
+    if privacy['kind'] == 'frozen-source':
+        parent = json.loads((root / source_privacy.IDENTITY).read_text())['files']
+        metadata = {doc_support.MANIFEST, 'snapshot-origin.json'}
+        require({n: r for n, r in files.items() if n not in metadata} ==
+                {n: r for n, r in parent.items() if n not in metadata},
+                "copied snapshot differs from reviewed parent inventory")
+    pin = source_privacy.seal(snapshot, files, {
+        'kind': 'derived-parity' if privacy['kind'] == 'frozen-source' else 'checkout-copy',
+        'parentIdentitySha256': privacy.get('identitySha256'),
+        'parentInventorySha256': privacy.get('inventorySha256')})
+    source_privacy.validate(snapshot, pin=pin)
     plan = {'version': 1, 'gateId': 'l001-clang-lld',
             'tools': [{'name': name, 'argv': [name, '--version']}
                       for name in ('gcc', 'g++', 'clang', 'ld.lld', 'python3')],
-            'commands': [{'argv': [sys.executable, str(Path(__file__).resolve()), 'run',
+            'commands': [{'argv': ['/usr/bin/env', source_privacy.PIN + '=' + pin,
+                                  sys.executable, str(Path(__file__).resolve()), 'run',
                                   '--source-root', str(snapshot), '--workspace', str(workspace)],
                           'timeoutSeconds': 7200}],
             'artifacts': ['compiler.log', 'l001c', 'doctor.log', 'gcc-suite.log', 'clang-suite.log',
                           'gcc-native.jsonl', 'clang-native.jsonl', 'observations.json',
-                          'diagnostics.json', 'summary.json', 'commands.jsonl', 'matrix.tar.gz']}
+                          'diagnostics.json', 'summary.json', 'commands.jsonl', 'matrix.tar.gz',
+                          'source-privacy.json']}
     path = workspace / 'plan.json'
     path.write_text(json.dumps(plan, indent=2) + '\n')
     print(path)

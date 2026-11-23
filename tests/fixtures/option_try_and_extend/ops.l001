@@ -1,0 +1,129 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module ops;
+
+fn opt_add(a: Option<I64>, b: Option<I64>) -> Option<I64> {
+    let x: I64 = a?;
+    let y: I64 = b?;
+    return Some(x + y);
+}
+
+fn opt_owned_chain(flag: Bool) -> Option<Text> {
+    let local_guard: Text = std.text.concat(&"loc",&"al");
+    let first: Option<Text> = Some(std.text.concat(&"pre",&"-"));
+    let prefix: Text = first?;
+    let second: Option<Text> = if flag {
+        Some(std.text.concat(&"ok",&"!"))
+    } else {
+        None
+    };
+    let suffix: Text = second?;
+    let combined: Text = std.text.concat(&prefix,&suffix);
+    if std.text.byte_len(&local_guard) == 0 {
+        return None;
+    }
+    return Some(move combined);
+}
+
+fn opt_inflight_arg(a: Text, b: I64) -> I64 {
+    return std.num.to_i64_or_trap(std.text.byte_len(&a)) + b;
+}
+
+fn opt_inflight_none() -> Option<I64> {
+    let missing: Option<I64> = None;
+    let total: I64 = opt_inflight_arg(std.text.concat(&"in",&"flight"), missing?);
+    return Some(total);
+}
+
+fn check_option_try() -> I32 {
+    let sum: I64 = match opt_add(Some(10), Some(32)) {
+        Some(v) => v,
+        None => -1,
+    };
+    if sum != 42 {
+        return 1;
+    }
+    let none_sum: I64 = match opt_add(Some(10), None) {
+        Some(v) => v,
+        None => -7,
+    };
+    if none_sum != - 7 {
+        return 2;
+    }
+    let good_text: Text = match move opt_owned_chain(true) {
+        Some(s) => move s,
+        None => "bad",
+    };
+    if!std.text.equals(&good_text,&"pre-ok!") {
+        return 3;
+    }
+    let none_text: Bool = match move opt_owned_chain(false) {
+        Some(_s) => false,
+        None => true,
+    };
+    if!none_text {
+        return 4;
+    }
+    let inflight_is_none: Bool = match opt_inflight_none() {
+        Some(_v) => false,
+        None => true,
+    };
+    if!inflight_is_none {
+        return 5;
+    }
+    return 0;
+}
+
+fn check_array_extend() -> I32 {
+    // Copy element extend (U8 and I64), including empty source and empty destination.
+    var dst_u8: Array<U8> =[];
+    let src_u8: Array<U8> =[1, 2, 3];
+    let empty_u8: Array<U8> =[];
+    std.array.extend(&mut dst_u8,&empty_u8);
+    if std.array.len(&dst_u8) != 0 {
+        return 10;
+    }
+    std.array.extend(&mut dst_u8,&src_u8);
+    std.array.extend(&mut dst_u8,&src_u8);
+    if std.array.len(&dst_u8) != 6 || dst_u8[0] != 1 || dst_u8[3] != 1 || dst_u8[5] != 3 {
+        return 11;
+    }
+    // Owned element extend (Text) with mutation isolation.
+    var dst_t: Array<Text> =[std.text.concat(&"a",&"0")];
+    var src_t: Array<Text> =[std.text.concat(&"b",&"1"), std.text.concat(&"c",&"2")];
+    std.array.extend(&mut dst_t,&src_t);
+    src_t[0] = "mutated";
+    if std.array.len(&dst_t) != 3 ||!std.text.equals(&dst_t[0],&"a0") ||!std.text.equals(&dst_t[1],&"b1") ||!std.text.equals(&dst_t[2],&"c2") {
+        return 12;
+    }
+    // Nested owned Array<Array<Text>> extend.
+    var nested_dst: Array<Array<Text>> =[["x"]];
+    let nested_src: Array<Array<Text>> =[["y", "z"]];
+    std.array.extend(&mut nested_dst,&nested_src);
+    if std.array.len(&nested_dst) != 2 || std.array.len(&nested_dst[1]) != 2 ||!std.text.equals(&nested_dst[1][1],&"z") {
+        return 13;
+    }
+    // Cloneable Json handle Array<Json> extend.
+    var jdst: Array<Json> =[std.json.from_i64(7)];
+    let jsrc: Array<Json> =[std.json.from_text(&"hi"), std.json.from_bool(true)];
+    std.array.extend(&mut jdst,&jsrc);
+    if std.array.len(&jdst) != 3 {
+        return 14;
+    }
+    let got_hi: Text = match move std.json.as_text(&jdst[1]) {
+        Some(s) => move s,
+        None => "",
+    };
+    if!std.text.equals(&got_hi,&"hi") {
+        return 15;
+    }
+    return 0;
+}
+
+fn main() -> I32 {
+    let r1: I32 = check_option_try();
+    if r1 != 0 {
+        return r1;
+    }
+    return check_array_extend();
+}

@@ -93,7 +93,7 @@ source = pathlib.Path(sys.argv[3]).read_bytes()
 expected = {
     'negative_scalar': ('L001-TYPE-001', b'1', 4),
     'negative_record': ('L001-CHECK-001', b'Player { health: 10 }', 6),
-    'negative_array': ('L001-TYPE-001', b'Array<Text>', 4),
+    'negative_array': ('L001-OWN-001', b'Array', 4),
     'negative_error': ('L001-CHECK-001', b'outcome()', 6),
     'negative_enum': ('L001-CHECK-001',
                       b'match choice {\n        Choice.A => { return 0; },\n    }', 7),

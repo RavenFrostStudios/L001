@@ -1,0 +1,151 @@
+// L001 - Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.
+module std_text_slicing_ops;
+
+fn expect_byte(text: &Text, index: USize, expected: U8) -> Bool {
+    match std.text.byte_at(text, index) {
+        Some(b) => { return b == expected; },
+        None => { return false; },
+    }
+}
+
+fn expect_none_byte(text: &Text, index: USize) -> Bool {
+    match std.text.byte_at(text, index) {
+        Some(_) => { return false; },
+        None => { return true; },
+    }
+}
+
+fn expect_find(text: &Text, needle: U8, start: USize, expected: USize) -> Bool {
+    match std.text.find_byte(text, needle, start) {
+        Some(pos) => { return pos == expected; },
+        None => { return false; },
+    }
+}
+
+fn expect_not_found(text: &Text, needle: U8, start: USize) -> Bool {
+    match std.text.find_byte(text, needle, start) {
+        Some(_) => { return false; },
+        None => { return true; },
+    }
+}
+
+fn expect_slice_ok(text: &Text, start: USize, end: USize, expected: &Text) -> Bool {
+    let sliced: Result<Text, Utf8Error> = std.text.slice_utf8(text, start, end);
+    match move sliced {
+        Ok(value) => { return std.text.equals(&value, expected); },
+        Err(_) => { return false; },
+    }
+}
+
+fn expect_slice_err(text: &Text, start: USize, end: USize) -> Bool {
+    let sliced: Result<Text, Utf8Error> = std.text.slice_utf8(text, start, end);
+    match move sliced {
+        Ok(_) => { return false; },
+        Err(err) => {
+            match err {
+                Utf8Error.InvalidEncoding => { return true; },
+            }
+        },
+    }
+}
+
+fn extract_tsv_number(line: &Text) -> Result<I64, Utf8Error> {
+    let first_tab: Option<USize> = std.text.find_byte(line, 9, 0);
+    var p1: USize = 0;
+    match first_tab {
+        Some(i) => { p1 = i; },
+        None => { return Err(Utf8Error.InvalidEncoding); },
+    }
+    let second_tab: Option<USize> = std.text.find_byte(line, 9, p1 + 1);
+    var p2: USize = 0;
+    match second_tab {
+        Some(i) => { p2 = i; },
+        None => { return Err(Utf8Error.InvalidEncoding); },
+    }
+    let field: Text = std.text.slice_utf8(line, p1 + 1, p2)?;
+    match std.num.parse_i64(&field) {
+        Ok(n) => { return Ok(n); },
+        Err(_) => { return Err(Utf8Error.InvalidEncoding); },
+    }
+}
+
+fn main() -> I32 {
+    // 1. byte_at on empty, ASCII, 2-byte UTF-8 ("λ" = 0xCE 0xBB), 4-byte emoji ("🚀" = 0xF0 0x9F 0x9A 0x80), and embedded NUL
+    let empty: Text = "";
+    if !expect_none_byte(&empty, 0) { return 1; }
+    if !expect_none_byte(&empty, 999) { return 2; }
+
+    let sample: Text = "aλ\0🚀z";
+    // bytes: [0]=0x61('a'), [1]=0xCE, [2]=0xBB, [3]=0x00, [4]=0xF0, [5]=0x9F, [6]=0x9A, [7]=0x80, [8]=0x7A('z')
+    if std.text.byte_len(&sample) != 9 { return 3; }
+    if !expect_byte(&sample, 0, 97) { return 4; }
+    if !expect_byte(&sample, 1, 206) { return 5; }
+    if !expect_byte(&sample, 2, 187) { return 6; }
+    if !expect_byte(&sample, 3, 0) { return 7; }
+    if !expect_byte(&sample, 4, 240) { return 8; }
+    if !expect_byte(&sample, 7, 128) { return 9; }
+    if !expect_byte(&sample, 8, 122) { return 10; }
+    if !expect_none_byte(&sample, 9) { return 11; }
+    if !expect_none_byte(&sample, 100000) { return 12; }
+
+    // 2. to_bytes: independent owned copy + roundtrip + mutation isolation + empty zero-alloc
+    let empty_bytes: Array<U8> = std.text.to_bytes(&empty);
+    if std.array.len(&empty_bytes) != 0 { return 13; }
+    var raw: Array<U8> = std.text.to_bytes(&sample);
+    if std.array.len(&raw) != 9 { return 14; }
+    if raw[0] != 97 || raw[1] != 206 || raw[2] != 187 || raw[3] != 0 || raw[8] != 122 { return 15; }
+    let roundtrip: Result<Text, Utf8Error> = std.text.from_utf8(&raw);
+    match move roundtrip {
+        Ok(copy_text) => {
+            if !std.text.equals(&copy_text, &sample) { return 16; }
+        },
+        Err(_) => { return 17; },
+    }
+    raw[0] = 65;
+    // Mutating returned Array<U8> must never affect source Text.
+    if !expect_byte(&sample, 0, 97) { return 18; }
+
+    // 3. find_byte including embedded NUL, start offsets, and OOB start
+    if !expect_find(&sample, 97, 0, 0) { return 19; }
+    if !expect_not_found(&sample, 97, 1) { return 20; }
+    if !expect_find(&sample, 0, 0, 3) { return 21; }
+    if !expect_find(&sample, 0, 3, 3) { return 22; }
+    if !expect_not_found(&sample, 0, 4) { return 23; }
+    if !expect_find(&sample, 122, 4, 8) { return 24; }
+    if !expect_not_found(&sample, 122, 9) { return 25; }
+    if !expect_not_found(&sample, 122, 999) { return 26; }
+    if !expect_not_found(&empty, 0, 0) { return 27; }
+
+    // 4. slice_utf8 valid slices (empty, ASCII, multi-byte, embedded NUL, full)
+    if !expect_slice_ok(&empty, 0, 0, &"") { return 28; }
+    if !expect_slice_ok(&sample, 0, 0, &"") { return 29; }
+    if !expect_slice_ok(&sample, 9, 9, &"") { return 30; }
+    if !expect_slice_ok(&sample, 3, 3, &"") { return 31; }
+    if !expect_slice_ok(&sample, 1, 3, &"λ") { return 32; }
+    if !expect_slice_ok(&sample, 1, 4, &"λ\0") { return 33; }
+    if !expect_slice_ok(&sample, 4, 8, &"🚀") { return 34; }
+    if !expect_slice_ok(&sample, 0, 9, &sample) { return 35; }
+
+    // 5. slice_utf8 invalid slices (OOB, reversed, mid-2-byte, mid-4-byte, empty inside multi-byte!)
+    if !expect_slice_err(&empty, 0, 1) { return 36; }
+    if !expect_slice_err(&empty, 1, 1) { return 37; }
+    if !expect_slice_err(&sample, 4, 3) { return 38; }
+    if !expect_slice_err(&sample, 0, 10) { return 39; }
+    if !expect_slice_err(&sample, 10, 10) { return 40; }
+    if !expect_slice_err(&sample, 2, 3) { return 41; }
+    if !expect_slice_err(&sample, 1, 2) { return 42; }
+    if !expect_slice_err(&sample, 2, 2) { return 43; }
+    if !expect_slice_err(&sample, 5, 8) { return 44; }
+    if !expect_slice_err(&sample, 6, 8) { return 45; }
+    if !expect_slice_err(&sample, 7, 8) { return 46; }
+    if !expect_slice_err(&sample, 4, 7) { return 47; }
+    if !expect_slice_err(&sample, 6, 6) { return 48; }
+
+    // 6. Mini TSV parser exercising find_byte + slice_utf8 + '?' + parse_i64
+    let tsv: Text = "alpha\t-42\tλ\0z";
+    match extract_tsv_number(&tsv) {
+        Ok(n) => { if n != -42 { return 49; } },
+        Err(_) => { return 50; },
+    }
+    return 0;
+}

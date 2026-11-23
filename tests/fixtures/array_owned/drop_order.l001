@@ -1,0 +1,7 @@
+module drop_order;
+
+fn main() -> I32 {
+    var items: Array<Text> = ["one", "two", "three"];
+    items[1] = "TWO";
+    return 0;
+}

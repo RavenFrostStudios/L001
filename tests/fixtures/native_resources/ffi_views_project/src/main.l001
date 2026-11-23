@@ -1,0 +1,37 @@
+module main;
+
+extern "C" fn l001_test_dot_f64(a: &Array<F64>, b: &Array<F64>) -> F64 !{ffi};
+extern "C" fn l001_test_axpy_f64(alpha: F64, x: &Array<F64>, y: &mut Array<F64>) -> Unit !{ffi};
+extern "C" fn l001_test_sum_u8(bytes: &Array<U8>) -> U64 !{ffi};
+extern "C" fn l001_test_negate_i32(values: &mut Array<I32>) -> Unit !{ffi};
+
+fn main() -> I32 !{ffi} {
+    let x: Array<F64> = [1.0, 2.0, 3.0];
+    var y: Array<F64> = [4.0, 5.0, 6.0];
+    let dot: F64 = l001_test_dot_f64(&x, &y);
+    if dot != 32.0 { return 1; }
+
+    // Same root shared twice is legal.
+    let self_dot: F64 = l001_test_dot_f64(&x, &x);
+    if self_dot != 14.0 { return 2; }
+
+    // Mutable view mutates elements in place without touching capacity/length.
+    l001_test_axpy_f64(2.0, &x, &mut y);
+    if y[0] != 6.0 || y[1] != 9.0 || y[2] != 12.0 { return 3; }
+
+    // Temporary arrays live across the extern C call and are dropped right after.
+    let temp_dot: F64 = l001_test_dot_f64(&[2.0, 3.0], &[4.0, 5.0]);
+    if temp_dot != 23.0 { return 4; }
+
+    // Empty array view (length == 0).
+    let empty: Array<U8> = [];
+    if l001_test_sum_u8(&empty) != 0 { return 5; }
+    let bytes: Array<U8> = [10, 20, 30];
+    if l001_test_sum_u8(&bytes) != 60 { return 6; }
+
+    var ints: Array<I32> = [5, -7, 11];
+    l001_test_negate_i32(&mut ints);
+    if ints[0] != -5 || ints[1] != 7 || ints[2] != -11 { return 7; }
+
+    return 0;
+}

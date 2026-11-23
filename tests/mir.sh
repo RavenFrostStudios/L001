@@ -10,7 +10,7 @@ trap 'rm -rf "$test_dir"' EXIT
 c++ -std=c++20 -O2 -Wall -Wextra -Wpedantic \
     "$project_root/tests/mir.cpp" "$project_root/compiler/source.cpp" \
     "$project_root/compiler/lexer.cpp" "$project_root/compiler/parser.cpp" \
-    "$project_root/compiler/semantic.cpp" "$project_root/compiler/scalar.cpp" "$project_root/compiler/mir.cpp" "$project_root/compiler/manifest.cpp" \
+    "$project_root/compiler/semantic.cpp" "$project_root/compiler/scalar.cpp" "$project_root/compiler/mir.cpp" "$project_root/compiler/mir_lower.cpp" "$project_root/compiler/mir_verify.cpp" "$project_root/compiler/manifest.cpp" \
     -o "$test_dir/mir-tests"
 output="$("$test_dir/mir-tests")"
 [[ "$output" =~ L001_CASES=([1-9][0-9]*) ]] || { echo "$output" >&2; exit 1; }

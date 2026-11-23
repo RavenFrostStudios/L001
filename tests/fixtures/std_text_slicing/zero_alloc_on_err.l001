@@ -1,0 +1,21 @@
+// L001 - Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.
+module std_text_slicing_alloc_trace;
+
+fn main() -> I32 {
+    let sample: Text = "λ🚀";
+    // All invalid slices must return Err without allocating any Text storage!
+    let r1: Result<Text, Utf8Error> = std.text.slice_utf8(&sample, 1, 2);
+    let r2: Result<Text, Utf8Error> = std.text.slice_utf8(&sample, 1, 1);
+    let r3: Result<Text, Utf8Error> = std.text.slice_utf8(&sample, 4, 2);
+    let r4: Result<Text, Utf8Error> = std.text.slice_utf8(&sample, 0, 99);
+    std.discard_result(move r1, "invalid mid-char slice");
+    std.discard_result(move r2, "invalid empty mid-char slice");
+    std.discard_result(move r3, "reversed bounds");
+    std.discard_result(move r4, "out of bounds");
+
+    // Empty to_bytes must perform zero array heap allocation.
+    let empty: Text = "";
+    let empty_bytes: Array<U8> = std.text.to_bytes(&empty);
+    if std.array.len(&empty_bytes) != 0 { return 1; }
+    return 0;
+}

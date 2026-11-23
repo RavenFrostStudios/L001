@@ -1,0 +1,138 @@
+module nested_and_aggregates;
+
+record Entry {
+    label: Text,
+    tags: Array<Text>,
+    score: I32,
+}
+
+enum Value {
+    Empty,
+    Word(Text),
+    Pair(Text, Array<I32>),
+}
+
+fn fail_index(should_fail: Bool) -> Result<USize, I32> {
+    if should_fail {
+        return Err(42);
+    }
+    return Ok(0);
+}
+
+fn update_label_try(entries: &mut Array<Entry>, should_fail: Bool) -> Result<Unit, I32> {
+    entries[fail_index(should_fail)?].label = std.text.concat(&"new_", &"label");
+    return Ok(());
+}
+
+fn main() -> I32 {
+    // Nested Array<Array<I64>>
+    var grid: Array<Array<I64>> = [[1, 2], [3]];
+    std.array.push(&mut grid[0], 9);
+    grid[0][1] = 20;
+    if std.array.len(&grid[0]) != 3 { return 1; }
+    if grid[0][0] != 1 || grid[0][1] != 20 || grid[0][2] != 9 { return 2; }
+    if grid[1][0] != 3 { return 3; }
+
+    // Deep clone independence of nested arrays
+    var grid_copy: Array<Array<I64>> = std.array.clone(&grid);
+    grid_copy[0][0] = 999;
+    std.array.push(&mut grid_copy[1], 88);
+    if grid[0][0] != 1 { return 4; }
+    if std.array.len(&grid[1]) != 1 { return 5; }
+    if grid_copy[0][0] != 999 || grid_copy[1][1] != 88 { return 6; }
+
+    // Pop nested array
+    let popped_row: Option<Array<I64>> = std.array.pop(&mut grid_copy);
+    var row_sum: I64 = 0;
+    match move popped_row {
+        Some(row) => {
+            row_sum = row[0] + row[1];
+        },
+        None => {
+            return 7;
+        },
+    }
+    if row_sum != 91 { return 8; }
+
+    // Array<OwnedRecord>
+    var entries: Array<Entry> = [
+        Entry { label: "first", tags: ["a", "b"], score: 10 },
+        Entry { label: "second", tags: ["c"], score: 20 },
+    ];
+    if entries[0].score != 10 || entries[1].score != 20 { return 9; }
+    if !std.text.equals(&entries[0].label, &"first") { return 10; }
+
+    std.array.push(&mut entries[0].tags, "d");
+    if std.array.len(&entries[0].tags) != 3 { return 11; }
+    entries[0].label = std.text.concat(&entries[0].label, &"_v2");
+    if !std.text.equals(&entries[0].label, &"first_v2") { return 12; }
+
+    // Field assignment with ? early exit must drop RHS cleanly without leaking.
+    let fail_res: Result<Unit, I32> = update_label_try(&mut entries, true);
+    var saw_err: I32 = 0;
+    match move fail_res {
+        Ok(_u) => { return 13; },
+        Err(c) => { saw_err = c; },
+    }
+    if saw_err != 42 { return 14; }
+    if !std.text.equals(&entries[0].label, &"first_v2") { return 15; }
+
+    let ok_res: Result<Unit, I32> = update_label_try(&mut entries, false);
+    match move ok_res {
+        Ok(_u) => {},
+        Err(_c) => { return 16; },
+    }
+    if !std.text.equals(&entries[0].label, &"new_label") { return 17; }
+
+    // Deep clone independence of Array<Entry>
+    var entries_copy: Array<Entry> = std.array.clone(&entries);
+    entries_copy[0].label = "mutated";
+    entries_copy[0].tags[0] = "Z";
+    if !std.text.equals(&entries[0].label, &"new_label") { return 18; }
+    if !std.text.equals(&entries[0].tags[0], &"a") { return 19; }
+
+    // Temporary Array<Entry> Copy field read
+    if [Entry { label: "tmp", tags: ["x"], score: 77 }][0].score != 77 { return 20; }
+
+    // Array<OwnedEnum> and Array<Option<Text>>
+    var vals: Array<Value> = [
+        Value.Empty,
+        Value.Word("hi"),
+        Value.Pair("nums", [4, 5]),
+    ];
+    var vals_copy: Array<Value> = std.array.clone(&vals);
+    vals[1] = Value.Word("replaced");
+    let popped_val: Option<Value> = std.array.pop(&mut vals_copy);
+    var pair_ok: Bool = false;
+    match move popped_val {
+        Some(v) => {
+            match move v {
+                Value.Empty => { pair_ok = false; },
+                Value.Word(_w) => { pair_ok = false; },
+                Value.Pair(name, nums) => {
+                    pair_ok = std.text.equals(&name, &"nums") && nums[0] == 4 && nums[1] == 5;
+                },
+            }
+        },
+        None => { pair_ok = false; },
+    }
+    if !pair_ok { return 21; }
+
+    var opts: Array<Option<Text>> = [Some("opt1"), None];
+    opts[1] = Some("opt2");
+    var opts_copy: Array<Option<Text>> = std.array.clone(&opts);
+    let last_opt: Option<Option<Text>> = std.array.pop(&mut opts_copy);
+    var opt_ok: Bool = false;
+    match move last_opt {
+        Some(inner) => {
+            match move inner {
+                Some(s) => { opt_ok = std.text.equals(&s, &"opt2"); },
+                None => { opt_ok = false; },
+            }
+        },
+        None => { opt_ok = false; },
+    }
+    if !opt_ok { return 22; }
+
+    return 0;
+}

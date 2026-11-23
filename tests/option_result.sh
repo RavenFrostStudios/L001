@@ -146,8 +146,8 @@ expect_error 'L001-UNSUPPORTED' 'fn main() -> I32 {
     let value: Option<Unknown> = None; return 0; }'
 expect_error 'borrow type cannot be stored in a generic payload' 'fn main() -> I32 {
     let value: Option<&Text> = None; return 0; }'
-expect_error 'Array element type must be Copy' 'fn main() -> I32 {
-    let value: Result<I32, Array<Text>> = Ok(1); return 0; }'
+expect_error 'borrow type cannot be stored in a generic payload' 'fn main() -> I32 {
+    let value: Result<I32, Array<&Text>> = Ok(1); return 0; }'
 expect_error "constructor 'Ok' is not a variant of Option<I32>" 'fn main() -> I32 {
     let value: Option<I32> = Ok(1); return 0; }'
 expect_error "constructor 'Some' is not a variant of Result<I32,Bool>" 'fn main() -> I32 {

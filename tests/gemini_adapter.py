@@ -3,6 +3,7 @@
 # Copyright (c) 2026 RavenFrostStudios.
 """Offline provider transport fixtures only; never a real-agent evidence gate."""
 from copy import deepcopy
+from datetime import date
 import hashlib
 import json
 import os
@@ -63,6 +64,15 @@ class AdapterTests(unittest.TestCase):
         no_network = patch("urllib.request.OpenerDirector.open", side_effect=AssertionError("offline suite attempted network"))
         no_network.start()
         self.addCleanup(no_network.stop)
+        # Pin wall-clock date for offline fixtures to the historical 2026-10-12 review date;
+        # production gemini_adapter.PRICING_UNTIL remains unchanged and rejects live expired runs.
+        class FixedDate(date):
+            @classmethod
+            def today(cls):
+                return cls(2026, 10, 12)
+        fixed_date = patch.object(adapter, "date", FixedDate)
+        fixed_date.start()
+        self.addCleanup(fixed_date.stop)
 
     def execute(self):
         return adapter.execute(self.request, self.state, KEY, self.transport)
@@ -369,6 +379,16 @@ class AdapterTests(unittest.TestCase):
             with self.assertRaises(adapter.AdapterError):
                 pilot.prepare(ROOT / "build/unused-key-fixture", Path(sys.executable), True,
                               True, self.base / "absent", "scalar_checked_edges")
+
+    def test_expired_pricing_review_rejects(self):
+        class ExpiredDate(date):
+            @classmethod
+            def today(cls):
+                return cls(2027, 1, 1)
+        with patch.object(adapter, "date", ExpiredDate):
+            with self.assertRaisesRegex(adapter.AdapterError, "reviewed pricing expired"):
+                self.execute()
+        self.assertEqual(self.transport.calls, [])
 
 
 if __name__ == "__main__":

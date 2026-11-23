@@ -23,6 +23,7 @@ import sys
 import time
 
 import doc_support
+import source_privacy
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -88,6 +89,10 @@ def snapshot_inputs(root=ROOT):
     # Link assertions consume these retained files even though other build output
     # is intentionally excluded from source freshness.
     result.update(doc_support.collect(root)["files"])
+    identity = root / source_privacy.IDENTITY
+    if identity.exists() or identity.is_symlink():
+        require(identity.is_file() and not identity.is_symlink(), "invalid source snapshot identity file")
+        result[source_privacy.IDENTITY] = sha_file(identity)
     require(any(name.startswith("compiler/") for name in result),
             "compiler inputs are missing")
     require("tests/all.sh" in result, "aggregate script is missing")
@@ -95,9 +100,12 @@ def snapshot_inputs(root=ROOT):
 
 
 def environment():
-    return {"platform": platform.platform(), "system": platform.system(),
+    result = {"platform": platform.platform(), "system": platform.system(),
             "machine": platform.machine(), "python": platform.python_version(),
             "variables": dict(ENVIRONMENT), "compiler_override_removed": True}
+    if source_privacy.PIN in os.environ:
+        result["variables"][source_privacy.PIN] = os.environ[source_privacy.PIN]
+    return result
 
 
 def clean_env():
@@ -105,6 +113,10 @@ def clean_env():
     result = {key: value for key, value in os.environ.items()
               if not key.startswith("L001_") and key not in ("BASH_ENV", "ENV")}
     result.update(ENVIRONMENT)
+    if source_privacy.PIN in os.environ:
+        pin = os.environ[source_privacy.PIN]
+        require(re.fullmatch(r"[0-9a-f]{64}", pin) is not None, "invalid source snapshot pin")
+        result[source_privacy.PIN] = pin
     return result
 
 

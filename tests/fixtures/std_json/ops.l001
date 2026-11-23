@@ -1,0 +1,282 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module ops;
+
+fn check_parse_and_extract() -> Result<I32, JsonError> {
+    let raw: Text = " { \"name\": \"L001\\n\\t\\\"ok\\\"\", \"rocket\": \"\\uD83D\\uDE80\", \"max_i64\": 9223372036854775807, \"min_i64\": -9223372036854775808, \"pi\": 3.25, \"flag\": true, \"empty\": null, \"arr\": [1, \"two\", false], \"dup\": 1, \"dup\": 2 } ";
+    let doc: Json = std.json.parse(&raw)?;
+    let is_obj: Bool = match std.json.kind(&doc) {
+        JsonKind.Object => true,
+        JsonKind.Null => false,
+        JsonKind.Boolean => false,
+        JsonKind.Number => false,
+        JsonKind.String => false,
+        JsonKind.List => false,
+    };
+    if!is_obj || std.json.len(&doc) != 9 {
+        return Ok(1);
+    }
+    // Verify deterministic insertion order with duplicate key overwritten in place.
+    let ks: Array<Text> = std.json.keys(&doc);
+    if std.array.len(&ks) != 9 ||!std.text.equals(&ks[0],&"name") ||!std.text.equals(&ks[8],&"dup") {
+        return Ok(2);
+    }
+    // String escape & surrogate pair decoding.
+    let name_val: Json = match move std.json.get_key(&doc,&"name") {
+        Some(v) => move v,
+        None => std.json.null(),
+    };
+    let name_str: Text = match move std.json.as_text(&name_val) {
+        Some(s) => move s,
+        None => "bad",
+    };
+    if!std.text.equals(&name_str,&"L001\n\t\"ok\"") {
+        return Ok(4);
+    }
+    let rocket_val: Json = match move std.json.get_key(&doc,&"rocket") {
+        Some(v) => move v,
+        None => std.json.null(),
+    };
+    let rocket_str: Text = match move std.json.as_text(&rocket_val) {
+        Some(s) => move s,
+        None => "",
+    };
+    if std.text.byte_len(&rocket_str) != 4 {
+        return Ok(5);
+    }
+    // Exact INT64_MAX and INT64_MIN preservation.
+    let max_j: Json = match move std.json.get_key(&doc,&"max_i64") {
+        Some(v) => move v,
+        None => std.json.null(),
+    };
+    let max_v: I64 = match std.json.as_i64(&max_j) {
+        Some(n) => n,
+        None => 0,
+    };
+    if max_v != 9223372036854775807 {
+        return Ok(6);
+    }
+    let min_j: Json = match move std.json.get_key(&doc,&"min_i64") {
+        Some(v) => move v,
+        None => std.json.null(),
+    };
+    let min_v: I64 = match std.json.as_i64(&min_j) {
+        Some(n) => n,
+        None => 0,
+    };
+    if min_v != - 9223372036854775808 {
+        return Ok(7);
+    }
+    // Float number has as_f64 = Some(3.25) and as_i64 = None.
+    let pi_j: Json = match move std.json.get_key(&doc,&"pi") {
+        Some(v) => move v,
+        None => std.json.null(),
+    };
+    let pi_int_none: Bool = match std.json.as_i64(&pi_j) {
+        Some(_n) => false,
+        None => true,
+    };
+    let pi_f: F64 = match std.json.as_f64(&pi_j) {
+        Some(f) => f,
+        None => 0.0,
+    };
+    if!pi_int_none || pi_f != 3.25 {
+        return Ok(8);
+    }
+    // Duplicate key overwritten to 2.
+    let dup_j: Json = match move std.json.get_key(&doc,&"dup") {
+        Some(v) => move v,
+        None => std.json.null(),
+    };
+    let dup_v: I64 = match std.json.as_i64(&dup_j) {
+        Some(n) => n,
+        None => 0,
+    };
+    if dup_v != 2 {
+        return Ok(9);
+    }
+    // Array indexing & out-of-bounds None.
+    let arr_j: Json = match move std.json.get_key(&doc,&"arr") {
+        Some(v) => move v,
+        None => std.json.null(),
+    };
+    if std.json.len(&arr_j) != 3 {
+        return Ok(10);
+    }
+    let elem1: Json = match move std.json.get_index(&arr_j, 1) {
+        Some(v) => move v,
+        None => std.json.null(),
+    };
+    let elem1_s: Text = match move std.json.as_text(&elem1) {
+        Some(s) => move s,
+        None => "",
+    };
+    if!std.text.equals(&elem1_s,&"two") {
+        return Ok(11);
+    }
+    let oob_none: Bool = match move std.json.get_index(&arr_j, 99) {
+        Some(_v) => false,
+        None => true,
+    };
+    if!oob_none {
+        return Ok(12);
+    }
+    // Deterministic stringify round-trip.
+    let s1: Text = std.json.stringify(&doc);
+    let doc2: Json = std.json.parse(&s1)?;
+    let s2: Text = std.json.stringify(&doc2);
+    if!std.text.equals(&s1,&s2) {
+        return Ok(13);
+    }
+    return Ok(0);
+}
+
+fn check_builders_and_interop() -> Result<I32, JsonError> {
+    var items: Array<Json> =[];
+    std.array.push(&mut items, std.json.null());
+    std.array.push(&mut items, std.json.from_bool(true));
+    std.array.push(&mut items, std.json.from_i64(-42));
+    let f_node: Json = std.json.from_f64(1.5)?;
+    std.array.push(&mut items, move f_node);
+    std.array.push(&mut items, std.json.from_text(&"hi"));
+    let jarr: Json = std.json.from_array(move items);
+    var obj_map: Map<Text,
+    Json> = std.map.new();
+    let _p1: Option<Json> = std.map.insert(&mut obj_map, "b", std.json.from_i64(2));
+    let _p2: Option<Json> = std.map.insert(&mut obj_map, "a", move jarr);
+    let jobj: Json = std.json.from_object(move obj_map);
+    let serialized: Text = std.json.stringify(&jobj);
+    if!std.text.equals(&serialized,&"{\"b\":2,\"a\":[null,true,-42,1.5,\"hi\"]}") {
+        return Ok(20);
+    }
+    // Clone & to_object / to_array round-trip.
+    let cloned: Json = std.json.clone(&jobj);
+    let back_map: Map<Text,
+    Json> = match move std.json.to_object(&cloned) {
+        Some(m) => move m,
+        None => std.map.new(),
+    };
+    if std.map.len(&back_map) != 2 {
+        return Ok(21);
+    }
+    let back_keys: Array<Text> = std.map.keys(&back_map);
+    if!std.text.equals(&back_keys[0],&"b") ||!std.text.equals(&back_keys[1],&"a") {
+        return Ok(22);
+    }
+    let a_val: Json = match move std.map.get(&back_map,&"a") {
+        Some(v) => move v,
+        None => std.json.null(),
+    };
+    let back_arr: Array<Json> = match move std.json.to_array(&a_val) {
+        Some(arr) => move arr,
+        None =>[],
+    };
+    if std.array.len(&back_arr) != 5 {
+        return Ok(23);
+    }
+    let elem2_i64: I64 = match std.json.as_i64(&back_arr[2]) {
+        Some(n) => n,
+        None => 0,
+    };
+    if elem2_i64 != - 42 {
+        return Ok(24);
+    }
+    // Non-finite F64 rejected by from_f64.
+    let inf_val: F64 = 1.0 / 0.0;
+    let inf_err: Bool = match move std.json.from_f64(inf_val) {
+        Ok(_j) => false,
+        Err(e) => match e {
+            JsonError.InvalidNumber => true,
+            _ => false,
+        },
+    };
+    if!inf_err {
+        return Ok(25);
+    }
+    return Ok(0);
+}
+
+fn expect_parse_err(input: &Text, expected_tag: I32) -> Bool {
+    return match move std.json.parse(input) {
+        Ok(_v) => false,
+        Err(e) => match e {
+            JsonError.InvalidSyntax => expected_tag == 0,
+            JsonError.UnexpectedEof => expected_tag == 1,
+            JsonError.InvalidNumber => expected_tag == 2,
+            JsonError.InvalidEscape => expected_tag == 3,
+            JsonError.DepthLimitExceeded => expected_tag == 4,
+            JsonError.TrailingTokens => expected_tag == 5,
+            JsonError.OutOfMemory => expected_tag == 6,
+        },
+    };
+}
+
+fn check_adversarial_inputs() -> I32 {
+    if!expect_parse_err(&"", 1) {
+        return 30;
+    }
+    if!expect_parse_err(&"   ", 1) {
+        return 31;
+    }
+    if!expect_parse_err(&"[1, 2,]", 0) {
+        return 32;
+    }
+    if!expect_parse_err(&"{\"a\": 1,}", 0) {
+        return 33;
+    }
+    if!expect_parse_err(&"01", 2) {
+        return 34;
+    }
+    if!expect_parse_err(&"1.", 2) {
+        return 35;
+    }
+    if!expect_parse_err(&"1e400", 2) {
+        return 36;
+    }
+    if!expect_parse_err(&"\"\\x41\"", 3) {
+        return 37;
+    }
+    if!expect_parse_err(&"\"\\uD800\"", 3) {
+        return 38;
+    }
+    if!expect_parse_err(&"\"\\uDC00\"", 3) {
+        return 39;
+    }
+    if!expect_parse_err(&"true false", 5) {
+        return 40;
+    }
+    // Depth 65 exceeds limit 64.
+    var deep: Text = "";
+    var d: I32 = 0;
+    while d < 65 {
+        deep = std.text.concat(&deep,&"[");
+        d = d + 1;
+    }
+    var d2: I32 = 0;
+    while d2 < 65 {
+        deep = std.text.concat(&deep,&"]");
+        d2 = d2 + 1;
+    }
+    if!expect_parse_err(&deep, 4) {
+        return 41;
+    }
+    return 0;
+}
+
+fn main() -> I32 {
+    let r1: I32 = match check_parse_and_extract() {
+        Ok(c) => c,
+        Err(_e) => 91,
+    };
+    if r1 != 0 {
+        return r1;
+    }
+    let r2: I32 = match check_builders_and_interop() {
+        Ok(c) => c,
+        Err(_e) => 92,
+    };
+    if r2 != 0 {
+        return r2;
+    }
+    return check_adversarial_inputs();
+}

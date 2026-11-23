@@ -29,6 +29,20 @@ PRODUCTION = ("compiler", "schemas", "CMakeLists.txt", "CMakePresets.json")
 CLANG_INPUTS = ("compiler", "tests", "examples", "schemas", "benchmarks", "docs", ".github",
                 "CMakeLists.txt", "CMakePresets.json", ".gitignore", "NOTICE", "README.md",
                 "RFS_AI_Language_Codex_Astra_Design_v0_1.md", "experiments/seed-compiler")
+SELECTED_INPUTS = {
+    "l001-cmake-gcc": (),
+    "l001-m2-sanitizers": (
+        "tests/external/sanitizer_matrix.py", "tests/m2_matrix.sh",
+        "tests/build_compiler.sh", "tests/native_cc.sh", "tests/fixtures/m2_matrix",
+        "tests/fixtures/cleanup", "tests/fixtures/text_runtime", "tests/fixtures/array_runtime",
+        "tests/fixtures/question_mark"),
+    "l001-runtime-measurements": (
+        "benchmarks/runtime", "tests/external/runtime_measurements.py",
+        "tests/build_compiler.sh", "tests/native_cc.sh"),
+}
+PLAN_NAMES = {"l001-cmake-gcc": "cmake-gcc.plan.json",
+              "l001-m2-sanitizers": "m2-sanitizers.plan.json",
+              "l001-runtime-measurements": "runtime-measurements.plan.json"}
 
 
 class ReconciliationError(ValueError):
@@ -90,6 +104,15 @@ def compare_inputs(root, snapshot, names):
 def clang_inputs(root):
     return {name: value for name, value in file_map(root, CLANG_INPUTS).items()
             if not name.startswith("docs/evidence/")}
+
+
+def required_gate_inputs(root, gate):
+    """The same source selection is used for impact planning and gate validation."""
+    require(gate in LOCAL_GATES, "unknown current-snapshot gate: " + gate)
+    if gate == "l001-clang-lld":
+        return clang_inputs(root)
+    return file_map(root, (*PRODUCTION, *SELECTED_INPUTS[gate],
+                           "tests/external/" + PLAN_NAMES[gate]))
 
 
 def validate_input_snapshot(record, snapshot, selected):
@@ -233,6 +256,17 @@ def validate_clang(workspace, root):
     origin = workspace / "source/snapshot-origin.json"
     if origin.exists():
         expected_hashes["snapshot-origin.json"] = digest(origin)
+    identity = workspace / "source/source-snapshot-v1.json"
+    if identity.exists():
+        import source_privacy
+        privacy = read(workspace / "source-privacy.json")
+        require(source_privacy.validate(workspace / "source", pin=privacy.get("identitySha256")) == privacy
+                and summary.get("sourcePrivacy") == privacy, "Clang source privacy binding mismatch")
+        parent = source_privacy.validate(root)
+        if parent["kind"] == "frozen-source":
+            require(read(identity)["origin"].get("parentIdentitySha256") == parent["identitySha256"],
+                    "Clang snapshot does not derive from reviewed parent")
+        expected_hashes[source_privacy.IDENTITY] = digest(identity)
     validate_complete_hashes(summary.get("sourceHashes"), expected_hashes)
     return {"suitesPerBackend": len(suites), "checksPerBackend": sum(counts["gcc"].values()),
             "matrixCases": len(observations) * 4, "diagnosticCases": len(diagnostics)}
@@ -243,12 +277,11 @@ def validate_current_gate(gate, record, root, snapshot):
     expected_snapshot = workspace / "source" if gate == "l001-clang-lld" else workspace
     require(snapshot == expected_snapshot, "gate snapshot is not its recorded workspace")
     production = compare_inputs(root, snapshot, PRODUCTION)
-    selected = dict(production)
+    selected = required_gate_inputs(root, gate)
+    require(selected == required_gate_inputs(snapshot, gate),
+            "current required inputs differ from gate snapshot: " + gate)
     if gate != "l001-clang-lld":
-        plan_names = {"l001-cmake-gcc": "cmake-gcc.plan.json",
-                      "l001-m2-sanitizers": "m2-sanitizers.plan.json",
-                      "l001-runtime-measurements": "runtime-measurements.plan.json"}
-        plan = read(root / "tests/external" / plan_names[gate])
+        plan = read(root / "tests/external" / PLAN_NAMES[gate])
         require(record.get("plannedCommands") == [item["argv"] for item in plan["commands"]] and
                 record.get("plannedArtifacts") == plan["artifacts"] + ["source-inputs-v1.json"] and
                 [(item.get("name"), item.get("argv")) for item in record.get("toolVersions", [])] ==
@@ -256,20 +289,14 @@ def validate_current_gate(gate, record, root, snapshot):
                 "gate evidence omitted or changed a required command, artifact or tool probe")
     if gate == "l001-clang-lld":
         import doc_support
-        selected = clang_inputs(root)
-        require(selected == clang_inputs(snapshot), "Clang tested inputs differ from current tree")
         selected[doc_support.MANIFEST] = digest(snapshot / doc_support.MANIFEST)
+        if (snapshot / "source-snapshot-v1.json").exists():
+            selected["source-snapshot-v1.json"] = digest(snapshot / "source-snapshot-v1.json")
         detail = validate_clang(workspace, root)
     elif gate == "l001-m2-sanitizers":
-        selected.update(compare_inputs(root, snapshot, ("tests/external/sanitizer_matrix.py", "tests/m2_matrix.sh",
-            "tests/build_compiler.sh", "tests/native_cc.sh", "tests/fixtures/m2_matrix",
-            "tests/fixtures/cleanup", "tests/fixtures/text_runtime", "tests/fixtures/array_runtime",
-            "tests/fixtures/question_mark")))
         detail = validate_sanitizers(workspace, root)
     elif gate == "l001-runtime-measurements":
         import runtime_measurements as runtime
-        selected.update(compare_inputs(root, snapshot, ("benchmarks/runtime", "tests/external/runtime_measurements.py",
-                                       "tests/build_compiler.sh", "tests/native_cc.sh")))
         report = runtime.validate_existing(workspace)
         detail = {"workloads": len({item["workload"] for item in report["cases"]}),
                   "samples": report["sampleCount"], "resultClass": report["resultClass"]}

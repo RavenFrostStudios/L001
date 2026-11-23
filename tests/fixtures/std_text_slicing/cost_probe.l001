@@ -1,0 +1,30 @@
+// L001 - Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.
+module std_text_slicing_cost;
+
+fn inspect_only(s: &Text) -> USize {
+    match std.text.find_byte(s, 9, 0) {
+        Some(pos) => {
+            match std.text.byte_at(s, pos) {
+                Some(_) => { return pos; },
+                None => { return 0; },
+            }
+        },
+        None => { return std.text.byte_len(s); },
+    }
+}
+
+fn allocating_slice(s: &Text) -> Result<Text, Utf8Error> {
+    let bytes: Array<U8> = std.text.to_bytes(s);
+    if std.array.len(&bytes) == 0 {
+        return std.text.slice_utf8(s, 0, 0);
+    }
+    return std.text.slice_utf8(s, 0, std.array.len(&bytes));
+}
+
+fn main() -> I32 {
+    let sample: Text = "hi\tthere";
+    let _p: USize = inspect_only(&sample);
+    let r: Result<Text, Utf8Error> = allocating_slice(&sample);
+    std.discard_result(move r, "cost fixture");
+    return 0;
+}

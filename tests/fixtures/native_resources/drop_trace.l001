@@ -1,0 +1,39 @@
+module drop_trace;
+
+fn fail_after_open(path: &Text) -> Result<Unit, IoError> !{io} {
+    let _opened: File = std.fs.open_read(path)?;
+    let _fail: File = std.fs.open_read(&"/nonexistent/l001/trigger_err.bin")?;
+    return Ok(());
+}
+
+fn run(path: &Text) -> Result<I32, IoError> !{io} {
+    // 1. Explicit consuming close -> resource_close:file (no double drop).
+    let f1: File = std.fs.open_write(path)?;
+    std.fs.close(move f1)?;
+
+    // 2. Scope exit automatic drop -> resource_drop:file.
+    {
+        let _f2: File = std.fs.open_read(path)?;
+    }
+
+    // 3. Early ? exit automatic drop -> resource_drop:file.
+    let err_res: Result<Unit, IoError> = fail_after_open(path);
+    match move err_res {
+        Ok(_u) => { return Ok(1); },
+        Err(_e) => { return Ok(0); },
+    }
+}
+
+fn main() -> I32 !{io} {
+    let arg: Option<Text> = std.process.arg(0);
+    var path: Text = "";
+    match move arg {
+        Some(p) => { path = move p; },
+        None => { return 2; },
+    }
+    let res: Result<I32, IoError> = run(&path);
+    match move res {
+        Ok(code) => { return code; },
+        Err(_e) => { return 3; },
+    }
+}

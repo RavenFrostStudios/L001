@@ -22,7 +22,7 @@ DEFAULT_MANIFEST = ROOT / "docs/evidence/gates-v1.json"
 DEFAULT_CATALOG = ROOT / "tests/external/gates-v1.json"
 CAPTURE_LIMIT = 8192
 ENV_KEYS = ("CI", "CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
-            "CMAKE_BUILD_PARALLEL_LEVEL", "L001_TEST_CC")
+            "CMAKE_BUILD_PARALLEL_LEVEL", "L001_TEST_CC", "L001_SOURCE_SNAPSHOT_SHA256")
 INPUT_SNAPSHOT_ARTIFACT = "source-inputs-v1.json"
 
 
@@ -47,7 +47,8 @@ def input_files(root):
                 if path.is_file():
                     paths.add(path)
     for name in ("CMakeLists.txt", "CMakePresets.json", "README.md", "NOTICE", ".gitignore",
-                 "RFS_AI_Language_Codex_Astra_Design_v0_1.md", "doc-support-inputs-v1.json"):
+                 "RFS_AI_Language_Codex_Astra_Design_v0_1.md", "doc-support-inputs-v1.json",
+                 "source-snapshot-v1.json"):
         path = root / name
         if path.is_file():
             require(not path.is_symlink(), "source input is a symlink")

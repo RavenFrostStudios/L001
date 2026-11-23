@@ -3,16 +3,17 @@
   "selectedBackend": [
     "tests/m0.sh", "tests/mir.sh", "tests/scalar.sh", "tests/integer.sh",
     "tests/float.sh", "tests/bindings.sh", "tests/conditionals.sh", "tests/loops.sh",
-    "tests/match_const.sh", "tests/m1_gate.sh", "tests/records.sh", "tests/enums.sh",
+    "tests/match_const.sh", "tests/match_expr.sh", "tests/m1_gate.sh", "tests/records.sh", "tests/enums.sh",
     "tests/option_result.sh", "tests/moves.sh", "tests/borrows.sh", "tests/cleanup.sh",
-    "tests/text_runtime.sh", "tests/array_runtime.sh", "tests/question_mark.sh",
+    "tests/text_runtime.sh", "tests/array_runtime.sh", "tests/array_owned.sh", "tests/map_runtime.sh", "tests/std_json.sh", "tests/question_mark.sh", "tests/option_try_and_extend.sh",
     "tests/m2_matrix.sh", "tests/layout.sh", "tests/modules.sh", "tests/effects.sh",
     "tests/module_backend.sh", "tests/driver.sh", "tests/std_num.sh", "tests/std_array.sh",
-    "tests/std_text.sh", "tests/console_process.sh", "tests/filesystem.sh", "tests/c_ffi.sh",
+    "tests/std_text.sh", "tests/std_text_slicing.sh", "tests/console_process.sh", "tests/filesystem.sh", "tests/c_ffi.sh", "tests/native_resources.sh", "tests/tensor_autodiff.sh", "tests/model_cpu.sh", "tests/jsonl_metrics.sh",
     "tests/m3_integration.sh", "tests/json_diagnostics.sh", "tests/symbol_metadata.sh",
     "tests/invalidation.sh", "tests/conformance.sh", "tests/differential_fuzz.sh",
     "tests/agent_harness.sh", "tests/seed_compiler.sh", "tests/asset_audit.sh",
-    "tests/local_packages.sh", "tests/library_check.sh", "tests/numeric_consistency.sh"
+    "tests/local_packages.sh", "tests/library_check.sh", "tests/numeric_consistency.sh",
+    "tests/app_differential.sh", "tests/app_deployment.sh"
   ],
   "fixedGccProtocol": [
     "tests/gemini_adapter.sh", "tests/xai_adapter.sh", "tests/agent_comparison.sh",
@@ -26,6 +27,11 @@
     "tests/local_handoff.sh", "tests/external_evidence.sh", "tests/external_cmake.sh",
     "tests/external_ci.sh", "tests/external_sanitizer.sh", "tests/external_runtime_measurements.sh",
     "tests/external_clang.sh", "tests/external_windows.sh", "tests/constant_tools.sh",
-    "tests/external_local_suite.sh", "tests/external_reconciliation.sh"
+    "tests/external_local_suite.sh", "tests/external_reconciliation.sh",
+    "tests/external_input_impact.sh",
+    "tests/app_reference.sh", "tests/app_measurement_contract.sh",
+    "tests/model_evidence_schema.sh", "tests/model_independent_oracle.sh",
+    "tests/model_gradient_protocol.sh", "tests/model_checkpoint_receipts.sh",
+    "tests/model_workflow_runner.sh", "tests/model_handoff.sh"
   ]
 }

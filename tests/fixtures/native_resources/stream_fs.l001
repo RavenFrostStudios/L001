@@ -1,0 +1,116 @@
+module stream_fs;
+
+record StreamBox {
+    handle: File,
+    tag: I32,
+}
+
+fn write_and_read(path: &Text) -> Result<I32, IoError> !{io} {
+    var out: File = std.fs.open_write(path)?;
+    let part1: Array<U8> = [65, 66, 0, 67, 68];
+    let part2: Array<U8> = [69, 70, 71, 72, 73, 74];
+    let n1: USize = std.fs.write_chunk(&mut out, &part1)?;
+    let n2: USize = std.fs.write_chunk(&mut out, &part2)?;
+    if n1 != 5 || n2 != 6 { return Ok(1); }
+    let empty_write: Array<U8> = [];
+    let n0: USize = std.fs.write_chunk(&mut out, &empty_write)?;
+    if n0 != 0 { return Ok(2); }
+    // Reading from a write-only handle must fail with IoError, not crash.
+    let bad_read: Result<Array<U8>, IoError> = std.fs.read_chunk(&mut out, 4);
+    var bad_read_err: Bool = false;
+    match move bad_read {
+        Ok(_b) => { bad_read_err = false; },
+        Err(e) => { bad_read_err = e.code != 0; },
+    }
+    if !bad_read_err { return Ok(3); }
+    std.fs.flush(&mut out)?;
+    std.fs.close(move out)?;
+
+    var inp: File = std.fs.open_read(path)?;
+    // Writing to a read-only handle must fail with IoError.
+    let bad_write: Result<USize, IoError> = std.fs.write_chunk(&mut inp, &part1);
+    var bad_write_err: Bool = false;
+    match move bad_write {
+        Ok(_n) => { bad_write_err = false; },
+        Err(e) => { bad_write_err = e.code != 0; },
+    }
+    if !bad_write_err { return Ok(4); }
+
+    // Zero-byte read returns empty Ok([]) without advancing EOF.
+    let zero_chunk: Array<U8> = std.fs.read_chunk(&mut inp, 0)?;
+    if std.array.len(&zero_chunk) != 0 { return Ok(5); }
+
+    // Read in 4-byte chunks until EOF (empty chunk).
+    var collected: Array<U8> = [];
+    var chunks: I32 = 0;
+    while true {
+        let chunk: Array<U8> = std.fs.read_chunk(&mut inp, 4)?;
+        let len: USize = std.array.len(&chunk);
+        if len == 0 { break; }
+        chunks = chunks + 1;
+        for i in 0..len {
+            std.array.push(&mut collected, chunk[i]);
+        }
+    }
+    if chunks != 3 { return Ok(6); }
+    if std.array.len(&collected) != 11 { return Ok(7); }
+    if collected[0] != 65 || collected[2] != 0 || collected[10] != 74 { return Ok(8); }
+
+    // Flush on read handle is a safe no-op; close consumes inp.
+    std.fs.flush(&mut inp)?;
+    std.fs.close(move inp)?;
+
+    // Store owned File inside record and Array<File>; automatic drop on scope exit.
+    let f_box: File = std.fs.open_read(path)?;
+    let boxed: StreamBox = StreamBox { handle: move f_box, tag: 9 };
+    if boxed.tag != 9 { return Ok(9); }
+
+    var files: Array<File> = [];
+    std.array.push(&mut files, std.fs.open_read(path)?);
+    std.array.push(&mut files, std.fs.open_read(path)?);
+    if std.array.len(&files) != 2 { return Ok(10); }
+    let first_chunk: Array<U8> = std.fs.read_chunk(&mut files[0], 2)?;
+    if std.array.len(&first_chunk) != 2 || first_chunk[0] != 65 { return Ok(11); }
+
+    return Ok(0);
+}
+
+fn main() -> I32 !{io} {
+    let arg_opt: Option<Text> = std.process.arg(0);
+    var path: Text = "";
+    match move arg_opt {
+        Some(p) => { path = move p; },
+        None => { return 20; },
+    }
+
+    // Missing file returns Err(IoError).
+    let missing: Result<File, IoError> = std.fs.open_read(&"/nonexistent/l001/missing_file.bin");
+    var missing_ok: Bool = false;
+    match move missing {
+        Ok(_f) => { missing_ok = false; },
+        Err(e) => { missing_ok = e.code != 0; },
+    }
+    if !missing_ok { return 21; }
+
+    // Embedded NUL in path returns Err(IoError).
+    let nul_bytes: Array<U8> = [97, 0, 98];
+    let nul_text_res: Result<Text, Utf8Error> = std.text.from_utf8(&nul_bytes);
+    var nul_path: Text = "";
+    match move nul_text_res {
+        Ok(t) => { nul_path = move t; },
+        Err(_e) => { return 22; },
+    }
+    let nul_open: Result<File, IoError> = std.fs.open_read(&nul_path);
+    var nul_ok: Bool = false;
+    match move nul_open {
+        Ok(_f) => { nul_ok = false; },
+        Err(e) => { nul_ok = e.code != 0; },
+    }
+    if !nul_ok { return 23; }
+
+    let res: Result<I32, IoError> = write_and_read(&path);
+    match move res {
+        Ok(code) => { return code; },
+        Err(_e) => { return 24; },
+    }
+}

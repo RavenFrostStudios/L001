@@ -190,9 +190,9 @@ rg -q 'm0_invalid.l001"?:4:16: error' "$tmp/text.err"
 count=$((count + 1))
 
 c++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -DL001_TEST_INJECT_INTERNAL \
-    "$root/compiler/main.cpp" "$root/compiler/source.cpp" "$root/compiler/lexer.cpp" \
+    "$root/compiler/main.cpp" "$root/compiler/checker.cpp" "$root/compiler/source.cpp" "$root/compiler/lexer.cpp" \
     "$root/compiler/parser.cpp" "$root/compiler/formatter.cpp" "$root/compiler/semantic.cpp" "$root/compiler/scalar.cpp" \
-    "$root/compiler/mir.cpp" "$root/compiler/manifest.cpp" "$root/compiler/metadata.cpp" \
+    "$root/compiler/mir.cpp" "$root/compiler/mir_lower.cpp" "$root/compiler/mir_verify.cpp" "$root/compiler/manifest.cpp" "$root/compiler/metadata.cpp" \
     "$root/compiler/inspect.cpp" "$root/compiler/edit.cpp" "$root/compiler/invalidation.cpp" -o "$tmp/internal-l001c"
 status=0
 "$tmp/internal-l001c" __test_internal --diagnostics json \

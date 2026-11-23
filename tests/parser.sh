@@ -19,15 +19,16 @@ count="${BASH_REMATCH[1]}"
 
 for fixture in unsupported_enum; do
     source="$project_root/tests/fixtures/parser/$fixture.l001"
-    for command in check emit build; do
-        status=0
-        "$test_dir/l001c" "$command" "$source" -o "$test_dir/$fixture-$command" --cc "${L001_TEST_CC:-gcc}" \
-            >"$test_dir/stdout" 2>"$test_dir/stderr" || status=$?
-        [[ "$status" -eq 1 ]] || { echo "$command unexpectedly accepted $fixture" >&2; exit 1; }
-        rg -q 'Array element type must be Copy' "$test_dir/stderr"
-        [[ ! -s "$test_dir/stdout" && ! -e "$test_dir/$fixture-$command.c" ]]
-        count=$((count + 1))
-    done
+    "$test_dir/l001c" check "$source" >"$test_dir/stdout" 2>"$test_dir/stderr"
+    [[ ! -s "$test_dir/stdout" && ! -s "$test_dir/stderr" ]]
+    count=$((count + 1))
+    "$test_dir/l001c" emit "$source" --kind mir >"$test_dir/stdout" 2>"$test_dir/stderr"
+    [[ -s "$test_dir/stdout" && ! -s "$test_dir/stderr" ]]
+    count=$((count + 1))
+    "$test_dir/l001c" build "$source" -o "$test_dir/$fixture-build" --cc "${L001_TEST_CC:-gcc}" \
+        >"$test_dir/stdout" 2>"$test_dir/stderr"
+    "$test_dir/$fixture-build"
+    count=$((count + 1))
 done
 
 for fixture in unsupported_record unsupported_while; do

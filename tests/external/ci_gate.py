@@ -10,13 +10,18 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import zipfile
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
+import ci_receipt
+import local_suite
+
 
 WORKFLOW = ".github/workflows/external-gates.yml"
 JOB_NAME = "linux-gcc-clean-checkout"
+ARTIFACT_NAME = "l001-clean-gcc"
 MAX_API_BYTES = 20 * 1024 * 1024
 MARKERS = ("L001_TOOL_CMAKE", "L001_TOOL_NINJA", "L001_TOOL_GCC",
            "L001_TOOL_GXX", "L001_TOOL_PYTHON", "L001_TOOL_PYYAML")
@@ -118,13 +123,13 @@ def log_markers(log_text):
     for line in log_text.splitlines():
         line = re.sub(r"\x1b\[[0-9;]*m", "", line)
         line = re.sub(r"^\d{4}-\d\d-\d\dT\S+\s+", "", line).strip()
-        for key in ("L001_CHECKOUT_SHA", "L001_TOTAL_CASES", *MARKERS):
+        for key in ("L001_CHECKOUT_SHA", "L001_TOTAL_CASES", "L001_CI_REPORT_SHA256", *MARKERS):
             if line.startswith(key + "="):
                 values.setdefault(key, []).append(line[len(key) + 1:])
     return values
 
 
-def validate_ci(run, jobs, log_text, repository, run_id, revision):
+def validate_ci(run, jobs, log_text, repository, run_id, revision, expected_registry=None):
     require(run.get("id") == run_id, "workflow run ID mismatch")
     require(run.get("repository", {}).get("full_name", "").casefold() ==
             repository.casefold(), "workflow repository mismatch")
@@ -159,7 +164,8 @@ def validate_ci(run, jobs, log_text, repository, run_id, revision):
     require(any("actions/checkout@" in name for name in successful),
             "checkout step did not succeed")
     for name in ("Install local-suite prerequisites", "Record versions",
-                 "Build debug compiler", "Run counted GCC suite"):
+                 "Capture committed source", "Build debug compiler", "Run counted GCC suite",
+                 "Finalize clean GCC receipt", "Retain clean GCC artifacts"):
         require(name in successful, f"required CI step did not succeed: {name}")
     markers = log_markers(log_text)
     for key in ("L001_CHECKOUT_SHA", "L001_TOTAL_CASES", *MARKERS):
@@ -173,6 +179,19 @@ def validate_ci(run, jobs, log_text, repository, run_id, revision):
                 for key in MARKERS}
     require(all(value and "%s" not in value for value in versions.values()),
             "tool version log is incomplete")
+    require(isinstance(expected_registry, list) and expected_registry and
+            len(set(expected_registry)) == len(expected_registry), "missing committed suite registry")
+    cleaned = "\n".join(re.sub(r"^\d{4}-\d\d-\d\dT\S+\s+", "",
+                        re.sub(r"\x1b\[[0-9;]*m", "", line)) for line in log_text.splitlines())
+    try:
+        coverage = local_suite.parse_aggregate(cleaned, expected_registry)
+    except ValueError as exc:
+        raise CIGateError("incomplete or inconsistent CI suite coverage: " + str(exc)) from exc
+    require(coverage["total_cases"] == int(count_text), "CI total disagrees with suite counts")
+    require("ubuntu-24.04" in job.get("labels", []), "wrong clean GCC runner scope")
+    hashes = markers.get("L001_CI_REPORT_SHA256", [])
+    require(len(hashes) == 1 and re.fullmatch(r"[0-9a-f]{64}", hashes[0]),
+            "missing or duplicate authenticated receipt hash")
     return {
         "schemaVersion": 1,
         "repository": repository,
@@ -185,6 +204,8 @@ def validate_ci(run, jobs, log_text, repository, run_id, revision):
         "jobUrl": job.get("html_url"),
         "totalCases": int(count_text),
         "toolVersions": versions,
+        "coverage": coverage,
+        "reportSha256": hashes[0],
         "status": "passed",
     }
 
@@ -200,6 +221,12 @@ def fetch(workspace, source_root):
             "L001_CI_RUN_ID must be a positive run ID")
     run_id = int(run_text)
     revision = local_revision(source_root, repository)
+    expected_source = ci_receipt.source_inventory(source_root)
+    require(expected_source["revision"] == revision, "local source revision changed")
+    repository_url = f"https://api.github.com/repos/{repository}"
+    visibility = api_json(repository_url, token)
+    require(visibility.get("private") is True, "repository must remain private")
+    (workspace / "repository.json").write_text(json.dumps(visibility, indent=2) + "\n")
     base = f"https://api.github.com/repos/{repository}/actions"
     run = api_json(f"{base}/runs/{run_id}", token)
     (workspace / "run.json").write_text(json.dumps(run, indent=2) + "\n",
@@ -215,7 +242,40 @@ def fetch(workspace, source_root):
     raw_log = job_log(f"{base}/jobs/{matching[0]['id']}/logs", token)
     (workspace / "job.log").write_bytes(raw_log)
     summary = validate_ci(run, jobs, raw_log.decode("utf-8", errors="replace"),
-                          repository, run_id, revision)
+                          repository, run_id, revision, expected_source["registry"])
+    artifacts = api_json(f"{base}/runs/{run_id}/artifacts?per_page=100", token)
+    (workspace / "artifacts.json").write_text(json.dumps(artifacts, indent=2) + "\n")
+    require(isinstance(artifacts.get("artifacts"), list) and
+            artifacts.get("total_count") == len(artifacts["artifacts"]), "incomplete artifact listing")
+    matching = [item for item in artifacts["artifacts"] if item.get("name") == ARTIFACT_NAME]
+    require(len(matching) == 1, "clean GCC artifact missing or duplicated")
+    artifact = matching[0]
+    require(artifact.get("expired") is False and type(artifact.get("id")) is int and artifact["id"] > 0 and
+            artifact.get("workflow_run", {}).get("id") == run_id and
+            artifact["workflow_run"].get("head_sha") == revision, "artifact expired or wrong revision/run")
+    # Reuse the existing bounded, token-safe archive transport. No Windows run
+    # or scope is inferred from this transport helper.
+    from windows_gate import download_archive, extract_archive
+    archive = workspace / "clean-gcc.zip"
+    download_archive(f"{repository_url}/actions/artifacts/{artifact['id']}/zip", token, archive)
+    data = workspace / "receipt"
+    extract_archive(archive, data)
+    require(local_suite.sha_file(data / "report.json") == summary["reportSha256"],
+            "receipt differs from authenticated job log")
+    report = ci_receipt.read(data / "report.json")
+    require(report.get("ciIdentity") == {"repository": repository, "runId": run_id,
+            "runAttempt": attempt, "job": JOB_NAME}, "receipt CI attempt identity mismatch")
+    coverage = ci_receipt.validate_report(report, data, expected_source)
+    require(coverage == summary["coverage"], "artifact and authenticated log coverage disagree")
+    tools = ci_receipt.read(data / "build-tools.json")
+    tools.update(ci_receipt.read(data / "suite/receipt.json")["tools"])
+    for name, marker in (("cmake", "cmake"), ("ninja", "ninja"), ("gcc", "gcc"), ("python3", "python")):
+        require(tools[name]["stdout"].splitlines()[0] == summary["toolVersions"][marker],
+                "artifact tool version differs from authenticated log")
+    require(ci_receipt.source_inventory(source_root) == expected_source, "verification source changed")
+    visibility = api_json(repository_url, token)
+    require(visibility.get("private") is True, "repository privacy changed")
+    (workspace / "repository-after.json").write_text(json.dumps(visibility, indent=2) + "\n")
     (workspace / "summary.json").write_text(json.dumps(summary, indent=2) + "\n",
                                              encoding="utf-8")
     print(f"CI_RUN={summary['runUrl']}")
@@ -234,9 +294,10 @@ def prepare(workspace, source_root):
         "commands": [{
             "argv": [sys.executable, str(Path(__file__).resolve()), "fetch",
                      "--workspace", str(workspace), "--source-root", str(source_root)],
-            "timeoutSeconds": 180,
+            "timeoutSeconds": 900,
         }],
-        "artifacts": ["run.json", "jobs.json", "job.log", "summary.json"],
+        "artifacts": ["repository.json", "repository-after.json", "run.json", "jobs.json", "job.log",
+                      "artifacts.json", "clean-gcc.zip", "receipt/report.json", "summary.json"],
     }
     path = workspace / "plan.json"
     path.write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
@@ -259,7 +320,7 @@ def main():
         else:
             fetch(workspace, source_root)
         return 0
-    except (CIGateError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+    except (CIGateError, OSError, ValueError, KeyError, subprocess.TimeoutExpired, zipfile.BadZipFile) as exc:
         print(f"clean CI gate: {exc}", file=sys.stderr)
         return 2
 

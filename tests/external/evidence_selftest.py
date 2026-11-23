@@ -9,6 +9,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import source_privacy
 
 from evidence import (DEFAULT_CATALOG, DEFAULT_MANIFEST, ROOT, EvidenceError, execute_plan,
                       read_json, validate_manifest, validate_plan,
@@ -110,11 +113,213 @@ class EvidenceSelfTests(unittest.TestCase):
         self.assertEqual(checked.stdout.splitlines(), names)
 
     def test_no_tracked_bell_files(self):
+        context = source_privacy.validate(ROOT)
+        if context["kind"] == "frozen-source":
+            self.assertGreater(context["fileCount"], 0)
+            self.assertEqual(context["identitySha256"], source_privacy.digest(ROOT / source_privacy.IDENTITY))
+            return
         tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--full-name"],
                                  capture_output=True, text=True)
         self.assertEqual(tracked.returncode, 0, tracked.stderr)
         self.assertFalse([name for name in tracked.stdout.split("\0") if name and
                           Path(name).name.lower().startswith(("codexbell", ".codexbell"))])
+
+    def source_fixture(self):
+        root = self.base / "plain"
+        root.mkdir()
+        (root / "main.txt").write_text("reviewed bytes\n")
+        files = source_privacy.inventory(root)
+        pin = source_privacy.seal(root, files, {"kind": "reviewed-publication"})
+        return root, pin
+
+    def test_frozen_source_validates_exact_reviewed_inventory(self):
+        root, pin = self.source_fixture()
+        context = source_privacy.validate(root, pin=pin)
+        self.assertEqual(context["kind"], "frozen-source")
+        self.assertEqual(context["fileCount"], 1)
+        self.assertEqual(context["inventorySha256"], source_privacy.object_hash(source_privacy.inventory(root)))
+
+    def test_plain_source_without_pin_rejects(self):
+        root, _ = self.source_fixture()
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate(root, pin="")
+
+    def test_missing_snapshot_identity_rejects(self):
+        root, pin = self.source_fixture()
+        (root / source_privacy.IDENTITY).unlink()
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate(root, pin=pin)
+
+    def test_wrong_snapshot_pin_rejects(self):
+        root, _ = self.source_fixture()
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate(root, pin="0" * 64)
+
+    def test_modified_snapshot_identity_rejects(self):
+        root, pin = self.source_fixture()
+        with (root / source_privacy.IDENTITY).open("a") as stream:
+            stream.write(" ")
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate(root, pin=pin)
+
+    def test_modified_frozen_file_rejects(self):
+        root, pin = self.source_fixture()
+        (root / "main.txt").write_text("changed")
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate(root, pin=pin)
+
+    def test_missing_frozen_file_rejects(self):
+        root, pin = self.source_fixture()
+        (root / "main.txt").unlink()
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate(root, pin=pin)
+
+    def test_unlisted_frozen_file_rejects(self):
+        root, pin = self.source_fixture()
+        (root / "unreviewed.txt").write_text("unreviewed")
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate(root, pin=pin)
+
+    def test_bell_file_leak_rejects_even_if_listed(self):
+        root, _ = self.source_fixture()
+        for name in ("codexbell.phase-99.json", "nested/.CoDeXbElL.state.json"):
+            with self.subTest(name=name):
+                files = {name: {"bytes": 0, "sha256": "0" * 64}}
+                with self.assertRaises(source_privacy.PrivacyError):
+                    source_privacy.validate_inventory(files)
+
+    def test_private_file_leak_rejects_even_if_listed(self):
+        for name in (".aws/credentials", "nested/private/note.md", ".env.local", ".ssh/id_ed25519"):
+            with self.subTest(name=name):
+                with self.assertRaises(source_privacy.PrivacyError):
+                    source_privacy.validate_inventory({name: {"bytes": 0, "sha256": "0" * 64}})
+
+    def test_actual_bell_or_private_file_leak_rejects(self):
+        root, pin = self.source_fixture()
+        for name in ("codexbell.verifiers.json", ".env.secret", "private"):
+            path = root / name
+            path.write_text("private")
+            with self.assertRaises(source_privacy.PrivacyError):
+                source_privacy.validate(root, pin=pin)
+            path.unlink()
+
+    def test_snapshot_path_escape_rejects(self):
+        for name in ("../outside", "/outside", "dir/../file", "dir\\file", "dir//file"):
+            with self.subTest(name=name):
+                with self.assertRaises(source_privacy.PrivacyError):
+                    source_privacy.validate_inventory({name: {"bytes": 0, "sha256": "0" * 64}})
+
+    def test_snapshot_symlink_rejects(self):
+        root, pin = self.source_fixture()
+        (root / "alias").symlink_to("main.txt")
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate(root, pin=pin)
+
+    def test_identity_symlink_rejects(self):
+        root, pin = self.source_fixture()
+        identity = root / source_privacy.IDENTITY
+        identity.rename(root / "original.json")
+        identity.symlink_to("original.json")
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate(root, pin=pin)
+
+    def test_generated_outputs_do_not_rewrite_frozen_source_identity(self):
+        root, pin = self.source_fixture()
+        (root / "build").mkdir()
+        (root / "build/generated.c").write_text("generated")
+        self.assertEqual(source_privacy.validate(root, pin=pin)["identitySha256"], pin)
+
+    def test_source_inventory_cannot_include_generated_outputs(self):
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate_inventory({"build/fake.c": {"bytes": 0, "sha256": "0" * 64}})
+
+    def test_snapshot_identity_is_not_resealed_during_validation(self):
+        root, pin = self.source_fixture()
+        with self.assertRaises(FileExistsError):
+            source_privacy.seal(root, source_privacy.inventory(root), {"kind": "reviewed-publication"})
+        self.assertEqual(source_privacy.digest(root / source_privacy.IDENTITY), pin)
+
+    def test_invalid_snapshot_identity_and_hash_reject(self):
+        root, _ = self.source_fixture()
+        path = root / source_privacy.IDENTITY
+        original = json.loads(path.read_text())
+        for field, value in (("version", 2), ("kind", "checkout"), ("files", {}),
+                             ("inventorySha256", "0" * 64), ("origin", {})):
+            with self.subTest(field=field):
+                path.write_text(json.dumps(original | {field: value}))
+                with self.assertRaises(source_privacy.PrivacyError):
+                    source_privacy.validate(root, pin=source_privacy.digest(path))
+
+    def test_duplicate_identity_key_rejects(self):
+        root, _ = self.source_fixture()
+        path = root / source_privacy.IDENTITY
+        path.write_text('{"version":1,"version":1}')
+        with self.assertRaises(source_privacy.PrivacyError):
+            source_privacy.validate(root, pin=source_privacy.digest(path))
+
+    def test_plain_child_never_inherits_parent_checkout(self):
+        parent = self.base / "parent"
+        parent.mkdir()
+        initialized = subprocess.run(["git", "init", "-q", str(parent)], capture_output=True)
+        self.assertEqual(initialized.returncode, 0)
+        child = parent / "child"
+        child.mkdir()
+        with self.assertRaisesRegex(source_privacy.PrivacyError, "explicit snapshot"):
+            source_privacy.validate(child, pin="")
+
+    def test_checkout_identity_checks_root_and_tracked_bell_files(self):
+        root = self.base / "checkout"
+        (root / ".git").mkdir(parents=True)
+        top = subprocess.CompletedProcess([], 0, str(root) + "\n", "")
+        clean = subprocess.CompletedProcess([], 0, "compiler/main.cpp\0", "")
+        leak = subprocess.CompletedProcess([], 0, "nested/codexbell.phase-1.json\0", "")
+        with patch("source_privacy.subprocess.run", side_effect=[top, clean]):
+            self.assertEqual(source_privacy.validate(root, pin="")["kind"], "checkout")
+        with patch("source_privacy.subprocess.run", side_effect=[top, leak]):
+            with self.assertRaises(source_privacy.PrivacyError):
+                source_privacy.validate(root, pin="")
+        wrong = subprocess.CompletedProcess([], 0, str(self.base) + "\n", "")
+        with patch("source_privacy.subprocess.run", return_value=wrong):
+            with self.assertRaisesRegex(source_privacy.PrivacyError, "root mismatch"):
+                source_privacy.validate(root, pin="")
+
+    def test_checkout_cannot_be_relabelled_as_snapshot(self):
+        root, pin = self.source_fixture()
+        (root / ".git").mkdir()
+        with self.assertRaisesRegex(source_privacy.PrivacyError, "ambiguous"):
+            source_privacy.validate(root, pin=pin)
+
+    def test_pinned_snapshot_is_bound_in_local_receipt_inputs_and_environment(self):
+        import local_suite
+        root, pin = self.source_fixture()
+        (root / "compiler").mkdir()
+        (root / "compiler/main.cpp").write_text("fixture")
+        (root / "tests").mkdir()
+        (root / "tests/all.sh").write_text("fixture")
+        with patch.dict("os.environ", {source_privacy.PIN: pin, "L001_TEST_COMPILER": "stale"}):
+            self.assertEqual(local_suite.clean_env()[source_privacy.PIN], pin)
+            self.assertNotIn("L001_TEST_COMPILER", local_suite.clean_env())
+            self.assertEqual(local_suite.environment()["variables"][source_privacy.PIN], pin)
+            self.assertEqual(local_suite.snapshot_inputs(root)[source_privacy.IDENTITY], pin)
+
+    def test_aggregate_privacy_preflight_rejects_before_compiler_construction(self):
+        import os
+        env = os.environ.copy()
+        env[source_privacy.PIN] = "0" * 64
+        result = subprocess.run(["bash", str(ROOT / "tests/all.sh")], env=env,
+                                capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Source privacy check failed", result.stderr)
+        self.assertNotIn("L001_SUITE_BACKEND=", result.stdout)
+
+    def test_private_module_visibility_fixture_is_not_private_metadata(self):
+        root, _ = self.source_fixture()
+        path = root / "tests/fixtures/modules/private/main.l001"
+        path.parent.mkdir(parents=True)
+        path.write_text("module main;\n")
+        files = source_privacy.inventory(root)
+        self.assertIn(path.relative_to(root).as_posix(), files)
+        self.assertIn("tests/fixtures/modules/private/main.l001", files)
 
     def test_success_fixture_has_complete_evidence(self):
         record = self.execute()

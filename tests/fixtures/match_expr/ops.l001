@@ -1,0 +1,124 @@
+module match_expr_ops;
+
+enum Packet {
+    Empty,
+    Single(Text),
+    Pair(Text, Text),
+}
+
+fn fallible(ok: Bool) -> Result<Text, I32> {
+    if ok {
+        return Ok("inner_ok");
+    }
+    return Err(99);
+}
+
+fn try_inside_match(p: Packet, ok: Bool) -> Result<Text, I32> {
+    let out: Text = match move p {
+        Packet.Empty => "empty",
+        Packet.Single(a) => std.text.concat(&a,&fallible(ok)?),
+        Packet.Pair(a, _b) => std.text.concat(&a,&fallible(ok)?),
+    };
+    return Ok(move out);
+}
+
+fn main() -> I32 {
+    // 1. Bool and integer match expressions
+    let b: Bool = true;
+    let b_val: I32 = match b {
+        true => 10,
+        false => 20
+    };
+    if b_val != 10 {
+        return 1;
+    }
+    let n: I32 = 2;
+    let label: Text = match n {
+        0 => "zero",
+        1 => "one",
+        2 => "two",
+        _ => "other",
+    };
+    if!std.text.equals(&label,&"two") {
+        return 2;
+    }
+    // 2. Copy Option/Result match expression
+    let opt_i: Option<I32> = Some(42);
+    let unwrapped: I32 = match opt_i {
+        Some(v) => v + 1,
+        None => 0
+    };
+    if unwrapped != 43 {
+        return 3;
+    }
+    // 3. Owned match move extracting one payload while dropping sibling payload
+    let pkt: Packet = Packet.Pair("keep", "discard_sibling");
+    let kept: Text = match move pkt {
+        Packet.Empty => "none",
+        Packet.Single(a) => move a,
+        Packet.Pair(a, rhs) => std.text.concat(&a,&if std.text.byte_len(&rhs) > 0 {
+            "!"
+        } else {
+            "?"
+        }),
+    };
+    if!std.text.equals(&kept,&"keep!") {
+        return 4;
+    }
+    // 4. Direct move of one owned payload while unmoved sibling drops automatically
+    let pkt2: Packet = Packet.Pair("moved_out", "auto_dropped");
+    let direct: Text = match move pkt2 {
+        Packet.Empty => "e",
+        Packet.Single(a) => move a,
+        Packet.Pair(a, _b) => move a,
+    };
+    if!std.text.equals(&direct,&"moved_out") {
+        return 5;
+    }
+    // 5. Wildcard drop of owned enum
+    let pkt3: Packet = Packet.Single("wildcard_dropped");
+    let w_val: I32 = match move pkt3 {
+        Packet.Empty => 0,
+        _ => 7,
+    };
+    if w_val != 7 {
+        return 6;
+    }
+    // 6. Nested match expression + ? early return cleanup
+    let r_err: Result<Text,
+    I32> = try_inside_match(Packet.Pair("head_", "drop_on_err"), false);
+    let err_code: I32 = match move r_err {
+        Ok(_t) => 0,
+        Err(c) => c,
+    };
+    if err_code != 99 {
+        return 7;
+    }
+    let r_ok: Result<Text,
+    I32> = try_inside_match(Packet.Pair("head_", "drop_on_ok"), true);
+    let ok_text: Text = match move r_ok {
+        Ok(t) => move t,
+        Err(_c) => "bad",
+    };
+    if!std.text.equals(&ok_text,&"head_inner_ok") {
+        return 8;
+    }
+    // 7. Branch-conditional move of outer owned value (MIR drop flag soundness)
+    let outer: Text = "outer_val";
+    let taken: Text = match true {
+        true => move outer,
+        false => "fallback",
+    };
+    if!std.text.equals(&taken,&"outer_val") {
+        return 9;
+    }
+    let outer2: Text = "kept_for_scope_drop";
+    let fallback: Text = match false {
+        true => move outer2,
+        false => "used_fallback",
+    };
+    if!std.text.equals(&fallback,&"used_fallback") {
+        return 10;
+    }
+    return 0;
+}

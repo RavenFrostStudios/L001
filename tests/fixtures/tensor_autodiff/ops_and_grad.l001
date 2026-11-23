@@ -1,0 +1,223 @@
+module ops_and_grad;
+
+fn print_f64_row(prefix: &Text, values: &Array<F64>) -> Unit !{io} {
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0..n {
+        if i > 0 {
+            line = std.text.concat(&line, &",");
+        }
+        let s: Text = std.num.format_f64(values[i]);
+        line = std.text.concat(&line, &s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn print_f32_row(prefix: &Text, values: &Array<F32>) -> Unit !{io} {
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0..n {
+        if i > 0 {
+            line = std.text.concat(&line, &",");
+        }
+        let s: Text = std.num.format_f32(values[i]);
+        line = std.text.concat(&line, &s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn check_errors() -> Result<I32, TensorError> {
+    // 1. InvalidShape (rows*cols != len)
+    let bad_shape: Result<Tensor, TensorError> = std.tensor.from_f64(2, 2, &[1.0, 2.0, 3.0], false);
+    var ok_err: Bool = false;
+    match move bad_shape {
+        Ok(_t) => { ok_err = false; },
+        Err(e) => {
+            match e {
+                TensorError.InvalidShape => { ok_err = true; },
+                _ => { ok_err = false; },
+            }
+        },
+    }
+    if !ok_err { return Ok(1); }
+
+    // 2. ShapeMismatch on matmul
+    let a: Tensor = std.tensor.from_f64(2, 3, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], false)?;
+    let b: Tensor = std.tensor.from_f64(2, 2, &[1.0, 2.0, 3.0, 4.0], false)?;
+    let bad_mm: Result<Tensor, TensorError> = std.tensor.matmul(&a, &b);
+    match move bad_mm {
+        Ok(_t) => { ok_err = false; },
+        Err(e) => {
+            match e {
+                TensorError.ShapeMismatch => { ok_err = true; },
+                _ => { ok_err = false; },
+            }
+        },
+    }
+    if !ok_err { return Ok(2); }
+
+    // 3. DtypeMismatch on add (F64 + F32)
+    let c32: Tensor = std.tensor.from_f32(2, 2, &[1.0, 2.0, 3.0, 4.0], false)?;
+    let bad_dt: Result<Tensor, TensorError> = std.tensor.add(&b, &c32);
+    match move bad_dt {
+        Ok(_t) => { ok_err = false; },
+        Err(e) => {
+            match e {
+                TensorError.DtypeMismatch => { ok_err = true; },
+                _ => { ok_err = false; },
+            }
+        },
+    }
+    if !ok_err { return Ok(3); }
+
+    // 4. NoGradient when requires_grad=false
+    let no_g: Result<Array<F64>, TensorError> = std.tensor.grad_f64(&a);
+    match move no_g {
+        Ok(_g) => { ok_err = false; },
+        Err(e) => {
+            match e {
+                TensorError.NoGradient => { ok_err = true; },
+                _ => { ok_err = false; },
+            }
+        },
+    }
+    if !ok_err { return Ok(4); }
+
+    // 5. Metadata & argmax_row check + OOB argmax_row
+    if std.tensor.rows(&a) != 2 || std.tensor.cols(&a) != 3 || !std.tensor.is_f64(&a) { return Ok(5); }
+    if std.tensor.is_f64(&c32) { return Ok(6); }
+    let best: USize = std.tensor.argmax_row(&a, 1)?;
+    if best != 2 { return Ok(7); }
+    let bad_row: Result<USize, TensorError> = std.tensor.argmax_row(&a, 5);
+    match move bad_row {
+        Ok(_r) => { ok_err = false; },
+        Err(e) => {
+            match e {
+                TensorError.InvalidShape => { ok_err = true; },
+                _ => { ok_err = false; },
+            }
+        },
+    }
+    if !ok_err { return Ok(8); }
+
+    // 6. Store owned Tensor in Array<Tensor> (clean drop on exit)
+    var bag: Array<Tensor> = [];
+    std.array.push(&mut bag, move a);
+    std.array.push(&mut bag, move b);
+    if std.array.len(&bag) != 2 { return Ok(9); }
+
+    return Ok(0);
+}
+
+fn run_autodiff() -> Result<I32, TensorError> !{io} {
+    // Part 1: F64 2-layer Tanh + MSE graph
+    let x: Tensor = std.tensor.from_f64(2, 3, &[0.5, -0.3, 0.8, -0.4, 0.7, 0.2], false)?;
+    var w1: Tensor = std.tensor.from_f64(3, 2, &[0.2, -0.4, 0.6, 0.1, -0.3, 0.5], true)?;
+    var b1: Tensor = std.tensor.from_f64(1, 2, &[0.1, -0.2], true)?;
+    var w2: Tensor = std.tensor.from_f64(2, 2, &[0.3, -0.5, 0.4, 0.2], true)?;
+    var b2: Tensor = std.tensor.from_f64(1, 2, &[-0.1, 0.25], true)?;
+    let tgt: Tensor = std.tensor.from_f64(2, 2, &[0.8, -0.2, -0.5, 0.6], false)?;
+
+    let z1: Tensor = std.tensor.add_bias(&std.tensor.matmul(&x, &w1)?, &b1)?;
+    let h1: Tensor = std.tensor.tanh(&z1)?;
+    let out: Tensor = std.tensor.add_bias(&std.tensor.matmul(&h1, &w2)?, &b2)?;
+    var loss_mse: Tensor = std.tensor.mse_loss(&out, &tgt)?;
+    std.tensor.backward(&mut loss_mse)?;
+
+    let loss_val: F64 = std.tensor.item_f64(&loss_mse)?;
+    let g_w1: Array<F64> = std.tensor.grad_f64(&w1)?;
+    let g_b1: Array<F64> = std.tensor.grad_f64(&b1)?;
+    let g_w2: Array<F64> = std.tensor.grad_f64(&w2)?;
+    let g_b2: Array<F64> = std.tensor.grad_f64(&b2)?;
+    print_f64_row(&"MSE_LOSS=", &[loss_val]);
+    print_f64_row(&"MSE_GW1=", &g_w1);
+    print_f64_row(&"MSE_GB1=", &g_b1);
+    print_f64_row(&"MSE_GW2=", &g_w2);
+    print_f64_row(&"MSE_GB2=", &g_b2);
+
+    // Part 2: F64 ReLU + Softmax Cross-Entropy (smooth point away from ReLU kink 0)
+    let x_ce: Tensor = std.tensor.from_f64(2, 2, &[0.6, 0.4, -0.2, 0.9], false)?;
+    var w_ce: Tensor = std.tensor.from_f64(2, 3, &[0.5, 0.3, -0.4, 0.7, 0.2, 0.6], true)?;
+    var b_ce: Tensor = std.tensor.from_f64(1, 3, &[0.4, 0.3, 0.2], true)?;
+    let y_ce: Tensor = std.tensor.from_f64(2, 3, &[1.0, 0.0, 0.0, 0.0, 0.0, 1.0], false)?;
+
+    let pre: Tensor = std.tensor.add_bias(&std.tensor.matmul(&x_ce, &w_ce)?, &b_ce)?;
+    let act: Tensor = std.tensor.relu(&pre)?;
+    var loss_ce: Tensor = std.tensor.softmax_ce_loss(&act, &y_ce)?;
+    std.tensor.backward(&mut loss_ce)?;
+
+    let ce_val: F64 = std.tensor.item_f64(&loss_ce)?;
+    let g_wce: Array<F64> = std.tensor.grad_f64(&w_ce)?;
+    let g_bce: Array<F64> = std.tensor.grad_f64(&b_ce)?;
+    print_f64_row(&"CE_LOSS=", &[ce_val]);
+    print_f64_row(&"CE_GW=", &g_wce);
+    print_f64_row(&"CE_GB=", &g_bce);
+
+    // Part 3: Diamond DAG (shared node a*a + sub + scale + mean + sum)
+    var a: Tensor = std.tensor.from_f64(1, 3, &[1.5, -2.0, 0.5], true)?;
+    var b: Tensor = std.tensor.from_f64(1, 3, &[0.25, 0.75, -1.0], true)?;
+    let sq: Tensor = std.tensor.mul(&a, &a)?;
+    let diff: Tensor = std.tensor.sub(&sq, &b)?;
+    let scaled: Tensor = std.tensor.scale(&diff, 2.5)?;
+    let added: Tensor = std.tensor.add(&scaled, &a)?;
+    var d_loss: Tensor = std.tensor.mean(&added)?;
+    std.tensor.backward(&mut d_loss)?;
+    let d_val: F64 = std.tensor.item_f64(&d_loss)?;
+    let g_a: Array<F64> = std.tensor.grad_f64(&a)?;
+    let g_b: Array<F64> = std.tensor.grad_f64(&b)?;
+    print_f64_row(&"DAG_LOSS=", &[d_val]);
+    print_f64_row(&"DAG_GA=", &g_a);
+    print_f64_row(&"DAG_GB=", &g_b);
+
+    // Part 4: F32 forward/backward + sgd_step + zero_grad smoke
+    let x32: Tensor = std.tensor.from_f32(1, 2, &[1.0, -0.5], false)?;
+    var w32: Tensor = std.tensor.from_f32(2, 1, &[0.4, -0.6], true)?;
+    let y32: Tensor = std.tensor.from_f32(1, 1, &[1.0], false)?;
+    let p32: Tensor = std.tensor.matmul(&x32, &w32)?;
+    var l32: Tensor = std.tensor.mse_loss(&p32, &y32)?;
+    std.tensor.backward(&mut l32)?;
+    let l32_val: F32 = std.tensor.item_f32(&l32)?;
+    let gw32: Array<F32> = std.tensor.grad_f32(&w32)?;
+    std.tensor.sgd_step(&mut w32, 0.1)?;
+    let w32_after: Array<F32> = std.tensor.to_f32(&w32)?;
+    std.tensor.zero_grad(&mut w32);
+    let gw32_zero: Array<F32> = std.tensor.grad_f32(&w32)?;
+    if gw32_zero[0] != 0.0 || gw32_zero[1] != 0.0 { return Ok(30); }
+    print_f32_row(&"F32_LOSS=", &[l32_val]);
+    print_f32_row(&"F32_GW=", &gw32);
+    print_f32_row(&"F32_AFTER=", &w32_after);
+
+    // Part 5: 100-iteration graph allocation/drop stress loop (leak check under ASan)
+    for _step in 0..100 {
+        std.tensor.zero_grad(&mut w1);
+        std.tensor.zero_grad(&mut b1);
+        std.tensor.zero_grad(&mut w2);
+        std.tensor.zero_grad(&mut b2);
+        let lz1: Tensor = std.tensor.add_bias(&std.tensor.matmul(&x, &w1)?, &b1)?;
+        let lh1: Tensor = std.tensor.tanh(&lz1)?;
+        let lout: Tensor = std.tensor.add_bias(&std.tensor.matmul(&lh1, &w2)?, &b2)?;
+        var lloss: Tensor = std.tensor.mse_loss(&lout, &tgt)?;
+        std.tensor.backward(&mut lloss)?;
+        std.tensor.sgd_step(&mut w1, 0.01)?;
+        std.tensor.sgd_step(&mut b1, 0.01)?;
+        std.tensor.sgd_step(&mut w2, 0.01)?;
+        std.tensor.sgd_step(&mut b2, 0.01)?;
+    }
+
+    return Ok(0);
+}
+
+fn main() -> I32 !{io} {
+    let e_res: Result<I32, TensorError> = check_errors();
+    match move e_res {
+        Ok(c) => { if c != 0 { return c; } },
+        Err(_e) => { return 50; },
+    }
+    let a_res: Result<I32, TensorError> = run_autodiff();
+    match move a_res {
+        Ok(c) => { return c; },
+        Err(_e) => { return 51; },
+    }
+}

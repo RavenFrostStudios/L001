@@ -118,10 +118,10 @@ expect_error() {
     count=$((count + 1))
 }
 
-expect_error 'Array element type must be Copy' \
-    'fn main() -> I32 { let values: Array<Text> = ["a"]; return 0; }'
-expect_error 'Array element type must be Copy' \
-    'fn main() -> I32 { let values: Array<Array<I32>> = []; return 0; }'
+expect_error 'borrow type cannot be stored in a generic payload' \
+    'fn main() -> I32 { let values: Array<&Text> = []; return 0; }'
+expect_error 'partial array moves are not supported' \
+    'fn main() -> I32 { let values: Array<Text> = ["a"]; let item: Text = values[0]; return 0; }'
 expect_error 'empty array requires Array<T> context' \
     'fn main() -> I32 { let values = []; return 0; }'
 expect_error 'implicit conversion from Bool to I64' \

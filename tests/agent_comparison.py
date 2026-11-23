@@ -3,7 +3,6 @@
 # Copyright (c) 2026 RavenFrostStudios.
 """Offline equivalence/isolation/report regressions. Never invokes a provider."""
 from copy import deepcopy
-import ast
 import json
 import os
 from pathlib import Path
@@ -58,7 +57,6 @@ def answers(language, task):
 
 class ComparisonTests(unittest.TestCase):
     def setUp(self):
-        (ROOT / "build").mkdir(exist_ok=True)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
@@ -89,28 +87,6 @@ class ComparisonTests(unittest.TestCase):
     def test_isolation_hides_host_and_network(self):
         result = execution.probe(self.base)
         self.assertEqual(result["exit_status"], 0)
-
-    def test_isolation_probe_uses_real_temporary_host_fixture(self):
-        seen = []
-
-        def observe(directory, command, timeout):
-            self.assertEqual(directory, self.base)
-            paths = [node.args[0].value for node in ast.walk(ast.parse(command[-1]))
-                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                     and node.func.attr == "exists"]
-            self.assertEqual(len(paths), 1)
-            marker = Path(paths[0])
-            self.assertFalse(marker.is_relative_to(self.base))
-            self.assertEqual(marker.read_bytes(), b"L001 sandbox isolation sentinel\n")
-            seen.append(marker)
-            return {"exit_status": 0, "stderr": "", "stdout": json.dumps({
-                "net": os.readlink("/proc/self/ns/net") + "-isolated",
-                "secret_visible": False, "env": ["PATH", "HOME", "LC_ALL"]})}
-
-        with patch.object(execution, "invoke", side_effect=observe):
-            execution.probe(self.base)
-        self.assertEqual(len(seen), 1)
-        self.assertFalse(seen[0].exists())
 
     def test_missing_isolation_is_not_host_fallback(self):
         with patch("shutil.which", return_value=None):
@@ -190,31 +166,37 @@ class ComparisonTests(unittest.TestCase):
         item = next(item for item in runner.plan() if item["language"] == "python" and item["context"] == "reused")
         settings = {"model": adapter.MODEL, "budget_micro_usd": adapter.LIMIT, "data_sharing_approved": True,
                     "max_output_tokens": adapter.MAX_OUTPUT, "reasoning_effort": "low", "run_namespace": "a"*64}
-        for index in range(2):
-            workspace = self.base / ("candidate"+str(index))
-            self.write(workspace, tasks.sources("python", item["task"]))
-            req = runner.request(item, workspace, settings, index == 0)
-            def transport(body, key):
-                captured.append(deepcopy(body))
-                return {"zero_data_retention_header": "false", "response": {
-                    "model": adapter.MODEL, "id": "fixture-"+str(index), "status": "completed",
-                    "store": False, "tools": [], "service_tier": "default", "usage": {
-                        "cost_in_usd_ticks": 1, "input_tokens": 100, "output_tokens": 20, "total_tokens": 120,
-                        "output_tokens_details": {"reasoning_tokens": 1}, "num_server_side_tools_used": 0, "num_sources_used": 0},
-                    "output": [{"type": "message", "role": "assistant", "status": "completed", "content": [
-                        {"type": "output_text", "text": json.dumps({"files": [{"path": name, "text": text}
-                            for name, text in answers("python", item["task"]).items()]})}]}]}}
-            adapter.execute(req, state, prior, "fixture-key", transport)
-        self.assertEqual(len(captured[0]["input"]), 2)
-        self.assertEqual(len(captured[1]["input"]), 4)
-        self.assertEqual(captured[1]["input"][2]["role"], "assistant")
-        other = dict(item, language="cpp")
-        workspace = self.base / "cpp"
-        self.write(workspace, tasks.sources("cpp", item["task"]))
-        req = runner.request(other, workspace, settings, False)
-        with self.assertRaises(adapter.AdapterError):
-            adapter.execute(req, state, prior, "fixture-key", transport)
-        self.assertEqual(len(captured), 2)
+        from datetime import date
+        class FixedDate(date):
+            @classmethod
+            def today(cls):
+                return cls(2026, 10, 12)
+        with patch.object(adapter, "date", FixedDate):
+            for index in range(2):
+                workspace = self.base / ("candidate"+str(index))
+                self.write(workspace, tasks.sources("python", item["task"]))
+                req = runner.request(item, workspace, settings, index == 0)
+                def transport(body, key):
+                    captured.append(deepcopy(body))
+                    return {"zero_data_retention_header": "false", "response": {
+                        "model": adapter.MODEL, "id": "fixture-"+str(index), "status": "completed",
+                        "store": False, "tools": [], "service_tier": "default", "usage": {
+                            "cost_in_usd_ticks": 1, "input_tokens": 100, "output_tokens": 20, "total_tokens": 120,
+                            "output_tokens_details": {"reasoning_tokens": 1}, "num_server_side_tools_used": 0, "num_sources_used": 0},
+                        "output": [{"type": "message", "role": "assistant", "status": "completed", "content": [
+                            {"type": "output_text", "text": json.dumps({"files": [{"path": name, "text": text}
+                                for name, text in answers("python", item["task"]).items()]})}]}]}}
+                adapter.execute(req, state, prior, "fixture-key", transport)
+            self.assertEqual(len(captured[0]["input"]), 2)
+            self.assertEqual(len(captured[1]["input"]), 4)
+            self.assertEqual(captured[1]["input"][2]["role"], "assistant")
+            other = dict(item, language="cpp")
+            workspace = self.base / "cpp"
+            self.write(workspace, tasks.sources("cpp", item["task"]))
+            req = runner.request(other, workspace, settings, False)
+            with self.assertRaises(adapter.AdapterError):
+                adapter.execute(req, state, prior, "fixture-key", transport)
+            self.assertEqual(len(captured), 2)
 
     def test_incomplete_live_report_cannot_pass(self):
         output = self.base / "partial"

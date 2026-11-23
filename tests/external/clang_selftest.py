@@ -16,6 +16,7 @@ from unittest.mock import patch
 from clang_parity import (ParityError, encoded, native_suites, parse_suite_log, prepare,
                           registry, ROOT, run, validate_observations, validate_traces)
 import doc_support
+import source_privacy
 
 
 class DocSupportTests(unittest.TestCase):
@@ -148,7 +149,7 @@ class ParityTests(unittest.TestCase):
         self.suites = ['tests/m0.sh']
         self.log = 'suite passed: tests/m0.sh (17 cases)\nL001_TOTAL_CASES=17\n'
         self.gcc = [{'backend': 'gcc', 'kind': 'compile', 'suite': 'tests/m0.sh',
-                     'argv': ['gcc', 'p.c'], 'exitStatus': 0, 'sourceHashes': ['abc']}]
+                     'argv': ['gcc', 'p.c'], 'exitStatus': 0, 'sourceHashes': ['a' * 64]}]
         self.clang = [self.gcc[0] | {'backend': 'clang', 'argv': ['clang', '-fuse-ld=lld', 'p.c']}]
         value = {'status': 101, 'stdout': encoded(b''), 'stderr': encoded(b'trap\n')}
         self.observations = [{'name': 'trap', 'profiles': {
@@ -189,6 +190,60 @@ class ParityTests(unittest.TestCase):
             relative = Path('experiments/seed-compiler/src/main.l001')
             self.assertEqual((workspace / 'source' / relative).read_bytes(),
                              (ROOT / relative).read_bytes())
+            plan = json.loads((workspace / 'plan.json').read_text())
+            prefix = source_privacy.PIN + '='
+            pins = [arg[len(prefix):] for arg in plan['commands'][0]['argv'] if arg.startswith(prefix)]
+            self.assertEqual(len(pins), 1)
+            context = source_privacy.validate(workspace / 'source', pin=pins[0])
+            self.assertEqual(context['kind'], 'frozen-source')
+            self.assertIn('source-privacy.json', plan['artifacts'])
+
+    def frozen_fixture(self, base):
+        root = base / 'parent'
+        root.mkdir()
+        for name in ('compiler', 'tests', 'examples', 'schemas', 'benchmarks', 'docs', '.github',
+                     'experiments/seed-compiler'):
+            (root / name).mkdir(parents=True, exist_ok=True)
+        for name in ('CMakeLists.txt', 'CMakePresets.json', '.gitignore', 'NOTICE', 'README.md',
+                     'RFS_AI_Language_Codex_Astra_Design_v0_1.md'):
+            (root / name).write_text('fixture\n')
+        pin = source_privacy.seal(root, source_privacy.inventory(root), {'kind': 'reviewed-publication'})
+        workspace = base / 'run'
+        workspace.mkdir()
+        return root, pin, workspace
+
+    def test_prepare_binds_copied_parent_inventory_and_child_pin(self):
+        with tempfile.TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
+            root, pin, workspace = self.frozen_fixture(Path(directory))
+            with patch.dict('os.environ', {source_privacy.PIN: pin}):
+                prepare(root, workspace)
+            child = json.loads((workspace / 'source' / source_privacy.IDENTITY).read_text())
+            self.assertEqual(child['origin']['parentIdentitySha256'], pin)
+            self.assertEqual(child['origin']['kind'], 'derived-parity')
+            self.assertEqual(child['files']['README.md'], source_privacy.inventory(root)['README.md'])
+
+    def test_prepare_rejects_missing_or_stale_parent_pin_before_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, _, workspace = self.frozen_fixture(Path(directory))
+            for pin in ('', '0' * 64):
+                with patch.dict('os.environ', {source_privacy.PIN: pin}):
+                    with self.assertRaises(source_privacy.PrivacyError):
+                        prepare(root, workspace)
+                self.assertFalse((workspace / 'source').exists())
+
+    def test_prepare_rejects_changed_copy_instead_of_resealing_it(self):
+        with tempfile.TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
+            root, pin, workspace = self.frozen_fixture(Path(directory))
+            copyfile = shutil.copyfile
+            def changed(source, target, *args, **kwargs):
+                result = copyfile(source, target, *args, **kwargs)
+                if Path(source) == root / 'README.md':
+                    Path(target).write_text('tampered copy\n')
+                return result
+            with patch.dict('os.environ', {source_privacy.PIN: pin}), \
+                    patch('clang_parity.shutil.copyfile', side_effect=changed):
+                with self.assertRaisesRegex(ParityError, 'reviewed parent'):
+                    prepare(root, workspace)
 
     def test_counted_log(self):
         self.assertEqual(parse_suite_log(self.log, self.suites), {'tests/m0.sh': 17})
@@ -211,6 +266,42 @@ class ParityTests(unittest.TestCase):
 
     def test_audited_native_calls(self):
         self.assertEqual(validate_traces(self.gcc, self.clang, self.suites), {'tests/m0.sh': 1})
+
+    def test_malformed_native_source_hash_rejected(self):
+        for value in ('not-a-sha256', '', 'g' * 64, None, 123):
+            with self.subTest(value=value):
+                gcc = copy.deepcopy(self.gcc)
+                gcc[0]['sourceHashes'] = [value]
+                with self.assertRaises(ParityError):
+                    validate_traces(gcc, self.clang, self.suites)
+
+    def test_native_hash_container_must_be_a_list(self):
+        for value in ('a' * 64, {'hash': 'a' * 64}, None):
+            with self.subTest(value=value):
+                gcc = copy.deepcopy(self.gcc)
+                gcc[0]['sourceHashes'] = value
+                with self.assertRaises(ParityError):
+                    validate_traces(gcc, self.clang, self.suites)
+
+    def test_unknown_trace_cannot_hide_beside_valid_compiles(self):
+        extra = copy.deepcopy(self.gcc[0])
+        extra['kind'] = 'fabricated'
+        with self.assertRaises(ParityError):
+            validate_traces(self.gcc + [extra], self.clang, self.suites)
+
+    def test_native_argv_must_be_nonempty_strings(self):
+        for value in ([], ['gcc', None], ['gcc', ''], ['gcc', 42]):
+            with self.subTest(value=value):
+                gcc = copy.deepcopy(self.gcc)
+                gcc[0]['argv'] = value
+                with self.assertRaises(ParityError):
+                    validate_traces(gcc, self.clang, self.suites)
+
+    def test_malformed_probe_cannot_hide_beside_valid_compiles(self):
+        extra = {'backend': 'gcc', 'kind': 'probe', 'suite': 'tests/m0.sh',
+                 'argv': ['gcc', '--version'], 'exitStatus': '0', 'sourceHashes': []}
+        with self.assertRaises(ParityError):
+            validate_traces(self.gcc + [extra], self.clang, self.suites)
 
     def test_missing_clang_calls(self):
         with self.assertRaises(ParityError):
@@ -244,7 +335,7 @@ class ParityTests(unittest.TestCase):
             validate_traces(self.gcc, self.clang, self.suites)
 
     def test_different_source(self):
-        self.clang[0]['sourceHashes'] = ['different']
+        self.clang[0]['sourceHashes'] = ['b' * 64]
         with self.assertRaises(ParityError):
             validate_traces(self.gcc, self.clang, self.suites)
 

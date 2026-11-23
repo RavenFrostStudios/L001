@@ -68,7 +68,10 @@ expect_error() {
 
 expect_error recursive_record "recursive inline record layout"
 expect_error recursive_enum "recursive inline enum layout"
-expect_error owned_array 'Array element type must be Copy'
+"$tmp/l001c" build "$root/tests/fixtures/layout/owned_array.l001" \
+    -o "$tmp/owned-array" --cc "${L001_TEST_CC:-gcc}"
+"$tmp/owned-array"
+count=$((count + 1))
 
 echo 'target-specific MIR/C layout and checked enum tag tests passed'
 echo "L001_CASES=$count"

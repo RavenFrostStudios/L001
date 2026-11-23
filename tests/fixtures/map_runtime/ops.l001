@@ -1,0 +1,317 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module ops;
+
+fn check_text_i64_map() -> I32 {
+    var m: Map<Text,
+    I64> = std.map.new();
+    if std.map.len(&m) != 0 {
+        return 1;
+    }
+    if std.map.contains(&m,&"a") {
+        return 2;
+    }
+    let missing: I64 = match std.map.get(&m,&"a") {
+        Some(v) => v,
+        None => -1,
+    };
+    if missing != - 1 {
+        return 3;
+    }
+    let prev1: I64 = match std.map.insert(&mut m, "first", 10) {
+        Some(v) => v,
+        None => 0,
+    };
+    let prev2: I64 = match std.map.insert(&mut m, "second", 20) {
+        Some(v) => v,
+        None => 0,
+    };
+    let prev3: I64 = match std.map.insert(&mut m, "third", 30) {
+        Some(v) => v,
+        None => 0,
+    };
+    if prev1 != 0 || prev2 != 0 || prev3 != 0 {
+        return 4;
+    }
+    if std.map.len(&m) != 3 {
+        return 5;
+    }
+    // Overwrite existing key with a fresh dynamically-allocated Text key (must not leak).
+    let dyn_key: Text = std.text.concat(&"sec",&"ond");
+    let overwritten: I64 = match std.map.insert(&mut m, move dyn_key, 200) {
+        Some(v) => v,
+        None => -1,
+    };
+    if overwritten != 20 || std.map.len(&m) != 3 {
+        return 6;
+    }
+    let got_second: I64 = match std.map.get(&m,&"second") {
+        Some(v) => v,
+        None => -1,
+    };
+    if got_second != 200 {
+        return 7;
+    }
+    // Remove middle entry and verify insertion order of remaining keys.
+    let removed: I64 = match std.map.remove(&mut m,&"second") {
+        Some(v) => v,
+        None => -1,
+    };
+    if removed != 200 || std.map.len(&m) != 2 || std.map.contains(&m,&"second") {
+        return 8;
+    }
+    let removed_again: I64 = match std.map.remove(&mut m,&"second") {
+        Some(v) => v,
+        None => -99,
+    };
+    if removed_again != - 99 {
+        return 9;
+    }
+    let ks: Array<Text> = std.map.keys(&m);
+    if std.array.len(&ks) != 2 {
+        return 10;
+    }
+    if!std.text.equals(&ks[0],&"first") ||!std.text.equals(&ks[1],&"third") {
+        return 11;
+    }
+    // Clone isolation.
+    var cloned: Map<Text,
+    I64> = std.map.clone(&m);
+    let _ins_c: Option<I64> = std.map.insert(&mut cloned, "fourth", 40);
+    if std.map.len(&m) != 2 || std.map.contains(&m,&"fourth") {
+        return 12;
+    }
+    if std.map.len(&cloned) != 3 ||!std.map.contains(&cloned,&"fourth") {
+        return 13;
+    }
+    // Clear and reuse.
+    std.map.clear(&mut m);
+    if std.map.len(&m) != 0 || std.map.contains(&m,&"first") {
+        return 14;
+    }
+    let _ins_after: Option<I64> = std.map.insert(&mut m, "after", 99);
+    let got_after: I64 = match std.map.get(&m,&"after") {
+        Some(v) => v,
+        None => -1,
+    };
+    if got_after != 99 || std.map.len(&m) != 1 {
+        return 15;
+    }
+    return 0;
+}
+
+fn check_copy_keys_and_owned_values() -> I32 {
+    var by_id: Map<I64,
+    Text> = std.map.new();
+    let _a: Option<Text> = std.map.insert(&mut by_id, 100, "alpha");
+    let _b: Option<Text> = std.map.insert(&mut by_id, -5, "neg");
+    let old_val: Text = match move std.map.insert(&mut by_id, 100, std.text.concat(&"al",&"pha2")) {
+        Some(t) => move t,
+        None => "bad",
+    };
+    if!std.text.equals(&old_val,&"alpha") {
+        return 20;
+    }
+    let cur_val: Text = match move std.map.get(&by_id, 100) {
+        Some(t) => move t,
+        None => "bad",
+    };
+    if!std.text.equals(&cur_val,&"alpha2") {
+        return 21;
+    }
+    let id_keys: Array<I64> = std.map.keys(&by_id);
+    if std.array.len(&id_keys) != 2 || id_keys[0] != 100 || id_keys[1] != - 5 {
+        return 22;
+    }
+    var flags: Map<Bool,
+    I32> = std.map.new();
+    let _f1: Option<I32> = std.map.insert(&mut flags, true, 7);
+    let _f2: Option<I32> = std.map.insert(&mut flags, false, 3);
+    let f_old: I32 = match std.map.insert(&mut flags, true, 11) {
+        Some(v) => v,
+        None => 0,
+    };
+    if f_old != 7 || std.map.len(&flags) != 2 {
+        return 23;
+    }
+    let f_rem: I32 = match std.map.remove(&mut flags, false) {
+        Some(v) => v,
+        None => 0,
+    };
+    if f_rem != 3 || std.map.len(&flags) != 1 || std.map.contains(&flags, false) {
+        return 24;
+    }
+    return 0;
+}
+
+fn check_rehash_and_tombstones() -> I32 {
+    var big: Map<Text,
+    I64> = std.map.new();
+    var i: I64 = 0;
+    while i < 64 {
+        let num_s: Text = std.num.format_i64(i);
+        let key: Text = std.text.concat(&"k_",&num_s);
+        let _old: Option<I64> = std.map.insert(&mut big, move key, i * 3);
+        i = i + 1;
+    }
+    if std.map.len(&big) != 64 {
+        return 30;
+    }
+    // Remove all even keys (32 tombstones).
+    var j: I64 = 0;
+    while j < 64 {
+        if j % 2 == 0 {
+            let num_s2: Text = std.num.format_i64(j);
+            let key2: Text = std.text.concat(&"k_",&num_s2);
+            let got: I64 = match std.map.remove(&mut big,&key2) {
+                Some(v) => v,
+                None => -1,
+            };
+            if got != j * 3 {
+                return 31;
+            }
+        }
+        j = j + 1;
+    }
+    if std.map.len(&big) != 32 {
+        return 32;
+    }
+    // Verify odd keys remain in deterministic insertion order.
+    let odd_keys: Array<Text> = std.map.keys(&big);
+    if std.array.len(&odd_keys) != 32 {
+        return 33;
+    }
+    var idx: USize = 0;
+    var expected_odd: I64 = 1;
+    while idx < 32 {
+        let exp_num: Text = std.num.format_i64(expected_odd);
+        let exp_key: Text = std.text.concat(&"k_",&exp_num);
+        if!std.text.equals(&odd_keys[idx],&exp_key) {
+            return 34;
+        }
+        idx = idx + 1;
+        expected_odd = expected_odd + 2;
+    }
+    // Insert 32 new keys to exercise tombstone reuse and clean rehash.
+    var k: I64 = 100;
+    while k < 132 {
+        let num_s3: Text = std.num.format_i64(k);
+        let key3: Text = std.text.concat(&"n_",&num_s3);
+        let _old3: Option<I64> = std.map.insert(&mut big, move key3, k);
+        k = k + 1;
+    }
+    if std.map.len(&big) != 64 {
+        return 35;
+    }
+    let check_n: I64 = match std.map.get(&big,&"n_131") {
+        Some(v) => v,
+        None => -1,
+    };
+    if check_n != 131 {
+        return 36;
+    }
+    return 0;
+}
+
+fn check_nested_and_handles() -> I32 {
+    // Map<Text, Array<Text>>
+    var groups: Map<Text,
+    Array<Text>> = std.map.new();
+    let arr1: Array<Text> =["one", "two"];
+    let _g1: Option<Array<Text>> = std.map.insert(&mut groups, "a", move arr1);
+    var fetched: Array<Text> = match move std.map.get(&groups,&"a") {
+        Some(v) => move v,
+        None =>["missing"],
+    };
+    std.array.push(&mut fetched, "three");
+    if std.array.len(&fetched) != 3 {
+        return 40;
+    }
+    let fetched2: Array<Text> = match move std.map.get(&groups,&"a") {
+        Some(v) => move v,
+        None =>["missing"],
+    };
+    if std.array.len(&fetched2) != 2 {
+        return 41;
+    }
+    // Map<Text, Map<Text, I64>>
+    var outer: Map<Text,
+    Map<Text,
+    I64>> = std.map.new();
+    var inner: Map<Text,
+    I64> = std.map.new();
+    let _in1: Option<I64> = std.map.insert(&mut inner, "x", 42);
+    let _o1: Option<Map<Text,
+    I64>> = std.map.insert(&mut outer, "sub", move inner);
+    let sub_copy: Map<Text,
+    I64> = match move std.map.get(&outer,&"sub") {
+        Some(sm) => move sm,
+        None => std.map.new(),
+    };
+    let sub_val: I64 = match std.map.get(&sub_copy,&"x") {
+        Some(v) => v,
+        None => 0,
+    };
+    if sub_val != 42 {
+        return 42;
+    }
+    // Array<Map<Text, I64>>
+    var maps_arr: Array<Map<Text,
+    I64>> =[];
+    var m_elem: Map<Text,
+    I64> = std.map.new();
+    let _me: Option<I64> = std.map.insert(&mut m_elem, "z", 77);
+    std.array.push(&mut maps_arr, move m_elem);
+    let from_arr: I64 = match std.map.get(&maps_arr[0],&"z") {
+        Some(v) => v,
+        None => 0,
+    };
+    if from_arr != 77 {
+        return 43;
+    }
+    return 0;
+}
+
+fn check_tensor_map() -> Result<I32, TensorError> {
+    // Non-cloneable handle values: Map<Text, Tensor> (insert + remove + drop).
+    let d1: Array<F64> =[1.0, 2.0, 3.0, 4.0];
+    let d2: Array<F64> =[5.0, 6.0];
+    let t1: Tensor = std.tensor.from_f64(2, 2,&d1, false)?;
+    let t2: Tensor = std.tensor.from_f64(1, 2,&d2, false)?;
+    var tensors: Map<Text,
+    Tensor> = std.map.new();
+    let _mt1: Option<Tensor> = std.map.insert(&mut tensors, "w1", move t1);
+    let _mt2: Option<Tensor> = std.map.insert(&mut tensors, "b1", move t2);
+    let extracted_rows: USize = match move std.map.remove(&mut tensors,&"w1") {
+        Some(tw) => std.tensor.rows(&tw),
+        None => 0,
+    };
+    if extracted_rows != 2 || std.map.len(&tensors) != 1 {
+        return Ok(46);
+    }
+    return Ok(0);
+}
+
+fn main() -> I32 {
+    let r1: I32 = check_text_i64_map();
+    if r1 != 0 {
+        return r1;
+    }
+    let r2: I32 = check_copy_keys_and_owned_values();
+    if r2 != 0 {
+        return r2;
+    }
+    let r3: I32 = check_rehash_and_tombstones();
+    if r3 != 0 {
+        return r3;
+    }
+    let r4: I32 = check_nested_and_handles();
+    if r4 != 0 {
+        return r4;
+    }
+    let r5: I32 = match check_tensor_map() {
+        Ok(code) => code,
+        Err(_e) => 47,
+    };
+    return r5;
+}
