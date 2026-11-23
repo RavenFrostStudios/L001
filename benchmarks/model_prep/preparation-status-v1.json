@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "kind": "model-preparation-handoff-status",
+  "attribution": "L001 - Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.",
+  "preparationStageComplete": true,
+  "realModelCapabilities": {
+    "tensorTypes": "unsupported",
+    "autodiffBackend": "unselected_unrun",
+    "l001ModelTraining": "unrun",
+    "checkpointWeightReload": "unrun",
+    "gpuExecution": "unrun",
+    "distributedTraining": "unrun"
+  },
+  "implementedLocalPreparation": [
+    {
+      "id": "l001-p09-app-reference",
+      "suite": "tests/app_reference.sh",
+      "scope": "Independent Python reference CLI, frozen contract, and third TSV oracle for examples/asset_audit"
+    },
+    {
+      "id": "l001-p09-app-differential",
+      "suite": "tests/app_differential.sh",
+      "scope": "Held-out whole-CLI differential comparison across L001 debug/release and Python reference"
+    },
+    {
+      "id": "l001-p09-app-deployment",
+      "suite": "tests/app_deployment.sh",
+      "scope": "Clean-directory native deployment handoff with zero Python in production execution path"
+    },
+    {
+      "id": "l001-p09-app-measurement-contract",
+      "suite": "tests/app_measurement_contract.sh",
+      "scope": "Fair application measurement plan/report validator (fixture-only; B-APP remains unrun)"
+    },
+    {
+      "id": "l001-p10-model-evidence-schema",
+      "suite": "tests/model_evidence_schema.sh",
+      "scope": "Backend-neutral model evidence schema and mock-as-real rejection checks"
+    },
+    {
+      "id": "l001-p10-independent-oracle",
+      "suite": "tests/model_independent_oracle.sh",
+      "scope": "Bounded exact rational polynomial & derivative oracle unit fixtures"
+    },
+    {
+      "id": "l001-p10-gradient-check-protocol",
+      "suite": "tests/model_gradient_protocol.sh",
+      "scope": "Central finite-difference gradient-policy validator (oracle unit evidence only)"
+    },
+    {
+      "id": "l001-p10-checkpoint-receipts",
+      "suite": "tests/model_checkpoint_receipts.sh",
+      "scope": "Backend-neutral opaque checkpoint provenance and reload receipt validator"
+    },
+    {
+      "id": "l001-p10-workflow-fixture-runner",
+      "suite": "tests/model_workflow_runner.sh",
+      "scope": "Bounded 8-stage fixture-only workflow orchestrator with fail-closed real-backend guard"
+    },
+    {
+      "id": "l001-p10-model-handoff",
+      "suite": "tests/model_handoff.sh",
+      "scope": "Preparation closeout reconciling capabilities, blockers, and false-promotion checks"
+    }
+  ],
+  "blockedOwnerDecisions": [
+    {
+      "id": "C01",
+      "decision": "Select native tensor/autodiff backend, pinned version/distribution, CPU/Windows targets, dependency/license review, and offline deployment policy",
+      "status": "unresolved"
+    },
+    {
+      "id": "C02",
+      "decision": "Approve minimal native resource ownership and scoped buffer/ABI/error contract (no Copy integer pointers or unreviewed stored borrows)",
+      "status": "unresolved"
+    },
+    {
+      "id": "C03",
+      "decision": "Select bounded demonstration network, operations, dtype/shapes, data provenance/license, optimizer/hyperparameters/seeds, and evaluation criteria",
+      "status": "unresolved"
+    },
+    {
+      "id": "C04",
+      "decision": "Predeclare gradient/finite-difference tolerances, checkpoint reload contract, and register external B-MODEL-CPU verifier",
+      "status": "unresolved"
+    },
+    {
+      "id": "C05",
+      "decision": "Resolve owner-required Windows baseline scope (adopt MSVC target or supply Windows Clang/LLD evidence)",
+      "status": "unresolved"
+    },
+    {
+      "id": "C06",
+      "decision": "Reviewed publication commit/push and private CI execution approval",
+      "status": "unresolved"
+    }
+  ],
+  "unregisteredExternalVerifiers": [
+    "B-APP",
+    "B-MODEL-CPU",
+    "B-MODEL-SAFETY",
+    "B-MODEL-PLATFORMS",
+    "B-MODEL-GPU",
+    "B-MODEL-PERFORMANCE"
+  ],
+  "blockedRealModelMilestones": [
+    "M01",
+    "M02",
+    "M03",
+    "M04",
+    "M05",
+    "M06",
+    "M07"
+  ],
+  "nonClaims": [
+    "Local GCC suites and Phase 9/10 fixture tests do not qualify real numerical gradients, checkpoint reload, trained models, GPU execution, cross-platform parity, Python ecosystem parity, C++ replacement, or full M0-M5 baseline completion."
+  ]
+}

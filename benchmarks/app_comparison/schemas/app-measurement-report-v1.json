@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L001 Python-Role Application Measurement Report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "kind",
+    "evidenceClass",
+    "realBenchmarkQualified",
+    "planPath",
+    "planSha256",
+    "corpusSha256",
+    "orderSeed",
+    "orderPolicy",
+    "host",
+    "toolchains",
+    "buildArtifacts",
+    "setupBuildSeparation",
+    "memoryTelemetry",
+    "samples",
+    "unmeasuredMetrics",
+    "scopeNote"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "kind": { "const": "app-measurement-report" },
+    "evidenceClass": { "enum": ["fixture_smoke_only", "unrun"] },
+    "realBenchmarkQualified": { "const": false },
+    "planPath": { "type": "string", "minLength": 1 },
+    "planSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "corpusSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "orderSeed": { "type": "integer", "minimum": 1 },
+    "orderPolicy": { "enum": ["alternating_seeded", "randomized_seeded"] },
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system", "machine", "platform", "cpuCount"],
+      "properties": {
+        "system": { "type": "string", "minLength": 1 },
+        "machine": { "type": "string", "minLength": 1 },
+        "platform": { "type": "string", "minLength": 1 },
+        "cpuCount": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "toolchains": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["l001CompilerVersion", "l001CompilerSha256", "cBackend", "pythonVersion"],
+      "properties": {
+        "l001CompilerVersion": { "type": "string", "minLength": 1 },
+        "l001CompilerSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "cBackend": { "type": "string", "minLength": 1 },
+        "pythonVersion": { "type": "string", "minLength": 1 }
+      }
+    },
+    "buildArtifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["l001ReleaseBinarySha256", "pythonReferenceSha256"],
+      "properties": {
+        "l001ReleaseBinarySha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "pythonReferenceSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "setupBuildSeparation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "setupMs",
+        "l001BuildMs",
+        "includedInExecutionTiming"
+      ],
+      "properties": {
+        "setupMs": { "type": ["integer", "null"], "minimum": 0 },
+        "l001BuildMs": { "type": ["integer", "null"], "minimum": 0 },
+        "includedInExecutionTiming": { "const": false }
+      }
+    },
+    "memoryTelemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rssMethod", "allocationMethod", "rssDistinguishedFromAllocations"],
+      "properties": {
+        "rssMethod": { "type": "string", "minLength": 1 },
+        "allocationMethod": { "type": "string", "minLength": 1 },
+        "rssDistinguishedFromAllocations": { "const": true }
+      }
+    },
+    "samples": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "scenarioId",
+          "candidate",
+          "phase",
+          "runOrderIndex",
+          "argv",
+          "exitStatus",
+          "outputValidatedByOracle",
+          "stdoutSha256",
+          "startupMs",
+          "executionMs",
+          "maxRssKb",
+          "allocationCount"
+        ],
+        "properties": {
+          "scenarioId": { "type": "string", "minLength": 1 },
+          "candidate": { "enum": ["l001_release", "python_ref"] },
+          "phase": { "enum": ["warmup", "measured"] },
+          "runOrderIndex": { "type": "integer", "minimum": 0 },
+          "argv": { "type": "array", "items": { "type": "string" } },
+          "exitStatus": { "type": "integer", "minimum": 0 },
+          "outputValidatedByOracle": { "const": true },
+          "stdoutSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "startupMs": { "type": ["integer", "null"], "minimum": 0 },
+          "executionMs": { "type": ["integer", "null"], "minimum": 0 },
+          "maxRssKb": { "type": ["integer", "null"], "minimum": 0 },
+          "allocationCount": { "type": ["integer", "null"], "minimum": 0 }
+        }
+      }
+    },
+    "unmeasuredMetrics": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "scopeNote": { "type": "string", "minLength": 1 }
+  }
+}

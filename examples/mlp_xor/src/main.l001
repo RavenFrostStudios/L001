@@ -1,0 +1,341 @@
+module main;
+
+import checkpoint;
+
+// Deterministic 4-feature synthetic XOR cluster dataset:
+// Features: [x1, x2, x1 + x2, x1 - x2], 2 classes: class 1 iff sign(x1) != sign(x2).
+fn train_inputs_f64() -> Array<F64> {
+    return [
+        // Quadrant (-,-) -> class 0 (4 points)
+        -1.0, -1.0, -2.0,  0.0,
+        -0.8, -1.2, -2.0,  0.4,
+        -1.2, -0.8, -2.0, -0.4,
+        -0.7, -0.9, -1.6,  0.2,
+        // Quadrant (+,+) -> class 0 (4 points)
+         1.0,  1.0,  2.0,  0.0,
+         0.8,  1.2,  2.0, -0.4,
+         1.2,  0.8,  2.0,  0.4,
+         0.7,  0.9,  1.6, -0.2,
+        // Quadrant (-,+) -> class 1 (4 points)
+        -1.0,  1.0,  0.0, -2.0,
+        -0.8,  1.2,  0.4, -2.0,
+        -1.2,  0.8, -0.4, -2.0,
+        -0.7,  0.9,  0.2, -1.6,
+        // Quadrant (+,-) -> class 1 (4 points)
+         1.0, -1.0,  0.0,  2.0,
+         0.8, -1.2, -0.4,  2.0,
+         1.2, -0.8,  0.4,  2.0,
+         0.7, -0.9, -0.2,  1.6,
+    ];
+}
+
+fn train_targets_f64() -> Array<F64> {
+    return [
+        1.0, 0.0,  1.0, 0.0,  1.0, 0.0,  1.0, 0.0,
+        1.0, 0.0,  1.0, 0.0,  1.0, 0.0,  1.0, 0.0,
+        0.0, 1.0,  0.0, 1.0,  0.0, 1.0,  0.0, 1.0,
+        0.0, 1.0,  0.0, 1.0,  0.0, 1.0,  0.0, 1.0,
+    ];
+}
+
+fn eval_inputs_f64() -> Array<F64> {
+    return [
+        // Held-out 8 points (2 per quadrant, unseen offsets)
+        -0.9, -1.1, -2.0,  0.2,
+        -1.1, -0.9, -2.0, -0.2,
+         0.9,  1.1,  2.0, -0.2,
+         1.1,  0.9,  2.0,  0.2,
+        -0.9,  1.1,  0.2, -2.0,
+        -1.1,  0.9, -0.2, -2.0,
+         0.9, -1.1, -0.2,  2.0,
+         1.1, -0.9,  0.2,  2.0,
+    ];
+}
+
+fn eval_labels() -> Array<USize> {
+    return [0, 0, 0, 0, 1, 1, 1, 1];
+}
+
+fn init_w1_f64() -> Array<F64> {
+    return [
+         0.35, -0.25,  0.40, -0.15,  0.20, -0.30,  0.10, -0.45,
+        -0.20,  0.30, -0.35,  0.25, -0.40,  0.15,  0.45, -0.10,
+         0.15, -0.40,  0.25,  0.35, -0.20,  0.30, -0.15,  0.20,
+        -0.30,  0.10, -0.20, -0.35,  0.40, -0.25,  0.35,  0.15,
+    ];
+}
+
+fn init_b1_f64() -> Array<F64> {
+    return [0.05, -0.05, 0.02, -0.02, 0.03, -0.03, 0.01, -0.01];
+}
+
+fn init_w2_f64() -> Array<F64> {
+    return [
+         0.30, -0.25,
+        -0.20,  0.35,
+         0.40, -0.30,
+        -0.15,  0.20,
+         0.25, -0.40,
+        -0.35,  0.15,
+         0.20, -0.10,
+        -0.25,  0.30,
+    ];
+}
+
+fn init_b2_f64() -> Array<F64> {
+    return [0.0, 0.0];
+}
+
+fn forward_mlp(x: &Tensor, w1: &Tensor, b1: &Tensor, w2: &Tensor, b2: &Tensor) -> Result<Tensor, TensorError> {
+    let z1: Tensor = std.tensor.add_bias(&std.tensor.matmul(x, w1)?, b1)?;
+    let h1: Tensor = std.tensor.tanh(&z1)?;
+    return std.tensor.add_bias(&std.tensor.matmul(&h1, w2)?, b2);
+}
+
+fn eval_accuracy(logits: &Tensor, labels: &Array<USize>) -> Result<USize, TensorError> {
+    let n: USize = std.array.len(labels);
+    var correct: USize = 0;
+    for i in 0..n {
+        let pred: USize = std.tensor.argmax_row(logits, i)?;
+        if pred == labels[i] {
+            correct = correct + 1;
+        }
+    }
+    return Ok(correct);
+}
+
+fn print_f64_vec(prefix: &Text, values: &Array<F64>) -> Unit !{io} {
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0..n {
+        if i > 0 { line = std.text.concat(&line, &","); }
+        let s: Text = std.num.format_f64(values[i]);
+        line = std.text.concat(&line, &s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn print_f32_vec(prefix: &Text, values: &Array<F32>) -> Unit !{io} {
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0..n {
+        if i > 0 { line = std.text.concat(&line, &","); }
+        let s: Text = std.num.format_f32(values[i]);
+        line = std.text.concat(&line, &s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn run_train_f64(ckpt_path: &Text) -> Result<I32, TensorError> !{io, ffi} {
+    let x_train: Tensor = std.tensor.from_f64(16, 4, &train_inputs_f64(), false)?;
+    let y_train: Tensor = std.tensor.from_f64(16, 2, &train_targets_f64(), false)?;
+    let x_eval: Tensor = std.tensor.from_f64(8, 4, &eval_inputs_f64(), false)?;
+    let labels: Array<USize> = eval_labels();
+
+    var w1: Tensor = std.tensor.from_f64(4, 8, &init_w1_f64(), true)?;
+    var b1: Tensor = std.tensor.from_f64(1, 8, &init_b1_f64(), true)?;
+    var w2: Tensor = std.tensor.from_f64(8, 2, &init_w2_f64(), true)?;
+    var b2: Tensor = std.tensor.from_f64(1, 2, &init_b2_f64(), true)?;
+
+    var init_loss: F64 = 0.0;
+    var final_loss: F64 = 0.0;
+    let lr: F64 = 0.35;
+
+    for epoch in 0..250 {
+        std.tensor.zero_grad(&mut w1);
+        std.tensor.zero_grad(&mut b1);
+        std.tensor.zero_grad(&mut w2);
+        std.tensor.zero_grad(&mut b2);
+
+        let logits: Tensor = forward_mlp(&x_train, &w1, &b1, &w2, &b2)?;
+        var loss: Tensor = std.tensor.softmax_ce_loss(&logits, &y_train)?;
+        let loss_val: F64 = std.tensor.item_f64(&loss)?;
+        if epoch == 0 { init_loss = loss_val; }
+        final_loss = loss_val;
+
+        std.tensor.backward(&mut loss)?;
+        std.tensor.sgd_step(&mut w1, lr)?;
+        std.tensor.sgd_step(&mut b1, lr)?;
+        std.tensor.sgd_step(&mut w2, lr)?;
+        std.tensor.sgd_step(&mut b2, lr)?;
+    }
+
+    let pre_logits_t: Tensor = forward_mlp(&x_eval, &w1, &b1, &w2, &b2)?;
+    let pre_correct: USize = eval_accuracy(&pre_logits_t, &labels)?;
+    let pre_logits: Array<F64> = std.tensor.to_f64(&pre_logits_t)?;
+
+    let weights: checkpoint.MlpWeights = checkpoint.MlpWeights {
+        w1: move w1,
+        b1: move b1,
+        w2: move w2,
+        b2: move b2,
+    };
+    let save_res: Result<Text, checkpoint.CkptError> = checkpoint.save_checkpoint(ckpt_path, &weights);
+    var digest_hex: Text = "";
+    match move save_res {
+        Ok(h) => { digest_hex = move h; },
+        Err(_e) => {
+            std.console.eprint_text(&"checkpoint save failed");
+            return Ok(10);
+        },
+    }
+
+    std.console.print_text(&"DTYPE=F64");
+    print_f64_vec(&"INIT_LOSS=", &[init_loss]);
+    print_f64_vec(&"FINAL_LOSS=", &[final_loss]);
+    std.console.print_text(&std.text.concat(&"HELDOUT_CORRECT=", &std.num.format_usize(pre_correct)));
+    std.console.print_text(&"HELDOUT_TOTAL=8");
+    print_f64_vec(&"PRE_LOGITS=", &pre_logits);
+    std.console.print_text(&std.text.concat(&"CKPT_SHA256=", &digest_hex));
+    return Ok(0);
+}
+
+fn run_infer_f64(ckpt_path: &Text) -> I32 !{io, ffi} {
+    let loaded_res: Result<checkpoint.MlpWeights, checkpoint.CkptError> =
+        checkpoint.load_checkpoint(ckpt_path, true);
+    match move loaded_res {
+        Err(e) => {
+            match e {
+                checkpoint.CkptError.BadMagic => { std.console.eprint_text(&"error: bad checkpoint magic"); },
+                checkpoint.CkptError.UnsupportedVersion => { std.console.eprint_text(&"error: unsupported checkpoint version"); },
+                checkpoint.CkptError.Truncated => { std.console.eprint_text(&"error: truncated checkpoint"); },
+                checkpoint.CkptError.DigestMismatch => { std.console.eprint_text(&"error: checkpoint SHA-256 mismatch"); },
+                checkpoint.CkptError.SchemaMismatch => { std.console.eprint_text(&"error: checkpoint schema/shape mismatch"); },
+                checkpoint.CkptError.IoFailure => { std.console.eprint_text(&"error: checkpoint I/O failure"); },
+                checkpoint.CkptError.TensorFailure => { std.console.eprint_text(&"error: checkpoint tensor failure"); },
+            }
+            return 20;
+        },
+        Ok(weights) => {
+            let eval_res: Result<I32, TensorError> = infer_with_weights(&weights);
+            match move eval_res {
+                Ok(c) => { return c; },
+                Err(_te) => {
+                    std.console.eprint_text(&"error: inference tensor failure");
+                    return 21;
+                },
+            }
+        },
+    }
+}
+
+fn infer_with_weights(weights: &checkpoint.MlpWeights) -> Result<I32, TensorError> !{io} {
+    let x_eval: Tensor = std.tensor.from_f64(8, 4, &eval_inputs_f64(), false)?;
+    let labels: Array<USize> = eval_labels();
+    let post_logits_t: Tensor = forward_mlp(&x_eval, &weights.w1, &weights.b1, &weights.w2, &weights.b2)?;
+    let post_correct: USize = eval_accuracy(&post_logits_t, &labels)?;
+    let post_logits: Array<F64> = std.tensor.to_f64(&post_logits_t)?;
+    std.console.print_text(&std.text.concat(&"POST_CORRECT=", &std.num.format_usize(post_correct)));
+    print_f64_vec(&"POST_LOGITS=", &post_logits);
+    return Ok(0);
+}
+
+fn run_smoke_f32(ckpt_path: &Text) -> Result<I32, TensorError> !{io, ffi} {
+    let x_train: Tensor = std.tensor.from_f32(16, 4, &[
+        -1.0, -1.0, -2.0,  0.0,  -0.8, -1.2, -2.0,  0.4,  -1.2, -0.8, -2.0, -0.4,  -0.7, -0.9, -1.6,  0.2,
+         1.0,  1.0,  2.0,  0.0,   0.8,  1.2,  2.0, -0.4,   1.2,  0.8,  2.0,  0.4,   0.7,  0.9,  1.6, -0.2,
+        -1.0,  1.0,  0.0, -2.0,  -0.8,  1.2,  0.4, -2.0,  -1.2,  0.8, -0.4, -2.0,  -0.7,  0.9,  0.2, -1.6,
+         1.0, -1.0,  0.0,  2.0,   0.8, -1.2, -0.4,  2.0,   1.2, -0.8,  0.4,  2.0,   0.7, -0.9, -0.2,  1.6,
+    ], false)?;
+    let y_train: Tensor = std.tensor.from_f32(16, 2, &[
+        1.0, 0.0,  1.0, 0.0,  1.0, 0.0,  1.0, 0.0,  1.0, 0.0,  1.0, 0.0,  1.0, 0.0,  1.0, 0.0,
+        0.0, 1.0,  0.0, 1.0,  0.0, 1.0,  0.0, 1.0,  0.0, 1.0,  0.0, 1.0,  0.0, 1.0,  0.0, 1.0,
+    ], false)?;
+    let x_eval: Tensor = std.tensor.from_f32(8, 4, &[
+        -0.9, -1.1, -2.0,  0.2,  -1.1, -0.9, -2.0, -0.2,
+         0.9,  1.1,  2.0, -0.2,   1.1,  0.9,  2.0,  0.2,
+        -0.9,  1.1,  0.2, -2.0,  -1.1,  0.9, -0.2, -2.0,
+         0.9, -1.1, -0.2,  2.0,   1.1, -0.9,  0.2,  2.0,
+    ], false)?;
+    let labels: Array<USize> = eval_labels();
+
+    var w1: Tensor = std.tensor.from_f32(4, 8, &[
+         0.35, -0.25,  0.40, -0.15,  0.20, -0.30,  0.10, -0.45,
+        -0.20,  0.30, -0.35,  0.25, -0.40,  0.15,  0.45, -0.10,
+         0.15, -0.40,  0.25,  0.35, -0.20,  0.30, -0.15,  0.20,
+        -0.30,  0.10, -0.20, -0.35,  0.40, -0.25,  0.35,  0.15,
+    ], true)?;
+    var b1: Tensor = std.tensor.from_f32(1, 8, &[0.05, -0.05, 0.02, -0.02, 0.03, -0.03, 0.01, -0.01], true)?;
+    var w2: Tensor = std.tensor.from_f32(8, 2, &[
+         0.30, -0.25, -0.20,  0.35,  0.40, -0.30, -0.15,  0.20,
+         0.25, -0.40, -0.35,  0.15,  0.20, -0.10, -0.25,  0.30,
+    ], true)?;
+    var b2: Tensor = std.tensor.from_f32(1, 2, &[0.0, 0.0], true)?;
+
+    var init_loss: F32 = 0.0;
+    var final_loss: F32 = 0.0;
+    for epoch in 0..250 {
+        std.tensor.zero_grad(&mut w1);
+        std.tensor.zero_grad(&mut b1);
+        std.tensor.zero_grad(&mut w2);
+        std.tensor.zero_grad(&mut b2);
+        let logits: Tensor = forward_mlp(&x_train, &w1, &b1, &w2, &b2)?;
+        var loss: Tensor = std.tensor.softmax_ce_loss(&logits, &y_train)?;
+        let lv: F32 = std.tensor.item_f32(&loss)?;
+        if epoch == 0 { init_loss = lv; }
+        final_loss = lv;
+        std.tensor.backward(&mut loss)?;
+        std.tensor.sgd_step(&mut w1, 0.35)?;
+        std.tensor.sgd_step(&mut b1, 0.35)?;
+        std.tensor.sgd_step(&mut w2, 0.35)?;
+        std.tensor.sgd_step(&mut b2, 0.35)?;
+    }
+
+    let pre_t: Tensor = forward_mlp(&x_eval, &w1, &b1, &w2, &b2)?;
+    let pre_acc: USize = eval_accuracy(&pre_t, &labels)?;
+    let pre_vals: Array<F32> = std.tensor.to_f32(&pre_t)?;
+
+    let weights: checkpoint.MlpWeights = checkpoint.MlpWeights {
+        w1: move w1, b1: move b1, w2: move w2, b2: move b2,
+    };
+    let save_res: Result<Text, checkpoint.CkptError> = checkpoint.save_checkpoint(ckpt_path, &weights);
+    match move save_res {
+        Ok(_h) => {},
+        Err(_e) => { return Ok(30); },
+    }
+    let load_res: Result<checkpoint.MlpWeights, checkpoint.CkptError> =
+        checkpoint.load_checkpoint(ckpt_path, false);
+    match move load_res {
+        Err(_e) => { return Ok(31); },
+        Ok(reloaded) => {
+            let post_t: Tensor = forward_mlp(&x_eval, &reloaded.w1, &reloaded.b1, &reloaded.w2, &reloaded.b2)?;
+            let post_acc: USize = eval_accuracy(&post_t, &labels)?;
+            let post_vals: Array<F32> = std.tensor.to_f32(&post_t)?;
+            std.console.print_text(&"DTYPE=F32");
+            print_f32_vec(&"INIT_LOSS=", &[init_loss]);
+            print_f32_vec(&"FINAL_LOSS=", &[final_loss]);
+            std.console.print_text(&std.text.concat(&"PRE_CORRECT=", &std.num.format_usize(pre_acc)));
+            std.console.print_text(&std.text.concat(&"POST_CORRECT=", &std.num.format_usize(post_acc)));
+            print_f32_vec(&"PRE_LOGITS=", &pre_vals);
+            print_f32_vec(&"POST_LOGITS=", &post_vals);
+            return Ok(0);
+        },
+    }
+}
+
+fn main() -> I32 !{io, ffi} {
+    if std.process.arg_count() < 2 {
+        std.console.eprint_text(&"usage: mlp_xor <train|infer|smoke_f32> <checkpoint_path>");
+        return 2;
+    }
+    var cmd: Text = "";
+    match move std.process.arg(0) { Some(s) => { cmd = move s; }, None => { return 2; }, }
+    var path: Text = "";
+    match move std.process.arg(1) { Some(s) => { path = move s; }, None => { return 2; }, }
+
+    if std.text.equals(&cmd, &"train") {
+        let r: Result<I32, TensorError> = run_train_f64(&path);
+        match move r { Ok(c) => { return c; }, Err(_e) => { return 11; }, }
+    }
+    if std.text.equals(&cmd, &"infer") {
+        return run_infer_f64(&path);
+    }
+    if std.text.equals(&cmd, &"smoke_f32") {
+        let r: Result<I32, TensorError> = run_smoke_f32(&path);
+        match move r { Ok(c) => { return c; }, Err(_e) => { return 12; }, }
+    }
+    std.console.eprint_text(&"unknown command");
+    return 2;
+}

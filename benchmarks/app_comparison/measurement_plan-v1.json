@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "kind": "app-measurement-plan",
+  "application": "examples/asset_audit",
+  "corpusPath": "benchmarks/app_comparison/differential_corpus-v1.json",
+  "contractPath": "benchmarks/app_comparison/asset_audit_contract-v1.json",
+  "referenceCliPath": "benchmarks/app_comparison/asset_audit_reference.py",
+  "externalVerifierGate": "B-APP (unregistered future external verifier)",
+  "externalVerifierRegistered": false,
+  "executionProtocol": {
+    "wholeFileBuffering": true,
+    "identicalArgvOrder": true,
+    "oracleValidationBeforeTiming": true,
+    "orderPolicy": "alternating_seeded",
+    "seed": 20261120,
+    "warmupRuns": 2,
+    "measuredRepeats": 5,
+    "candidates": ["l001_release", "python_ref"]
+  },
+  "timingBuckets": {
+    "setupSeparate": true,
+    "buildSeparate": true,
+    "startupSeparate": true,
+    "executionSeparate": true
+  },
+  "memoryPolicy": {
+    "rssLabel": "ru_maxrss_or_gnu_time_max_rss_kb",
+    "allocationMethodLabel": "unmeasured_allocator_counter_null",
+    "distinguishRssFromHeapAlloc": true
+  },
+  "interpretationLimits": [
+    "This plan governs future controlled comparisons of examples/asset_audit against its independent Python reference CLI; it preserves the separate fixed six-family benchmarks/runtime gate.",
+    "Full application performance remains explicitly unrun until an approved external B-APP verifier and controlled host environment are registered.",
+    "Local fixture smoke runs validate schema, equivalence, and fault rejection only and never establish a speed or memory advantage claim."
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L001 Standalone Native Application Deployment Manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "kind",
+    "application",
+    "target",
+    "toolchain",
+    "sourceHashes",
+    "artifact",
+    "runtimeDependencies",
+    "pythonInProductionPath",
+    "scopeLimits"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "kind": { "const": "native-app-deployment-manifest" },
+    "application": { "type": "string", "minLength": 1 },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system", "machine", "platform"],
+      "properties": {
+        "system": { "type": "string", "minLength": 1 },
+        "machine": { "type": "string", "minLength": 1 },
+        "platform": { "type": "string", "minLength": 1 }
+      }
+    },
+    "toolchain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["compilerVersion", "compilerSha256", "cBackend", "profile"],
+      "properties": {
+        "compilerVersion": { "type": "string", "minLength": 1 },
+        "compilerSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "cBackend": { "type": "string", "minLength": 1 },
+        "profile": { "enum": ["debug", "release"] }
+      }
+    },
+    "sourceHashes": {
+      "type": "object"
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["filename", "bytes", "sha256"],
+      "properties": {
+        "filename": { "type": "string", "minLength": 1 },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "runtimeDependencies": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inspectionMethod", "sharedLibraries", "containsPythonRuntime"],
+      "properties": {
+        "inspectionMethod": { "type": "string", "minLength": 1 },
+        "sharedLibraries": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "containsPythonRuntime": { "const": false }
+      }
+    },
+    "pythonInProductionPath": { "const": false },
+    "scopeLimits": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

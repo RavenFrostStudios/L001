@@ -1,0 +1,214 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module aggregate;
+
+pub record ServiceStats {
+    count: I64,
+    error_count: I64,
+    total_latency_ms: I64,
+    max_latency_ms: I64,
+    total_bytes: I64,
+}
+
+fn is_blank(line: &Text) -> Bool {
+    let n: USize = std.text.byte_len(line);
+    var i: USize = 0;
+    while i < n {
+        let non_ws: Bool = match std.text.byte_at(line, i) {
+            Some(b) => b != 32 && b != 9 && b != 13 && b != 10,
+            None => false,
+        };
+        if non_ws {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn extract_nonempty_string(obj: &Json, key: &Text) -> Option<Text> {
+    let field: Json = std.json.get_key(obj, key)?;
+    let text_val: Text = std.json.as_text(&field)?;
+    if std.text.byte_len(&text_val) == 0 {
+        return None;
+    }
+    return Some(move text_val);
+}
+
+fn extract_nonneg_i64(obj: &Json, key: &Text) -> Option<I64> {
+    let field: Json = std.json.get_key(obj, key)?;
+    let num: I64 = std.json.as_i64(&field)?;
+    if num < 0 {
+        return None;
+    }
+    return Some(num);
+}
+
+fn extract_optional_nonneg_i64(obj: &Json, key: &Text) -> Option<I64> {
+    match move std.json.get_key(obj, key) {
+        None => {
+            return Some(0);
+        },
+        Some(field) => {
+            let num: I64 = std.json.as_i64(&field)?;
+            if num < 0 {
+                return None;
+            }
+            return Some(num);
+        },
+    }
+}
+
+fn build_service_json(stats: ServiceStats) -> Json {
+    var m: Map<Text,
+    Json> = std.map.new();
+    let _c1: Option<Json> = std.map.insert(&mut m, "count", std.json.from_i64(stats.count));
+    let _c2: Option<Json> = std.map.insert(&mut m, "error_count", std.json.from_i64(stats.error_count));
+    let _c3: Option<Json> = std.map.insert(&mut m, "total_latency_ms", std.json.from_i64(stats.total_latency_ms));
+    let _c4: Option<Json> = std.map.insert(&mut m, "max_latency_ms", std.json.from_i64(stats.max_latency_ms));
+    let _c5: Option<Json> = std.map.insert(&mut m, "total_bytes", std.json.from_i64(stats.total_bytes));
+    return std.json.from_object(move m);
+}
+
+pub fn aggregate_jsonl(lines: &Array<Text>) -> Text {
+    var total_lines: I64 = 0;
+    var valid_events: I64 = 0;
+    var invalid_lines: I64 = 0;
+    var per_service: Map<Text,
+    ServiceStats> = std.map.new();
+    var status_counts: Map<Text,
+    I64> = std.map.new();
+    let n: USize = std.array.len(lines);
+    var i: USize = 0;
+    while i < n {
+        if!is_blank(&lines[i]) {
+            total_lines = total_lines + 1;
+            match move std.json.parse(&lines[i]) {
+                Err(_e) => {
+                    invalid_lines = invalid_lines + 1;
+                },
+                Ok(doc) => {
+                    let is_obj: Bool = match std.json.kind(&doc) {
+                        JsonKind.Object => true,
+                        _ => false,
+                    };
+                    if!is_obj {
+                        invalid_lines = invalid_lines + 1;
+                    } else {
+                        let opt_svc: Option<Text> = extract_nonempty_string(&doc,&"service");
+                        let opt_st: Option<Text> = extract_nonempty_string(&doc,&"status");
+                        let opt_lat: Option<I64> = extract_nonneg_i64(&doc,&"latency_ms");
+                        let opt_bytes: Option<I64> = extract_optional_nonneg_i64(&doc,&"bytes");
+                        match move opt_svc {
+                            None => {
+                                invalid_lines = invalid_lines + 1;
+                            },
+                            Some(service) => {
+                                match move opt_st {
+                                    None => {
+                                        invalid_lines = invalid_lines + 1;
+                                    },
+                                    Some(status) => {
+                                        match opt_lat {
+                                            None => {
+                                                invalid_lines = invalid_lines + 1;
+                                            },
+                                            Some(latency) => {
+                                                match opt_bytes {
+                                                    None => {
+                                                        invalid_lines = invalid_lines + 1;
+                                                    },
+                                                    Some(evt_bytes) => {
+                                                        valid_events = valid_events + 1;
+                                                        let is_err: I64 = if!std.text.equals(&status,&"ok") {
+                                                            1
+                                                        } else {
+                                                            0
+                                                        };
+                                                        let next_stats: ServiceStats = match std.map.get(&per_service,&service) {
+                                                            Some(prev) => ServiceStats {
+                                                                count: prev.count + 1,
+                                                                error_count: prev.error_count + is_err,
+                                                                total_latency_ms: prev.total_latency_ms + latency,
+                                                                max_latency_ms: if latency > prev.max_latency_ms {
+                                                                    latency
+                                                                } else {
+                                                                    prev.max_latency_ms
+                                                                },
+                                                                total_bytes: prev.total_bytes + evt_bytes,
+                                                            },
+                                                            None => ServiceStats {
+                                                                count: 1,
+                                                                error_count: is_err,
+                                                                total_latency_ms: latency,
+                                                                max_latency_ms: latency,
+                                                                total_bytes: evt_bytes,
+                                                            },
+                                                        };
+                                                        let _ps: Option<ServiceStats> = std.map.insert(&mut per_service, move service, next_stats);
+                                                        let next_sc: I64 = match std.map.get(&status_counts,&status) {
+                                                            Some(c) => c + 1,
+                                                            None => 1,
+                                                        };
+                                                        let _sc: Option<I64> = std.map.insert(&mut status_counts, move status, next_sc);
+                                                    },
+                                                }
+                                            },
+                                        }
+                                    },
+                                }
+                            },
+                        }
+                    }
+                },
+            }
+        }
+        i = i + 1;
+    }
+    // Build status_counts JSON object in deterministic insertion order.
+    var status_json_map: Map<Text,
+    Json> = std.map.new();
+    let skeys: Array<Text> = std.map.keys(&status_counts);
+    let sk_len: USize = std.array.len(&skeys);
+    var si: USize = 0;
+    while si < sk_len {
+        let sc_val: I64 = match std.map.get(&status_counts,&skeys[si]) {
+            Some(v) => v,
+            None => 0,
+        };
+        let key_copy: Text = std.text.clone(&skeys[si]);
+        let _ins_s: Option<Json> = std.map.insert(&mut status_json_map, move key_copy, std.json.from_i64(sc_val));
+        si = si + 1;
+    }
+    // Build services JSON object in deterministic insertion order.
+    var svc_json_map: Map<Text,
+    Json> = std.map.new();
+    let vkeys: Array<Text> = std.map.keys(&per_service);
+    let vk_len: USize = std.array.len(&vkeys);
+    var vi: USize = 0;
+    while vi < vk_len {
+        let sv_val: ServiceStats = match std.map.get(&per_service,&vkeys[vi]) {
+            Some(s) => s,
+            None => ServiceStats {
+                count: 0,
+                error_count: 0,
+                total_latency_ms: 0,
+                max_latency_ms: 0,
+                total_bytes: 0,
+            },
+        };
+        let vkey_copy: Text = std.text.clone(&vkeys[vi]);
+        let _ins_v: Option<Json> = std.map.insert(&mut svc_json_map, move vkey_copy, build_service_json(sv_val));
+        vi = vi + 1;
+    }
+    var root_map: Map<Text,
+    Json> = std.map.new();
+    let _r1: Option<Json> = std.map.insert(&mut root_map, "schema_version", std.json.from_i64(1));
+    let _r2: Option<Json> = std.map.insert(&mut root_map, "total_lines", std.json.from_i64(total_lines));
+    let _r3: Option<Json> = std.map.insert(&mut root_map, "valid_events", std.json.from_i64(valid_events));
+    let _r4: Option<Json> = std.map.insert(&mut root_map, "invalid_lines", std.json.from_i64(invalid_lines));
+    let _r5: Option<Json> = std.map.insert(&mut root_map, "status_counts", std.json.from_object(move status_json_map));
+    let _r6: Option<Json> = std.map.insert(&mut root_map, "services", std.json.from_object(move svc_json_map));
+    let root: Json = std.json.from_object(move root_map);
+    return std.json.stringify(&root);
+}

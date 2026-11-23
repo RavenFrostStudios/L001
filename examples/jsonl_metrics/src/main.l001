@@ -1,0 +1,69 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module main;
+
+import reader;
+
+import aggregate;
+
+fn run_pipeline(in_path: &Text, out_path: &Text) -> I32 !{ io }
+{
+    match move reader.read_all_bytes_streamed(in_path, 64) {
+        Err(_e) => {
+            std.console.eprint_text(&"error: failed to read input file");
+            return 1;
+        },
+        Ok(raw_bytes) => {
+            match move std.text.from_utf8(&raw_bytes) {
+                Err(_e) => {
+                    std.console.eprint_text(&"error: input file is not valid UTF-8");
+                    return 1;
+                },
+                Ok(content) => {
+                    match move reader.split_lines(&content) {
+                        Err(_e) => {
+                            std.console.eprint_text(&"error: failed to split UTF-8 lines");
+                            return 1;
+                        },
+                        Ok(lines) => {
+                            let report: Text = aggregate.aggregate_jsonl(&lines);
+                            let report_nl: Text = std.text.concat(&report,&"\n");
+                            match reader.write_text_streamed(out_path,&report_nl, 64) {
+                                Ok(_u) => { },
+                                Err(_e) => {
+                                    std.console.eprint_text(&"error: failed to write output file");
+                                    return 1;
+                                },
+                            }
+                            std.console.print_text(&report);
+                            return 0;
+                        },
+                    }
+                },
+            }
+        },
+    }
+}
+
+fn main() -> I32 !{ io }
+{
+    if std.process.arg_count() != 2 {
+        std.console.eprint_text(&"usage: jsonl_metrics <input.jsonl> <output.json>");
+        return 2;
+    }
+    match move std.process.arg(0) {
+        None => {
+            return 2;
+        },
+        Some(in_path) => {
+            match move std.process.arg(1) {
+                None => {
+                    return 2;
+                },
+                Some(out_path) => {
+                    return run_pipeline(&in_path,&out_path);
+                },
+            }
+        },
+    }
+}

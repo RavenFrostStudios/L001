@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L001 Python-Role Application Measurement Plan v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "kind",
+    "application",
+    "corpusPath",
+    "contractPath",
+    "referenceCliPath",
+    "externalVerifierGate",
+    "externalVerifierRegistered",
+    "executionProtocol",
+    "timingBuckets",
+    "memoryPolicy",
+    "interpretationLimits"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "kind": { "const": "app-measurement-plan" },
+    "application": { "type": "string", "minLength": 1 },
+    "corpusPath": { "type": "string", "minLength": 1 },
+    "contractPath": { "type": "string", "minLength": 1 },
+    "referenceCliPath": { "type": "string", "minLength": 1 },
+    "externalVerifierGate": { "type": "string", "minLength": 1 },
+    "externalVerifierRegistered": { "const": false },
+    "executionProtocol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wholeFileBuffering",
+        "identicalArgvOrder",
+        "oracleValidationBeforeTiming",
+        "orderPolicy",
+        "seed",
+        "warmupRuns",
+        "measuredRepeats",
+        "candidates"
+      ],
+      "properties": {
+        "wholeFileBuffering": { "const": true },
+        "identicalArgvOrder": { "const": true },
+        "oracleValidationBeforeTiming": { "const": true },
+        "orderPolicy": { "enum": ["alternating_seeded", "randomized_seeded"] },
+        "seed": { "type": "integer", "minimum": 1 },
+        "warmupRuns": { "type": "integer", "minimum": 1 },
+        "measuredRepeats": { "type": "integer", "minimum": 1 },
+        "candidates": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "timingBuckets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["setupSeparate", "buildSeparate", "startupSeparate", "executionSeparate"],
+      "properties": {
+        "setupSeparate": { "const": true },
+        "buildSeparate": { "const": true },
+        "startupSeparate": { "const": true },
+        "executionSeparate": { "const": true }
+      }
+    },
+    "memoryPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rssLabel", "allocationMethodLabel", "distinguishRssFromHeapAlloc"],
+      "properties": {
+        "rssLabel": { "type": "string", "minLength": 1 },
+        "allocationMethodLabel": { "type": "string", "minLength": 1 },
+        "distinguishRssFromHeapAlloc": { "const": true }
+      }
+    },
+    "interpretationLimits": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

@@ -1,0 +1,82 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module reader;
+
+pub fn read_all_bytes_streamed(path: &Text, chunk_size: USize) -> Result<Array<U8>, IoError> !{ io }
+{
+    var f: File = std.fs.open_read(path)?;
+    var out: Array<U8> =[];
+    var done: Bool = false;
+    while!done {
+        let chunk: Array<U8> = std.fs.read_chunk(&mut f, chunk_size)?;
+        let n: USize = std.array.len(&chunk);
+        if n == 0 {
+            done = true;
+        } else {
+            std.array.extend(&mut out,&chunk);
+        }
+    }
+    std.fs.close(move f)?;
+    return Ok(move out);
+}
+
+pub fn split_lines(text: &Text) -> Result<Array<Text>, Utf8Error> {
+    let total: USize = std.text.byte_len(text);
+    var lines: Array<Text> =[];
+    var pos: USize = 0;
+    while pos < total {
+        let found_nl: Option<USize> = std.text.find_byte(text, 10, pos);
+        var line_end: USize = match found_nl {
+            Some(idx) => idx,
+            None => total,
+        };
+        let next_pos: USize = match found_nl {
+            Some(idx) => idx + 1,
+            None => total,
+        };
+        if line_end > pos {
+            let is_cr: Bool = match std.text.byte_at(text, line_end - 1) {
+                Some(b) => b == 13,
+                None => false,
+            };
+            if is_cr {
+                line_end = line_end - 1;
+            }
+        }
+        let seg: Text = std.text.slice_utf8(text, pos, line_end)?;
+        std.array.push(&mut lines, move seg);
+        pos = next_pos;
+    }
+    return Ok(move lines);
+}
+
+pub fn write_text_streamed(path: &Text, body: &Text, chunk_size: USize) -> Result<Unit, IoError> !{ io }
+{
+    var f: File = std.fs.open_write(path)?;
+    let raw: Array<U8> = std.text.to_bytes(body);
+    let total: USize = std.array.len(&raw);
+    var offset: USize = 0;
+    while offset < total {
+        let rem: USize = total - offset;
+        let take: USize = if rem < chunk_size {
+            rem
+        } else {
+            chunk_size
+        };
+        var slice: Array<U8> =[];
+        std.array.reserve(&mut slice, take);
+        var i: USize = 0;
+        while i < take {
+            std.array.push(&mut slice, raw[offset + i]);
+            i = i + 1;
+        }
+        let written: USize = std.fs.write_chunk(&mut f,&slice)?;
+        if written == 0 {
+            break;
+        }
+        offset = offset + written;
+    }
+    std.fs.flush(&mut f)?;
+    std.fs.close(move f)?;
+    return Ok(());
+}

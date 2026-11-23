@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L001 Backend-Neutral Checkpoint Provenance and Reload Receipt v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "kind",
+    "evidenceClass",
+    "realWeightsQualified",
+    "experimentId",
+    "modelId",
+    "configSha256",
+    "inputSetSha256",
+    "backend",
+    "parameterManifest",
+    "parameterManifestSha256",
+    "payload",
+    "preSave",
+    "postReload",
+    "reloadTolerance",
+    "scopeNote"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "kind": { "const": "checkpoint-provenance-receipt" },
+    "evidenceClass": { "const": "fixture_validation_only" },
+    "realWeightsQualified": { "const": false },
+    "experimentId": { "type": "string", "minLength": 1 },
+    "modelId": { "type": "string", "minLength": 1 },
+    "configSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "inputSetSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "backend": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "formatVersion", "opaquePayload"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "formatVersion": { "type": "string", "minLength": 1 },
+        "opaquePayload": { "const": true }
+      }
+    },
+    "parameterManifest": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "dtype", "shape", "numel"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "dtype": { "type": "string", "minLength": 1 },
+          "shape": {
+            "type": "array",
+            "items": { "type": "integer", "minimum": 1 }
+          },
+          "numel": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "parameterManifestSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["filename", "bytes", "sha256"],
+      "properties": {
+        "filename": { "type": "string", "minLength": 1 },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "preSave": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["experimentId", "modelId", "inputSetSha256", "predictions", "predictionsSha256"],
+      "properties": {
+        "experimentId": { "type": "string", "minLength": 1 },
+        "modelId": { "type": "string", "minLength": 1 },
+        "inputSetSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "predictions": { "type": "array" },
+        "predictionsSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "postReload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "experimentId",
+        "modelId",
+        "configSha256",
+        "inputSetSha256",
+        "parameterManifestSha256",
+        "payloadSha256",
+        "predictions",
+        "predictionsSha256"
+      ],
+      "properties": {
+        "experimentId": { "type": "string", "minLength": 1 },
+        "modelId": { "type": "string", "minLength": 1 },
+        "configSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "inputSetSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "parameterManifestSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "payloadSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "predictions": { "type": "array" },
+        "predictionsSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "reloadTolerance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maxAbsDiff"],
+      "properties": {
+        "maxAbsDiff": {}
+      }
+    },
+    "scopeNote": { "type": "string", "minLength": 1 }
+  }
+}

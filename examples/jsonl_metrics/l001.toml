@@ -1,0 +1,4 @@
+[project]
+name = "jsonl_metrics"
+language = "0.1"
+entry = "src/main.l001"

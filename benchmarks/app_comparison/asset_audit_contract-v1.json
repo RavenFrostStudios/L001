@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "kind": "asset-audit-cli-contract",
+  "application": "examples/asset_audit",
+  "attribution": "L001 - Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.",
+  "format": {
+    "encoding": "utf-8",
+    "delimiter": "\t",
+    "lineEnding": "\n",
+    "header": "L001-ASSET-REPORT\t1",
+    "okRow": "<zero_based_index>\tok\t<byte_len_decimal>\t<fnv1a64_decimal>",
+    "errorRow": "<zero_based_index>\terror\t0\t<positive_host_errno_decimal>",
+    "summaryRow": "end\t<total_args_decimal>\t<failed_args_decimal>"
+  },
+  "arguments": {
+    "flagsSupported": false,
+    "everyArgumentIsFilename": true,
+    "directoryDiscovery": false,
+    "duplicatesProduceDuplicateRows": true,
+    "noArgsExitStatus": 2,
+    "noArgsStderr": "usage: asset_audit FILE...\n",
+    "noArgsStdout": ""
+  },
+  "exitStatuses": {
+    "allOk": 0,
+    "oneOrMoreInputErrors": 1,
+    "noArgumentsOrUnavailableArg": 2,
+    "posixNonUtf8ArgTrap": 101,
+    "consoleWriteFailure": 102
+  },
+  "memoryModel": {
+    "wholeFileBuffered": true,
+    "streaming": false,
+    "readOnlyInputs": true
+  },
+  "algorithm": {
+    "name": "FNV-1a-64",
+    "specification": "RFC 9923, Sections 2 and 5",
+    "offsetBasis": 14695981039346656037,
+    "prime": 1099511628211,
+    "cryptographic": false,
+    "warning": "Non-cryptographic fingerprint; collisions are possible and it must not authenticate assets or replace SHA-256."
+  },
+  "hostErrorPortability": {
+    "portableErrorTaxonomy": false,
+    "note": "Numeric error codes are positive host IoError.code / errno values and may differ across operating systems."
+  },
+  "knownVectors": [
+    {
+      "id": "rfc9923-empty",
+      "hex": "",
+      "byteLen": 0,
+      "fnv1a64": "14695981039346656037"
+    },
+    {
+      "id": "rfc9923-a",
+      "hex": "61",
+      "byteLen": 1,
+      "fnv1a64": "12638187200555641996"
+    },
+    {
+      "id": "rfc9923-foobar",
+      "hex": "666f6f626172",
+      "byteLen": 6,
+      "fnv1a64": "9625390261332436968"
+    },
+    {
+      "id": "nul-and-high-bytes",
+      "hex": "00ff00807f",
+      "byteLen": 5,
+      "fnv1a64": "9973419977665240877"
+    },
+    {
+      "id": "utf8-lambda-nul-eacute",
+      "hex": "cebb00c3a9",
+      "byteLen": 5,
+      "fnv1a64": "5883817336467409974"
+    }
+  ]
+}

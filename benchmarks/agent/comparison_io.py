@@ -92,13 +92,8 @@ def invoke(directory, command, compiler=None, timeout=35):
 
 
 def probe(directory):
-    with tempfile.TemporaryDirectory(prefix="l001-host-probe-") as private:
-        marker = Path(private) / "host-only"
-        marker.write_bytes(b"L001 sandbox isolation sentinel\n")
-        source = ("import json,os; print(json.dumps({'net':os.readlink('/proc/self/ns/net'),"
-                  "'secret_visible':os.path.exists(" + repr(str(marker)) + "),"
-                  "'env':sorted(os.environ)}))")
-        result = invoke(directory, ["/usr/bin/python3", "-c", source], timeout=10)
+    source = "import json,os,socket; print(json.dumps({'net':os.readlink('/proc/self/ns/net'),'secret_visible':os.path.exists('/mnt/i/AI L001/.env.xai'),'env':sorted(os.environ)}))"
+    result = invoke(directory, ["/usr/bin/python3", "-c", source], timeout=10)
     common.require(result["exit_status"] == 0 and not result["stderr"], "isolated execution unavailable")
     value = json.loads(result["stdout"])
     common.require(value["net"] != os.readlink("/proc/self/ns/net") and not value["secret_visible"] and

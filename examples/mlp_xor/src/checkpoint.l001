@@ -1,0 +1,319 @@
+module checkpoint;
+
+extern "C" fn ckpt_sha256(input: &Array<U8>, digest_out: &mut Array<U8>) -> Unit !{ffi};
+extern "C" fn ckpt_encode_f64_le(values: &Array<F64>, out: &mut Array<U8>) -> Unit !{ffi};
+extern "C" fn ckpt_decode_f64_le(bytes: &Array<U8>, out: &mut Array<F64>) -> Unit !{ffi};
+extern "C" fn ckpt_encode_f32_le(values: &Array<F32>, out: &mut Array<U8>) -> Unit !{ffi};
+extern "C" fn ckpt_decode_f32_le(bytes: &Array<U8>, out: &mut Array<F32>) -> Unit !{ffi};
+
+pub record MlpWeights {
+    w1: Tensor,
+    b1: Tensor,
+    w2: Tensor,
+    b2: Tensor,
+}
+
+pub enum CkptError {
+    IoFailure,
+    TensorFailure,
+    BadMagic,
+    UnsupportedVersion,
+    Truncated,
+    DigestMismatch,
+    SchemaMismatch,
+}
+
+fn push_u32_le(buf: &mut Array<U8>, value: U32) -> Unit {
+    std.array.push(buf, std.num.to_u8_or_trap(value & 255));
+    std.array.push(buf, std.num.to_u8_or_trap((value >> 8) & 255));
+    std.array.push(buf, std.num.to_u8_or_trap((value >> 16) & 255));
+    std.array.push(buf, std.num.to_u8_or_trap((value >> 24) & 255));
+    return;
+}
+
+fn read_u32_le(buf: &Array<U8>, offset: USize) -> Result<U32, CkptError> {
+    if offset + 4 > std.array.len(buf) {
+        return Err(CkptError.Truncated);
+    }
+    let b0: U32 = std.num.to_u32_or_trap(buf[offset]);
+    let b1: U32 = std.num.to_u32_or_trap(buf[offset + 1]);
+    let b2: U32 = std.num.to_u32_or_trap(buf[offset + 2]);
+    let b3: U32 = std.num.to_u32_or_trap(buf[offset + 3]);
+    return Ok(b0 | (b1 << 8) | (b2 << 16) | (b3 << 24));
+}
+
+fn append_bytes(dst: &mut Array<U8>, src: &Array<U8>) -> Unit {
+    let n: USize = std.array.len(src);
+    for i in 0..n {
+        std.array.push(dst, src[i]);
+    }
+    return;
+}
+
+fn hex_nibble(v: U8) -> U8 {
+    if v < 10 {
+        return 48 + v;
+    }
+    return 87 + v;
+}
+
+pub fn bytes_to_hex(bytes: &Array<U8>) -> Text {
+    let n: USize = std.array.len(bytes);
+    var hex: Array<U8> = [];
+    std.array.reserve(&mut hex, n * 2);
+    for i in 0..n {
+        let b: U8 = bytes[i];
+        std.array.push(&mut hex, hex_nibble(b >> 4));
+        std.array.push(&mut hex, hex_nibble(b & 15));
+    }
+    let decoded: Result<Text, Utf8Error> = std.text.from_utf8(&hex);
+    match move decoded {
+        Ok(t) => { return move t; },
+        Err(_e) => { return ""; },
+    }
+}
+
+fn append_tensor_entry(buf: &mut Array<U8>, name: &Text, t: &Tensor) -> Result<Unit, CkptError> !{ffi} {
+    let name_bytes: Array<U8> = std.text.to_bytes(name);
+    let name_len: USize = std.array.len(&name_bytes);
+    let rows: USize = std.tensor.rows(t);
+    let cols: USize = std.tensor.cols(t);
+    let is_f64: Bool = std.tensor.is_f64(t);
+
+    push_u32_le(buf, std.num.to_u32_or_trap(name_len));
+    append_bytes(buf, &name_bytes);
+    // dtype: 0 = F64, 1 = F32
+    std.array.push(buf, if is_f64 { 0 } else { 1 });
+    push_u32_le(buf, std.num.to_u32_or_trap(rows));
+    push_u32_le(buf, std.num.to_u32_or_trap(cols));
+
+    if is_f64 {
+        let vals_res: Result<Array<F64>, TensorError> = std.tensor.to_f64(t);
+        var vals: Array<F64> = [];
+        match move vals_res {
+            Ok(v) => { vals = move v; },
+            Err(_e) => { return Err(CkptError.TensorFailure); },
+        }
+        let byte_len: USize = std.array.len(&vals) * 8;
+        var raw: Array<U8> = [];
+        std.array.reserve(&mut raw, byte_len);
+        for _i in 0..byte_len { std.array.push(&mut raw, 0); }
+        ckpt_encode_f64_le(&vals, &mut raw);
+        append_bytes(buf, &raw);
+    } else {
+        let vals_res: Result<Array<F32>, TensorError> = std.tensor.to_f32(t);
+        var vals: Array<F32> = [];
+        match move vals_res {
+            Ok(v) => { vals = move v; },
+            Err(_e) => { return Err(CkptError.TensorFailure); },
+        }
+        let byte_len: USize = std.array.len(&vals) * 4;
+        var raw: Array<U8> = [];
+        std.array.reserve(&mut raw, byte_len);
+        for _i in 0..byte_len { std.array.push(&mut raw, 0); }
+        ckpt_encode_f32_le(&vals, &mut raw);
+        append_bytes(buf, &raw);
+    }
+    return Ok(());
+}
+
+pub fn save_checkpoint(path: &Text, weights: &MlpWeights) -> Result<Text, CkptError> !{io, ffi} {
+    var payload: Array<U8> = [];
+    // Magic: "L001CKPT" (8 bytes)
+    let magic: Array<U8> = std.text.to_bytes(&"L001CKPT");
+    append_bytes(&mut payload, &magic);
+    // Format version: 1 (u32 LE)
+    push_u32_le(&mut payload, 1);
+    // Parameter count: 4 (u32 LE)
+    push_u32_le(&mut payload, 4);
+
+    append_tensor_entry(&mut payload, &"w1", &weights.w1)?;
+    append_tensor_entry(&mut payload, &"b1", &weights.b1)?;
+    append_tensor_entry(&mut payload, &"w2", &weights.w2)?;
+    append_tensor_entry(&mut payload, &"b2", &weights.b2)?;
+
+    // Compute 32-byte SHA-256 digest over header + payload and append it.
+    var digest: Array<U8> = [];
+    for _i in 0..32 { std.array.push(&mut digest, 0); }
+    ckpt_sha256(&payload, &mut digest);
+    append_bytes(&mut payload, &digest);
+
+    // Stream out via bounded owned File handle.
+    let open_res: Result<File, IoError> = std.fs.open_write(path);
+    var out_file: File = match_open(move open_res)?;
+    let write_res: Result<USize, IoError> = std.fs.write_chunk(&mut out_file, &payload);
+    match move write_res {
+        Ok(_n) => {},
+        Err(_e) => { return Err(CkptError.IoFailure); },
+    }
+    let flush_res: Result<Unit, IoError> = std.fs.flush(&mut out_file);
+    match move flush_res {
+        Ok(_u) => {},
+        Err(_e) => { return Err(CkptError.IoFailure); },
+    }
+    let close_res: Result<Unit, IoError> = std.fs.close(move out_file);
+    match move close_res {
+        Ok(_u) => {},
+        Err(_e) => { return Err(CkptError.IoFailure); },
+    }
+    return Ok(bytes_to_hex(&digest));
+}
+
+fn match_open(r: Result<File, IoError>) -> Result<File, CkptError> {
+    match move r {
+        Ok(f) => { return Ok(move f); },
+        Err(_e) => { return Err(CkptError.IoFailure); },
+    }
+}
+
+record Cursor {
+    pos: USize,
+}
+
+fn parse_tensor_entry(
+    buf: &Array<U8>,
+    cursor: &mut Cursor,
+    expected_name: &Text,
+    expected_rows: USize,
+    expected_cols: USize,
+    expected_is_f64: Bool,
+) -> Result<Tensor, CkptError> !{ffi} {
+    let body_len: USize = std.array.len(buf);
+    let name_len: USize = std.num.to_usize_or_trap(read_u32_le(buf, cursor.pos)?);
+    var cur: USize = cursor.pos + 4;
+    if cur + name_len + 9 > body_len {
+        return Err(CkptError.Truncated);
+    }
+    var name_bytes: Array<U8> = [];
+    for i in 0..name_len {
+        std.array.push(&mut name_bytes, buf[cur + i]);
+    }
+    let name_res: Result<Text, Utf8Error> = std.text.from_utf8(&name_bytes);
+    var actual_name: Text = "";
+    match move name_res {
+        Ok(t) => { actual_name = move t; },
+        Err(_e) => { return Err(CkptError.SchemaMismatch); },
+    }
+    if !std.text.equals(&actual_name, expected_name) {
+        return Err(CkptError.SchemaMismatch);
+    }
+    cur = cur + name_len;
+    let dtype_tag: U8 = buf[cur];
+    cur = cur + 1;
+    let is_f64: Bool = dtype_tag == 0;
+    if (dtype_tag != 0 && dtype_tag != 1) || (is_f64 != expected_is_f64) {
+        return Err(CkptError.SchemaMismatch);
+    }
+    let rows: USize = std.num.to_usize_or_trap(read_u32_le(buf, cur)?);
+    cur = cur + 4;
+    let cols: USize = std.num.to_usize_or_trap(read_u32_le(buf, cur)?);
+    cur = cur + 4;
+    if rows != expected_rows || cols != expected_cols {
+        return Err(CkptError.SchemaMismatch);
+    }
+    let count: USize = rows * cols;
+    let elem_bytes: USize = if is_f64 { 8 } else { 4 };
+    let data_bytes: USize = count * elem_bytes;
+    if cur + data_bytes > body_len {
+        return Err(CkptError.Truncated);
+    }
+    var raw: Array<U8> = [];
+    std.array.reserve(&mut raw, data_bytes);
+    for i in 0..data_bytes {
+        std.array.push(&mut raw, buf[cur + i]);
+    }
+    cur = cur + data_bytes;
+    cursor.pos = cur;
+
+    if is_f64 {
+        var vals: Array<F64> = [];
+        std.array.reserve(&mut vals, count);
+        for _i in 0..count { std.array.push(&mut vals, 0.0); }
+        ckpt_decode_f64_le(&raw, &mut vals);
+        let t_res: Result<Tensor, TensorError> = std.tensor.from_f64(rows, cols, &vals, false);
+        match move t_res {
+            Ok(t) => { return Ok(move t); },
+            Err(_e) => { return Err(CkptError.TensorFailure); },
+        }
+    } else {
+        var vals: Array<F32> = [];
+        std.array.reserve(&mut vals, count);
+        for _i in 0..count { std.array.push(&mut vals, 0.0); }
+        ckpt_decode_f32_le(&raw, &mut vals);
+        let t_res: Result<Tensor, TensorError> = std.tensor.from_f32(rows, cols, &vals, false);
+        match move t_res {
+            Ok(t) => { return Ok(move t); },
+            Err(_e) => { return Err(CkptError.TensorFailure); },
+        }
+    }
+}
+
+pub fn load_checkpoint(path: &Text, expected_is_f64: Bool) -> Result<MlpWeights, CkptError> !{io, ffi} {
+    let open_res: Result<File, IoError> = std.fs.open_read(path);
+    var inp: File = match_open(move open_res)?;
+    var full: Array<U8> = [];
+    while true {
+        let chunk_res: Result<Array<U8>, IoError> = std.fs.read_chunk(&mut inp, 1024);
+        var chunk: Array<U8> = [];
+        match move chunk_res {
+            Ok(c) => { chunk = move c; },
+            Err(_e) => { return Err(CkptError.IoFailure); },
+        }
+        if std.array.len(&chunk) == 0 { break; }
+        append_bytes(&mut full, &chunk);
+    }
+    let close_res: Result<Unit, IoError> = std.fs.close(move inp);
+    match move close_res {
+        Ok(_u) => {},
+        Err(_e) => { return Err(CkptError.IoFailure); },
+    }
+
+    let total_len: USize = std.array.len(&full);
+    // Minimum size: 8 magic + 4 version + 4 count + 32 sha256 = 48 bytes
+    if total_len < 48 {
+        return Err(CkptError.Truncated);
+    }
+    let body_len: USize = total_len - 32;
+    var body: Array<U8> = [];
+    std.array.reserve(&mut body, body_len);
+    for i in 0..body_len {
+        std.array.push(&mut body, full[i]);
+    }
+    var actual_digest: Array<U8> = [];
+    for _i in 0..32 { std.array.push(&mut actual_digest, 0); }
+    ckpt_sha256(&body, &mut actual_digest);
+    let digest_len: USize = 32;
+    for i in 0..digest_len {
+        if actual_digest[i] != full[body_len + i] {
+            return Err(CkptError.DigestMismatch);
+        }
+    }
+
+    // Check 8-byte magic "L001CKPT"
+    let expected_magic: Array<U8> = std.text.to_bytes(&"L001CKPT");
+    let magic_len: USize = 8;
+    for i in 0..magic_len {
+        if body[i] != expected_magic[i] {
+            return Err(CkptError.BadMagic);
+        }
+    }
+    let version: U32 = read_u32_le(&body, 8)?;
+    if version != 1 {
+        return Err(CkptError.UnsupportedVersion);
+    }
+    let param_count: U32 = read_u32_le(&body, 12)?;
+    if param_count != 4 {
+        return Err(CkptError.SchemaMismatch);
+    }
+
+    var cursor: Cursor = Cursor { pos: 16 };
+    let w1: Tensor = parse_tensor_entry(&body, &mut cursor, &"w1", 4, 8, expected_is_f64)?;
+    let b1: Tensor = parse_tensor_entry(&body, &mut cursor, &"b1", 1, 8, expected_is_f64)?;
+    let w2: Tensor = parse_tensor_entry(&body, &mut cursor, &"w2", 8, 2, expected_is_f64)?;
+    let b2: Tensor = parse_tensor_entry(&body, &mut cursor, &"b2", 1, 2, expected_is_f64)?;
+    if cursor.pos != body_len {
+        return Err(CkptError.SchemaMismatch);
+    }
+
+    return Ok(MlpWeights { w1: move w1, b1: move b1, w2: move w2, b2: move b2 });
+}

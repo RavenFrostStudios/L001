@@ -1,0 +1,136 @@
+{
+  "version": 1,
+  "kind": "asset-audit-heldout-differential-corpus",
+  "attribution": "L001 - Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.",
+  "seed": 20261120,
+  "description": "Deterministic held-out ordinary-file corpus and malformed report fixtures for whole-CLI differential comparison between examples/asset_audit and benchmarks/app_comparison/asset_audit_reference.py.",
+  "files": [
+    {
+      "id": "empty",
+      "filename": "empty.bin",
+      "generator": "literal_hex",
+      "hex": ""
+    },
+    {
+      "id": "single_zero",
+      "filename": "single_zero.bin",
+      "generator": "literal_hex",
+      "hex": "00"
+    },
+    {
+      "id": "single_ff",
+      "filename": "single_ff.bin",
+      "generator": "literal_hex",
+      "hex": "ff"
+    },
+    {
+      "id": "all_256_bytes",
+      "filename": "all 256\tbytes.bin",
+      "generator": "all_bytes",
+      "repeat": 1
+    },
+    {
+      "id": "unicode_and_control_name",
+      "filename": "unicod\u00e9_\u03bb_ctrl\u0007_nl\n_tab\t.dat",
+      "generator": "seeded_random",
+      "length": 513,
+      "salt": 101
+    },
+    {
+      "id": "leading_dash",
+      "filename": "-not-a-flag.bin",
+      "generator": "literal_utf8",
+      "text": "leading dash must be read as a file path, never parsed as a flag"
+    },
+    {
+      "id": "double_dash",
+      "filename": "--help",
+      "generator": "literal_utf8",
+      "text": "double-dash filename content"
+    },
+    {
+      "id": "seeded_small",
+      "filename": "seeded_small.bin",
+      "generator": "seeded_random",
+      "length": 19,
+      "salt": 202
+    },
+    {
+      "id": "seeded_medium",
+      "filename": "seeded_medium.bin",
+      "generator": "seeded_random",
+      "length": 4097,
+      "salt": 303
+    },
+    {
+      "id": "seeded_bulk_64k",
+      "filename": "seeded_bulk_64k.bin",
+      "generator": "seeded_random",
+      "length": 65536,
+      "salt": 404
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "zero_args",
+      "args": []
+    },
+    {
+      "id": "single_empty",
+      "args": [{"type": "file", "id": "empty"}]
+    },
+    {
+      "id": "all_bytes_and_edges",
+      "args": [
+        {"type": "file", "id": "single_zero"},
+        {"type": "file", "id": "single_ff"},
+        {"type": "file", "id": "all_256_bytes"},
+        {"type": "file", "id": "unicode_and_control_name"}
+      ]
+    },
+    {
+      "id": "flag_like_relative_names",
+      "useRelativeCwd": true,
+      "args": [
+        {"type": "file", "id": "leading_dash"},
+        {"type": "file", "id": "double_dash"}
+      ]
+    },
+    {
+      "id": "duplicates_and_order",
+      "args": [
+        {"type": "file", "id": "seeded_medium"},
+        {"type": "file", "id": "empty"},
+        {"type": "file", "id": "seeded_medium"},
+        {"type": "file", "id": "seeded_small"},
+        {"type": "file", "id": "empty"}
+      ]
+    },
+    {
+      "id": "mixed_ok_missing_dir_empty_path",
+      "args": [
+        {"type": "missing", "name": "does-not-exist-a.bin"},
+        {"type": "file", "id": "seeded_small"},
+        {"type": "directory", "name": "subdir_not_file"},
+        {"type": "empty_path"},
+        {"type": "file", "id": "seeded_bulk_64k"},
+        {"type": "missing", "name": "does-not-exist-a.bin"}
+      ]
+    },
+    {
+      "id": "full_corpus_ordered",
+      "args": [
+        {"type": "file", "id": "empty"},
+        {"type": "file", "id": "single_zero"},
+        {"type": "file", "id": "single_ff"},
+        {"type": "file", "id": "all_256_bytes"},
+        {"type": "file", "id": "unicode_and_control_name"},
+        {"type": "file", "id": "leading_dash"},
+        {"type": "file", "id": "double_dash"},
+        {"type": "file", "id": "seeded_small"},
+        {"type": "file", "id": "seeded_medium"},
+        {"type": "file", "id": "seeded_bulk_64k"}
+      ]
+    }
+  ]
+}

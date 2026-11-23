@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "L001 Backend-Neutral Model-Authoring Evidence v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "kind",
+    "evidenceClass",
+    "realModelQualified",
+    "overallStatus",
+    "backendSelected",
+    "unresolvedOwnerInputs",
+    "source",
+    "nativeLibrary",
+    "environment",
+    "experiment",
+    "stages",
+    "scopeLimits"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "kind": { "const": "model-authoring-evidence" },
+    "evidenceClass": { "enum": ["fixture_only", "unrun", "blocked"] },
+    "realModelQualified": { "const": false },
+    "overallStatus": { "enum": ["fixture_passed", "unrun", "blocked", "failed"] },
+    "backendSelected": { "const": false },
+    "unresolvedOwnerInputs": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^C0[1-8]$" }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["compilerVersion", "compilerSha256", "sourceManifestSha256"],
+      "properties": {
+        "compilerVersion": { "type": "string", "minLength": 1 },
+        "compilerSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "sourceManifestSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "nativeLibrary": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["name", "version", "artifactSha256"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "artifactSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["system", "machine", "platform", "pythonVersion", "cBackend"],
+      "properties": {
+        "system": { "type": "string", "minLength": 1 },
+        "machine": { "type": "string", "minLength": 1 },
+        "platform": { "type": "string", "minLength": 1 },
+        "pythonVersion": { "type": "string", "minLength": 1 },
+        "cBackend": { "type": "string", "minLength": 1 }
+      }
+    },
+    "experiment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["experimentId", "seed", "dtype", "shapes", "tolerancePolicyVersion", "tolerancePolicySha256"],
+      "properties": {
+        "experimentId": { "type": "string", "minLength": 1 },
+        "seed": { "type": "integer", "minimum": 0 },
+        "dtype": { "enum": ["unselected", "fixture_rational", "fixture_float64"] },
+        "shapes": { "type": "object" },
+        "tolerancePolicyVersion": { "type": "string", "minLength": 1 },
+        "tolerancePolicySha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "stages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status", "argv", "exitStatus", "metrics", "artifacts"],
+        "properties": {
+          "name": {
+            "enum": [
+              "definition",
+              "forward_loss",
+              "gradient_check",
+              "training",
+              "heldout_evaluation",
+              "checkpoint_save_reload",
+              "inference",
+              "native_deployment"
+            ]
+          },
+          "status": { "enum": ["fixture_passed", "unrun", "blocked", "failed"] },
+          "argv": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "exitStatus": { "type": ["integer", "null"], "minimum": 0 },
+          "metrics": { "type": "object" },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "bytes", "sha256"],
+              "properties": {
+                "path": { "type": "string", "minLength": 1 },
+                "bytes": { "type": "integer", "minimum": 0 },
+                "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "scopeLimits": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

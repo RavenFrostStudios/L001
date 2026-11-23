@@ -1,0 +1,10 @@
+[project]
+name = "mlp_xor"
+language = "0.1"
+entry = "src/main.l001"
+
+[native]
+sources = ["native/ckpt_codec.c"]
+include_dirs = ["native"]
+libraries = []
+external_roots = []
