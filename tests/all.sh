@@ -49,6 +49,7 @@ required_suites=(
     tests/c_ffi.sh
     tests/native_resources.sh
     tests/tensor_autodiff.sh
+    tests/tensor_m07a.sh
     tests/model_cpu.sh
     tests/jsonl_metrics.sh
     tests/m3_integration.sh

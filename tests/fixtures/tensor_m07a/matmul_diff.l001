@@ -1,0 +1,195 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module matmul_diff;
+
+fn fill_f64(count: USize, seed: I64) -> Array<F64> {
+    var out: Array<F64> =[];
+    std.array.reserve(&mut out, count);
+    var state: I64 = seed;
+    var i: USize = 0;
+    while i < count {
+        state =(state * 1103515245 + 12345) % 65536;
+        let centered: I64 = state - 32768;
+        let val: F64 = match std.num.to_i64(centered) {
+            Ok(v) => 0.0001 *(if v < 0 {
+                -1.0 * 1.0
+            } else {
+                1.0
+            }) + 0.0,
+            Err(_e) => 0.0,
+        };
+        // Deterministic pseudo-random value in [-0.5, 0.5] without needing int->float cast.
+        let sign: F64 = if centered < 0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let mag_i: I64 = if centered < 0 {
+            -centered
+        } else {
+            centered
+        };
+        let bucket: I64 = mag_i % 100;
+        var v: F64 = 0.0;
+        var b: I64 = 0;
+        while b < bucket {
+            v = v + 0.005;
+            b = b + 1;
+        }
+        std.array.push(&mut out, sign * v + val * 0.0);
+        i = i + 1;
+    }
+    return move out;
+}
+
+fn fill_f32(count: USize, seed: I64) -> Array<F32> {
+    var out: Array<F32> =[];
+    std.array.reserve(&mut out, count);
+    var state: I64 = seed;
+    var i: USize = 0;
+    while i < count {
+        state =(state * 1103515245 + 12345) % 65536;
+        let centered: I64 = state - 32768;
+        let sign: F32 = if centered < 0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let mag_i: I64 = if centered < 0 {
+            -centered
+        } else {
+            centered
+        };
+        let bucket: I64 = mag_i % 100;
+        var v: F32 = 0.0;
+        var b: I64 = 0;
+        while b < bucket {
+            v = v + 0.005;
+            b = b + 1;
+        }
+        std.array.push(&mut out, sign * v);
+        i = i + 1;
+    }
+    return move out;
+}
+
+fn run_f64_case(m: USize, k: USize, n: USize, seed: I64) -> Result<Unit, TensorError> !{ io }
+{
+    let ad: Array<F64> = fill_f64(m * k, seed);
+    let bd: Array<F64> = fill_f64(k * n, seed + 77);
+    let wd: Array<F64> = fill_f64(m * n, seed + 193);
+    let a: Tensor = std.tensor.from_f64(m, k,&ad, true)?;
+    let b: Tensor = std.tensor.from_f64(k, n,&bd, true)?;
+    let w: Tensor = std.tensor.from_f64(m, n,&wd, false)?;
+    let c: Tensor = std.tensor.matmul(&a,&b)?;
+    let weighted: Tensor = std.tensor.mul(&c,&w)?;
+    var loss: Tensor = std.tensor.sum(&weighted)?;
+    std.tensor.backward(&mut loss)?;
+    let lv: F64 = std.tensor.item_f64(&loss)?;
+    let co: Array<F64> = std.tensor.to_f64(&c)?;
+    let ga: Array<F64> = std.tensor.grad_f64(&a)?;
+    let gb: Array<F64> = std.tensor.grad_f64(&b)?;
+    var ga_sum: F64 = 0.0;
+    var i: USize = 0;
+    while i < std.array.len(&ga) {
+        ga_sum = ga_sum + ga[i] *(if i % 2 == 0 {
+            1.0
+        } else {
+            -0.5
+        });
+        i = i + 1;
+    }
+    var gb_sum: F64 = 0.0;
+    var j: USize = 0;
+    while j < std.array.len(&gb) {
+        gb_sum = gb_sum + gb[j] *(if j % 3 == 0 {
+            1.0
+        } else {
+            -0.25
+        });
+        j = j + 1;
+    }
+    let line1: Text = std.text.concat(&"f64:",&std.num.format_f64(lv));
+    let line2: Text = std.text.concat(&line1,&",");
+    let line3: Text = std.text.concat(&line2,&std.num.format_f64(co[0]));
+    let line4: Text = std.text.concat(&line3,&",");
+    let line5: Text = std.text.concat(&line4,&std.num.format_f64(co[std.array.len(&co) - 1]));
+    let line6: Text = std.text.concat(&line5,&",");
+    let line7: Text = std.text.concat(&line6,&std.num.format_f64(ga_sum));
+    let line8: Text = std.text.concat(&line7,&",");
+    let line9: Text = std.text.concat(&line8,&std.num.format_f64(gb_sum));
+    std.console.print_text(&line9);
+    return Ok(());
+}
+
+fn run_f32_case(m: USize, k: USize, n: USize, seed: I64) -> Result<Unit, TensorError> !{ io }
+{
+    let ad: Array<F32> = fill_f32(m * k, seed);
+    let bd: Array<F32> = fill_f32(k * n, seed + 51);
+    let wd: Array<F32> = fill_f32(m * n, seed + 131);
+    let a: Tensor = std.tensor.from_f32(m, k,&ad, true)?;
+    let b: Tensor = std.tensor.from_f32(k, n,&bd, true)?;
+    let w: Tensor = std.tensor.from_f32(m, n,&wd, false)?;
+    let c: Tensor = std.tensor.matmul(&a,&b)?;
+    let weighted: Tensor = std.tensor.mul(&c,&w)?;
+    var loss: Tensor = std.tensor.sum(&weighted)?;
+    std.tensor.backward(&mut loss)?;
+    let lv: F32 = std.tensor.item_f32(&loss)?;
+    let co: Array<F32> = std.tensor.to_f32(&c)?;
+    let ga: Array<F32> = std.tensor.grad_f32(&a)?;
+    let gb: Array<F32> = std.tensor.grad_f32(&b)?;
+    var ga_sum: F32 = 0.0;
+    var i: USize = 0;
+    while i < std.array.len(&ga) {
+        ga_sum = ga_sum + ga[i] *(if i % 2 == 0 {
+            1.0
+        } else {
+            -0.5
+        });
+        i = i + 1;
+    }
+    var gb_sum: F32 = 0.0;
+    var j: USize = 0;
+    while j < std.array.len(&gb) {
+        gb_sum = gb_sum + gb[j] *(if j % 3 == 0 {
+            1.0
+        } else {
+            -0.25
+        });
+        j = j + 1;
+    }
+    let line1: Text = std.text.concat(&"f32:",&std.num.format_f32(lv));
+    let line2: Text = std.text.concat(&line1,&",");
+    let line3: Text = std.text.concat(&line2,&std.num.format_f32(co[0]));
+    let line4: Text = std.text.concat(&line3,&",");
+    let line5: Text = std.text.concat(&line4,&std.num.format_f32(co[std.array.len(&co) - 1]));
+    let line6: Text = std.text.concat(&line5,&",");
+    let line7: Text = std.text.concat(&line6,&std.num.format_f32(ga_sum));
+    let line8: Text = std.text.concat(&line7,&",");
+    let line9: Text = std.text.concat(&line8,&std.num.format_f32(gb_sum));
+    std.console.print_text(&line9);
+    return Ok(());
+}
+
+fn run_all() -> Result<Unit, TensorError> !{ io }
+{
+    run_f64_case(1, 1, 1, 17)?;
+    run_f64_case(3, 5, 7, 29)?;
+    run_f64_case(37, 53, 41, 101)?;
+    run_f32_case(1, 1, 1, 19)?;
+    run_f32_case(5, 9, 6, 43)?;
+    run_f32_case(29, 35, 19, 211)?;
+    return Ok(());
+}
+
+fn main() -> I32 !{ io }
+{
+    match run_all() {
+        Ok(_u) => {
+            return 0;
+        },
+        Err(_e) => {
+            return 1;
+        },
+    }
+}

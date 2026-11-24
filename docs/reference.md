@@ -240,10 +240,16 @@ with reverse-mode automatic differentiation (`TensorError` reports
 `mean`, `mse_loss`, `softmax_ce_loss`, `backward`, `zero_grad`, `sgd_step`,
 `rows`, `cols`, `is_f64`, `to_f64/to_f32`, `grad_f64/grad_f32`,
 `item_f64/item_f32`, and `argmax_row`. Intermediate autograd nodes are released
-deterministically when owning handles drop. CPU-only scope; GPU/distributed
-execution remains unsupported. See
-[tensor autodiff fixture](../tests/fixtures/tensor_autodiff/ops_and_grad.l001)
-and [decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md).
+deterministically when owning handles drop. `l001c build/run` accepts opt-in
+`--tensor-backend <cpu|simd|blas>` (default `cpu`, the scalar reference oracle;
+`simd` selects cache-blocked in-repo SIMD kernels; `blas` dispatches to CBLAS
+when installed, failing closed if absent) and records `"tensor_backend"` in
+`*.build.json` and incremental cache keys. GPU/distributed execution remains
+unsupported. See
+[tensor autodiff fixture](../tests/fixtures/tensor_autodiff/ops_and_grad.l001),
+[M07a backend suite](../tests/tensor_m07a.sh),
+[decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md), and
+[decision 0067](decisions/0067-m07-tensor-accelerator-backend-scope.md).
 
 ## Failures and diagnostics
 

@@ -5,7 +5,8 @@ Copyright (c) 2026 RavenFrostStudios.
 
 ## Status
 
-Proposed scope & architecture contract (no accelerator backend implemented yet).
+- **M07a (`l001_tensor_ops` vtable + `--tensor-backend=cpu|simd|blas`)**: Implemented and verified locally on Linux x86-64 GCC for `cpu` (default oracle) and `simd` (in-repo cache-blocked `32x32x64` microkernels with portable `restrict` auto-vectorization and optional AVX2/FMA fast path). `blas` CBLAS dispatch (`cblas_dgemm`/`cblas_sgemm` via `-DL001_TENSOR_BACKEND_BLAS -lopenblas`) is wired and fails closed when `<cblas.h>`/`libopenblas` is absent on host (unrun on hosts without OpenBLAS dev headers). Verified by `tests/tensor_m07a.sh` (suite 95).
+- **M07b (Opt-in GPU device handle & explicit transfer)**: Scoped architecture contract only (not yet implemented).
 
 ## Context
 

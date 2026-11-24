@@ -6,6 +6,12 @@
 namespace l001 {
 
 inline constexpr const char* kL001TensorRuntimeC17 = R"C(
+#if defined(L001_TENSOR_BACKEND_BLAS)
+#include <cblas.h>
+#endif
+#if defined(L001_TENSOR_BACKEND_SIMD) && defined(__AVX2__) && defined(__FMA__)
+#include <immintrin.h>
+#endif
 enum {
     L001_TENSOR_DTYPE_F64 = 0,
     L001_TENSOR_DTYPE_F32 = 1
@@ -56,6 +62,308 @@ typedef struct {
     l001_tensor_node *node;
 } l001_tensor;
 _Static_assert(sizeof(l001_tensor) == 8 && _Alignof(l001_tensor) == 8, "L001 Tensor layout mismatch");
+
+typedef struct {
+    const char *name;
+    void (*matmul_f64)(size_t M, size_t K, size_t N, const double *a, const double *b, double *c);
+    void (*matmul_f32)(size_t M, size_t K, size_t N, const float *a, const float *b, float *c);
+    void (*matmul_grad_a_f64)(size_t M, size_t K, size_t N, const double *dout, const double *b, double *da);
+    void (*matmul_grad_b_f64)(size_t M, size_t K, size_t N, const double *a, const double *dout, double *db);
+    void (*matmul_grad_a_f32)(size_t M, size_t K, size_t N, const float *dout, const float *b, float *da);
+    void (*matmul_grad_b_f32)(size_t M, size_t K, size_t N, const float *a, const float *dout, float *db);
+} l001_tensor_ops;
+
+static void l001_tensor_cpu_matmul_f64(size_t M, size_t K, size_t N, const double *a, const double *b, double *c) {
+    for (size_t m = 0; m < M; ++m)
+        for (size_t k = 0; k < K; ++k) {
+            double av = a[m * K + k];
+            for (size_t n = 0; n < N; ++n) c[m * N + n] += av * b[k * N + n];
+        }
+}
+
+static void l001_tensor_cpu_matmul_f32(size_t M, size_t K, size_t N, const float *a, const float *b, float *c) {
+    for (size_t m = 0; m < M; ++m)
+        for (size_t k = 0; k < K; ++k) {
+            float av = a[m * K + k];
+            for (size_t n = 0; n < N; ++n) c[m * N + n] += av * b[k * N + n];
+        }
+}
+
+static void l001_tensor_cpu_matmul_grad_a_f64(size_t M, size_t K, size_t N, const double *dout, const double *b, double *da) {
+    for (size_t m = 0; m < M; ++m)
+        for (size_t k = 0; k < K; ++k) {
+            double sum = 0.0;
+            for (size_t j = 0; j < N; ++j) sum += dout[m * N + j] * b[k * N + j];
+            da[m * K + k] += sum;
+        }
+}
+
+static void l001_tensor_cpu_matmul_grad_b_f64(size_t M, size_t K, size_t N, const double *a, const double *dout, double *db) {
+    for (size_t m = 0; m < M; ++m)
+        for (size_t k = 0; k < K; ++k) {
+            double av = a[m * K + k];
+            for (size_t j = 0; j < N; ++j) db[k * N + j] += av * dout[m * N + j];
+        }
+}
+
+static void l001_tensor_cpu_matmul_grad_a_f32(size_t M, size_t K, size_t N, const float *dout, const float *b, float *da) {
+    for (size_t m = 0; m < M; ++m)
+        for (size_t k = 0; k < K; ++k) {
+            float sum = 0.0f;
+            for (size_t j = 0; j < N; ++j) sum += dout[m * N + j] * b[k * N + j];
+            da[m * K + k] += sum;
+        }
+}
+
+static void l001_tensor_cpu_matmul_grad_b_f32(size_t M, size_t K, size_t N, const float *a, const float *dout, float *db) {
+    for (size_t m = 0; m < M; ++m)
+        for (size_t k = 0; k < K; ++k) {
+            float av = a[m * K + k];
+            for (size_t j = 0; j < N; ++j) db[k * N + j] += av * dout[m * N + j];
+        }
+}
+
+#if defined(L001_TENSOR_BACKEND_SIMD)
+static void l001_tensor_simd_axpy_f64(size_t len, double alpha, const double * restrict x, double * restrict y) {
+    size_t i = 0;
+#if defined(__AVX2__) && defined(__FMA__)
+    __m256d va = _mm256_set1_pd(alpha);
+    for (; i + 4 <= len; i += 4) {
+        __m256d vx = _mm256_loadu_pd(x + i);
+        __m256d vy = _mm256_loadu_pd(y + i);
+        _mm256_storeu_pd(y + i, _mm256_fmadd_pd(va, vx, vy));
+    }
+#endif
+    for (; i < len; ++i) y[i] += alpha * x[i];
+}
+
+static void l001_tensor_simd_axpy_f32(size_t len, float alpha, const float * restrict x, float * restrict y) {
+    size_t i = 0;
+#if defined(__AVX2__) && defined(__FMA__)
+    __m256 va = _mm256_set1_ps(alpha);
+    for (; i + 8 <= len; i += 8) {
+        __m256 vx = _mm256_loadu_ps(x + i);
+        __m256 vy = _mm256_loadu_ps(y + i);
+        _mm256_storeu_ps(y + i, _mm256_fmadd_ps(va, vx, vy));
+    }
+#endif
+    for (; i < len; ++i) y[i] += alpha * x[i];
+}
+
+static double l001_tensor_simd_dot_f64(size_t len, const double * restrict a, const double * restrict b) {
+    size_t i = 0;
+    double sum = 0.0;
+#if defined(__AVX2__) && defined(__FMA__)
+    __m256d acc = _mm256_setzero_pd();
+    for (; i + 4 <= len; i += 4)
+        acc = _mm256_fmadd_pd(_mm256_loadu_pd(a + i), _mm256_loadu_pd(b + i), acc);
+    double lanes[4];
+    _mm256_storeu_pd(lanes, acc);
+    sum = (lanes[0] + lanes[1]) + (lanes[2] + lanes[3]);
+#else
+    double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+    for (; i + 4 <= len; i += 4) {
+        s0 += a[i] * b[i];
+        s1 += a[i + 1] * b[i + 1];
+        s2 += a[i + 2] * b[i + 2];
+        s3 += a[i + 3] * b[i + 3];
+    }
+    sum = (s0 + s1) + (s2 + s3);
+#endif
+    for (; i < len; ++i) sum += a[i] * b[i];
+    return sum;
+}
+
+static float l001_tensor_simd_dot_f32(size_t len, const float * restrict a, const float * restrict b) {
+    size_t i = 0;
+    float sum = 0.0f;
+#if defined(__AVX2__) && defined(__FMA__)
+    __m256 acc = _mm256_setzero_ps();
+    for (; i + 8 <= len; i += 8)
+        acc = _mm256_fmadd_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i), acc);
+    float lanes[8];
+    _mm256_storeu_ps(lanes, acc);
+    sum = ((lanes[0] + lanes[1]) + (lanes[2] + lanes[3])) +
+          ((lanes[4] + lanes[5]) + (lanes[6] + lanes[7]));
+#else
+    float s0 = 0.0f, s1 = 0.0f, s2 = 0.0f, s3 = 0.0f;
+    for (; i + 4 <= len; i += 4) {
+        s0 += a[i] * b[i];
+        s1 += a[i + 1] * b[i + 1];
+        s2 += a[i + 2] * b[i + 2];
+        s3 += a[i + 3] * b[i + 3];
+    }
+    sum = (s0 + s1) + (s2 + s3);
+#endif
+    for (; i < len; ++i) sum += a[i] * b[i];
+    return sum;
+}
+
+static void l001_tensor_simd_matmul_f64(size_t M, size_t K, size_t N, const double *a, const double *b, double *c) {
+    const size_t BM = 32, BK = 32, BN = 64;
+    for (size_t m0 = 0; m0 < M; m0 += BM) {
+        size_t m1 = (m0 + BM < M) ? (m0 + BM) : M;
+        for (size_t k0 = 0; k0 < K; k0 += BK) {
+            size_t k1 = (k0 + BK < K) ? (k0 + BK) : K;
+            for (size_t n0 = 0; n0 < N; n0 += BN) {
+                size_t nlen = (n0 + BN < N) ? BN : (N - n0);
+                for (size_t m = m0; m < m1; ++m) {
+                    double *crow = c + m * N + n0;
+                    for (size_t k = k0; k < k1; ++k)
+                        l001_tensor_simd_axpy_f64(nlen, a[m * K + k], b + k * N + n0, crow);
+                }
+            }
+        }
+    }
+}
+
+static void l001_tensor_simd_matmul_f32(size_t M, size_t K, size_t N, const float *a, const float *b, float *c) {
+    const size_t BM = 32, BK = 32, BN = 64;
+    for (size_t m0 = 0; m0 < M; m0 += BM) {
+        size_t m1 = (m0 + BM < M) ? (m0 + BM) : M;
+        for (size_t k0 = 0; k0 < K; k0 += BK) {
+            size_t k1 = (k0 + BK < K) ? (k0 + BK) : K;
+            for (size_t n0 = 0; n0 < N; n0 += BN) {
+                size_t nlen = (n0 + BN < N) ? BN : (N - n0);
+                for (size_t m = m0; m < m1; ++m) {
+                    float *crow = c + m * N + n0;
+                    for (size_t k = k0; k < k1; ++k)
+                        l001_tensor_simd_axpy_f32(nlen, a[m * K + k], b + k * N + n0, crow);
+                }
+            }
+        }
+    }
+}
+
+static void l001_tensor_simd_matmul_grad_a_f64(size_t M, size_t K, size_t N, const double *dout, const double *b, double *da) {
+    for (size_t m = 0; m < M; ++m) {
+        const double *drow = dout + m * N;
+        double *arow = da + m * K;
+        for (size_t k = 0; k < K; ++k)
+            arow[k] += l001_tensor_simd_dot_f64(N, drow, b + k * N);
+    }
+}
+
+static void l001_tensor_simd_matmul_grad_b_f64(size_t M, size_t K, size_t N, const double *a, const double *dout, double *db) {
+    const size_t BM = 32, BK = 32, BN = 64;
+    for (size_t m0 = 0; m0 < M; m0 += BM) {
+        size_t m1 = (m0 + BM < M) ? (m0 + BM) : M;
+        for (size_t k0 = 0; k0 < K; k0 += BK) {
+            size_t k1 = (k0 + BK < K) ? (k0 + BK) : K;
+            for (size_t n0 = 0; n0 < N; n0 += BN) {
+                size_t nlen = (n0 + BN < N) ? BN : (N - n0);
+                for (size_t m = m0; m < m1; ++m) {
+                    const double *drow = dout + m * N + n0;
+                    for (size_t k = k0; k < k1; ++k)
+                        l001_tensor_simd_axpy_f64(nlen, a[m * K + k], drow, db + k * N + n0);
+                }
+            }
+        }
+    }
+}
+
+static void l001_tensor_simd_matmul_grad_a_f32(size_t M, size_t K, size_t N, const float *dout, const float *b, float *da) {
+    for (size_t m = 0; m < M; ++m) {
+        const float *drow = dout + m * N;
+        float *arow = da + m * K;
+        for (size_t k = 0; k < K; ++k)
+            arow[k] += l001_tensor_simd_dot_f32(N, drow, b + k * N);
+    }
+}
+
+static void l001_tensor_simd_matmul_grad_b_f32(size_t M, size_t K, size_t N, const float *a, const float *dout, float *db) {
+    const size_t BM = 32, BK = 32, BN = 64;
+    for (size_t m0 = 0; m0 < M; m0 += BM) {
+        size_t m1 = (m0 + BM < M) ? (m0 + BM) : M;
+        for (size_t k0 = 0; k0 < K; k0 += BK) {
+            size_t k1 = (k0 + BK < K) ? (k0 + BK) : K;
+            for (size_t n0 = 0; n0 < N; n0 += BN) {
+                size_t nlen = (n0 + BN < N) ? BN : (N - n0);
+                for (size_t m = m0; m < m1; ++m) {
+                    const float *drow = dout + m * N + n0;
+                    for (size_t k = k0; k < k1; ++k)
+                        l001_tensor_simd_axpy_f32(nlen, a[m * K + k], drow, db + k * N + n0);
+                }
+            }
+        }
+    }
+}
+#endif
+
+#if defined(L001_TENSOR_BACKEND_BLAS)
+static void l001_tensor_blas_matmul_f64(size_t M, size_t K, size_t N, const double *a, const double *b, double *c) {
+    if (M > (size_t)INT_MAX || K > (size_t)INT_MAX || N > (size_t)INT_MAX) {
+        l001_tensor_cpu_matmul_f64(M, K, N, a, b, c); return;
+    }
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans,
+                (int)M, (int)N, (int)K, 1.0, a, (int)K, b, (int)N, 1.0, c, (int)N);
+}
+static void l001_tensor_blas_matmul_f32(size_t M, size_t K, size_t N, const float *a, const float *b, float *c) {
+    if (M > (size_t)INT_MAX || K > (size_t)INT_MAX || N > (size_t)INT_MAX) {
+        l001_tensor_cpu_matmul_f32(M, K, N, a, b, c); return;
+    }
+    cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans,
+                (int)M, (int)N, (int)K, 1.0f, a, (int)K, b, (int)N, 1.0f, c, (int)N);
+}
+static void l001_tensor_blas_matmul_grad_a_f64(size_t M, size_t K, size_t N, const double *dout, const double *b, double *da) {
+    if (M > (size_t)INT_MAX || K > (size_t)INT_MAX || N > (size_t)INT_MAX) {
+        l001_tensor_cpu_matmul_grad_a_f64(M, K, N, dout, b, da); return;
+    }
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans,
+                (int)M, (int)K, (int)N, 1.0, dout, (int)N, b, (int)N, 1.0, da, (int)K);
+}
+static void l001_tensor_blas_matmul_grad_b_f64(size_t M, size_t K, size_t N, const double *a, const double *dout, double *db) {
+    if (M > (size_t)INT_MAX || K > (size_t)INT_MAX || N > (size_t)INT_MAX) {
+        l001_tensor_cpu_matmul_grad_b_f64(M, K, N, a, dout, db); return;
+    }
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans,
+                (int)K, (int)N, (int)M, 1.0, a, (int)K, dout, (int)N, 1.0, db, (int)N);
+}
+static void l001_tensor_blas_matmul_grad_a_f32(size_t M, size_t K, size_t N, const float *dout, const float *b, float *da) {
+    if (M > (size_t)INT_MAX || K > (size_t)INT_MAX || N > (size_t)INT_MAX) {
+        l001_tensor_cpu_matmul_grad_a_f32(M, K, N, dout, b, da); return;
+    }
+    cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasTrans,
+                (int)M, (int)K, (int)N, 1.0f, dout, (int)N, b, (int)N, 1.0f, da, (int)K);
+}
+static void l001_tensor_blas_matmul_grad_b_f32(size_t M, size_t K, size_t N, const float *a, const float *dout, float *db) {
+    if (M > (size_t)INT_MAX || K > (size_t)INT_MAX || N > (size_t)INT_MAX) {
+        l001_tensor_cpu_matmul_grad_b_f32(M, K, N, a, dout, db); return;
+    }
+    cblas_sgemm(CblasRowMajor, CblasTrans, CblasNoTrans,
+                (int)K, (int)N, (int)M, 1.0f, a, (int)K, dout, (int)N, 1.0f, db, (int)N);
+}
+#endif
+
+static const l001_tensor_ops *l001_tensor_backend_ops(void) {
+#if defined(L001_TENSOR_BACKEND_BLAS)
+    static const l001_tensor_ops ops = {
+        "blas",
+        l001_tensor_blas_matmul_f64, l001_tensor_blas_matmul_f32,
+        l001_tensor_blas_matmul_grad_a_f64, l001_tensor_blas_matmul_grad_b_f64,
+        l001_tensor_blas_matmul_grad_a_f32, l001_tensor_blas_matmul_grad_b_f32
+    };
+#elif defined(L001_TENSOR_BACKEND_SIMD)
+    static const l001_tensor_ops ops = {
+        "simd",
+        l001_tensor_simd_matmul_f64, l001_tensor_simd_matmul_f32,
+        l001_tensor_simd_matmul_grad_a_f64, l001_tensor_simd_matmul_grad_b_f64,
+        l001_tensor_simd_matmul_grad_a_f32, l001_tensor_simd_matmul_grad_b_f32
+    };
+#else
+    static const l001_tensor_ops ops = {
+        "cpu",
+        l001_tensor_cpu_matmul_f64, l001_tensor_cpu_matmul_f32,
+        l001_tensor_cpu_matmul_grad_a_f64, l001_tensor_cpu_matmul_grad_b_f64,
+        l001_tensor_cpu_matmul_grad_a_f32, l001_tensor_cpu_matmul_grad_b_f32
+    };
+#endif
+#ifdef L001_TEST_TENSOR_BACKEND_TRACE
+    static int traced = 0;
+    if (!traced) { traced = 1; fprintf(stderr, "tensor_backend:%s\n", ops.name); }
+#endif
+    return &ops;
+}
 
 static void l001_tensor_retain(l001_tensor_node *node) {
     if (!node) return;
@@ -219,23 +527,11 @@ static int l001_tensor_binary(const l001_tensor *a_in, const l001_tensor *b_in,
         int err = l001_tensor_alloc(a->rows, b->cols, a->dtype, req, op, a, b, 0.0, &node);
         if (err >= 0) return err;
         size_t M = a->rows, K = a->cols, N = b->cols;
-        if (a->dtype == L001_TENSOR_DTYPE_F64) {
-            for (size_t m = 0; m < M; ++m) {
-                for (size_t k = 0; k < K; ++k) {
-                    double av = a->data_f64[m * K + k];
-                    for (size_t n = 0; n < N; ++n)
-                        node->data_f64[m * N + n] += av * b->data_f64[k * N + n];
-                }
-            }
-        } else {
-            for (size_t m = 0; m < M; ++m) {
-                for (size_t k = 0; k < K; ++k) {
-                    float av = a->data_f32[m * K + k];
-                    for (size_t n = 0; n < N; ++n)
-                        node->data_f32[m * N + n] += av * b->data_f32[k * N + n];
-                }
-            }
-        }
+        const l001_tensor_ops *ops = l001_tensor_backend_ops();
+        if (a->dtype == L001_TENSOR_DTYPE_F64)
+            ops->matmul_f64(M, K, N, a->data_f64, b->data_f64, node->data_f64);
+        else
+            ops->matmul_f32(M, K, N, a->data_f32, b->data_f32, node->data_f32);
     } else if (op == L001_TOP_ADD_BIAS) {
         if (b->rows != 1 || b->cols != a->cols) return L001_TENSOR_ERR_SHAPE_MISMATCH;
         int err = l001_tensor_alloc(a->rows, a->cols, a->dtype, req, op, a, b, 0.0, &node);
@@ -433,21 +729,9 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
                     if (b && b->requires_grad) for (size_t i = 0; i < n->count; ++i) b->grad_f64[i] += dout[i] * a->data_f64[i];
                 } else if (n->op == L001_TOP_MATMUL) {
                     size_t M = a->rows, K = a->cols, N = b->cols;
-                    if (a && a->requires_grad) {
-                        for (size_t m = 0; m < M; ++m)
-                            for (size_t k = 0; k < K; ++k) {
-                                double sum = 0.0;
-                                for (size_t j = 0; j < N; ++j) sum += dout[m * N + j] * b->data_f64[k * N + j];
-                                a->grad_f64[m * K + k] += sum;
-                            }
-                    }
-                    if (b && b->requires_grad) {
-                        for (size_t m = 0; m < M; ++m)
-                            for (size_t k = 0; k < K; ++k) {
-                                double av = a->data_f64[m * K + k];
-                                for (size_t j = 0; j < N; ++j) b->grad_f64[k * N + j] += av * dout[m * N + j];
-                            }
-                    }
+                    const l001_tensor_ops *ops = l001_tensor_backend_ops();
+                    if (a && a->requires_grad) ops->matmul_grad_a_f64(M, K, N, dout, b->data_f64, a->grad_f64);
+                    if (b && b->requires_grad) ops->matmul_grad_b_f64(M, K, N, a->data_f64, dout, b->grad_f64);
                 } else if (n->op == L001_TOP_ADD_BIAS) {
                     if (a && a->requires_grad) for (size_t i = 0; i < n->count; ++i) a->grad_f64[i] += dout[i];
                     if (b && b->requires_grad) {
@@ -515,21 +799,9 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
                     if (b && b->requires_grad) for (size_t i = 0; i < n->count; ++i) b->grad_f32[i] += dout[i] * a->data_f32[i];
                 } else if (n->op == L001_TOP_MATMUL) {
                     size_t M = a->rows, K = a->cols, N = b->cols;
-                    if (a && a->requires_grad) {
-                        for (size_t m = 0; m < M; ++m)
-                            for (size_t k = 0; k < K; ++k) {
-                                float sum = 0.0f;
-                                for (size_t j = 0; j < N; ++j) sum += dout[m * N + j] * b->data_f32[k * N + j];
-                                a->grad_f32[m * K + k] += sum;
-                            }
-                    }
-                    if (b && b->requires_grad) {
-                        for (size_t m = 0; m < M; ++m)
-                            for (size_t k = 0; k < K; ++k) {
-                                float av = a->data_f32[m * K + k];
-                                for (size_t j = 0; j < N; ++j) b->grad_f32[k * N + j] += av * dout[m * N + j];
-                            }
-                    }
+                    const l001_tensor_ops *ops = l001_tensor_backend_ops();
+                    if (a && a->requires_grad) ops->matmul_grad_a_f32(M, K, N, dout, b->data_f32, a->grad_f32);
+                    if (b && b->requires_grad) ops->matmul_grad_b_f32(M, K, N, a->data_f32, dout, b->grad_f32);
                 } else if (n->op == L001_TOP_ADD_BIAS) {
                     if (a && a->requires_grad) for (size_t i = 0; i < n->count; ++i) a->grad_f32[i] += dout[i];
                     if (b && b->requires_grad) {

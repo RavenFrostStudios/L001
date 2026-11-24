@@ -1294,6 +1294,7 @@ int run(int argc, char** argv) {
     bool incremental = false;
     bool dump_invalidation = false;
     std::string emit_kind = "c";
+    std::string tensor_backend = "cpu";
     int timeout_ms = 120000;
     size_t output_limit = 1024 * 1024;
     std::vector<std::string> run_args;
@@ -1305,6 +1306,17 @@ int run(int argc, char** argv) {
         }
         if (option == "-o" && i + 1 < argc) { output = argv[++i]; output_set = true; }
         else if (option == "--cc" && i + 1 < argc) cc = argv[++i];
+        else if (option == "--tensor-backend" && (command == "build" || command == "run")) {
+            if (i + 1 >= argc ||
+                (std::string_view(argv[i + 1]) != "cpu" &&
+                 std::string_view(argv[i + 1]) != "simd" &&
+                 std::string_view(argv[i + 1]) != "blas")) {
+                add_record("configuration", "--tensor-backend requires cpu, simd, or blas", "L001-CLI-001");
+                if (!json_diagnostics) std::cerr << "l001c: --tensor-backend requires cpu, simd, or blas\n";
+                return 2;
+            }
+            tensor_backend = argv[++i];
+        }
         else if (option == "--release") release = true;
         else if (option == "--library") library = true;
         else if (option == "--dump-hir" && command == "check") dump_hir = true;
@@ -1526,6 +1538,10 @@ int run(int argc, char** argv) {
             : std::vector<std::string>{cc, "-std=c17", release ? "-O2" : "-O0",
                                        "-fno-fast-math", "-fno-unsafe-math-optimizations",
                                        "-ffp-contract=off"};
+        if (tensor_backend == "simd")
+            args.push_back(msvc ? "/DL001_TENSOR_BACKEND_SIMD" : "-DL001_TENSOR_BACKEND_SIMD");
+        else if (tensor_backend == "blas")
+            args.push_back(msvc ? "/DL001_TENSOR_BACKEND_BLAS" : "-DL001_TENSOR_BACKEND_BLAS");
         if (module_bundle) {
             if (msvc) args.push_back("/I" + output.string() + ".units");
             else { args.push_back("-I"); args.push_back(output.string() + ".units"); }
@@ -1573,6 +1589,10 @@ int run(int argc, char** argv) {
                         if (op.kind == l001::MirOpKind::Tensor || op.kind == l001::MirOpKind::Json) uses_tensor = true;
             if (uses_tensor && std::find(args.begin(), args.end(), "-lm") == args.end())
                 args.push_back("-lm");
+            if (tensor_backend == "blas" &&
+                std::find(args.begin(), args.end(), "-lopenblas") == args.end() &&
+                std::find(args.begin(), args.end(), "-lblas") == args.end())
+                args.push_back("-lopenblas");
             args.push_back("-o");
             args.push_back(partial.string());
         }
@@ -1598,6 +1618,7 @@ int run(int argc, char** argv) {
         std::string cached_bytes;
         if (incremental) {
             std::string context = cache_context_base(*manifest, release, cc) + "mode=build\n";
+            context += "tensor_backend=" + tensor_backend + "\n";
             context += "backend_version=" + compiler_version + "\n";
             context += "output=" + std::filesystem::absolute(output).lexically_normal().string() + "\n";
             auto runtime_path = output.string() + ".units/l001_runtime.h";
@@ -1644,7 +1665,8 @@ int run(int argc, char** argv) {
         std::ostringstream metadata;
         metadata << "{\n  \"schema_version\": 1,\n  \"compiler_version\": \"0.1.0-m1\",\n"
                  << "  \"backend_version\": " << json_string(compiler_version) << ",\n"
-                 << "  \"backend\": \"c17\",\n  \"target\": "
+                 << "  \"backend\": \"c17\",\n  \"tensor_backend\": "
+                 << json_string(tensor_backend) << ",\n  \"target\": "
                  << json_string(manifest ? manifest->target : "host") << ",\n"
                  << "  \"profile\": " << json_string(release ? "release" : "debug") << ",\n"
                  << "  \"manifest_hash\": "
