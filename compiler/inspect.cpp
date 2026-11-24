@@ -453,7 +453,10 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     name == "std.text.to_bytes" || name == "std.text.slice_utf8" ||
                     name == "std.array.clone" || name == "std.map.clone" || name == "std.map.keys" ||
                     name.starts_with("std.num.format_") ||
-                    name == "std.process.arg" || name == "std.fs.read_bytes" ||
+                    name == "std.process.arg" || name == "std.env.get" || name == "std.env.current_dir" ||
+                    name == "std.path.join" || name == "std.path.file_name" ||
+                    name == "std.path.parent" || name == "std.path.extension" ||
+                    name == "std.fs.read_bytes" ||
                     name == "std.fs.read_text" || name == "std.fs.open_read" ||
                     name == "std.fs.open_write" || name == "std.fs.read_chunk" ||
                     (name.starts_with("std.tensor.") && name != "std.tensor.rows" &&
@@ -542,6 +545,13 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                 case MirOpKind::Process:
                     if (op.arithmetic_op == "arg") add(lowered, "allocation", "process_arg", op.origin);
                     break;
+                case MirOpKind::Env:
+                    add(lowered, "allocation", "env_" + op.arithmetic_op, op.origin);
+                    break;
+                case MirOpKind::Path:
+                    if (op.arithmetic_op != "is_absolute")
+                        add(lowered, "allocation", "path_" + op.arithmetic_op, op.origin);
+                    break;
                 case MirOpKind::Fs:
                     if (op.arithmetic_op.starts_with("read_") || op.arithmetic_op.starts_with("open_"))
                         add(lowered, "allocation", "fs_" + op.arithmetic_op, op.origin);
@@ -619,6 +629,8 @@ std::string_view op_name(MirOpKind kind) {
     case MirOpKind::Text: return "text";
     case MirOpKind::Console: return "console";
     case MirOpKind::Process: return "process";
+    case MirOpKind::Env: return "env";
+    case MirOpKind::Path: return "path";
     case MirOpKind::Fs: return "fs";
     case MirOpKind::Tensor: return "tensor";
     case MirOpKind::Json: return "json";

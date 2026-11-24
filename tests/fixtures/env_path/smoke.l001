@@ -1,0 +1,172 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module env_path_smoke;
+
+fn opt_eq(actual: Option<Text>, expected: &Text) -> Bool {
+    return match move actual {
+        Some(v) => std.text.equals(&v, expected),
+        None => false,
+    };
+}
+
+fn opt_is_none(actual: Option<Text>) -> Bool {
+    return match move actual {
+        Some(_v) => false,
+        None => true,
+    };
+}
+
+fn check_pure_paths() -> I32 {
+    if!std.path.is_absolute(&"/usr/bin") {
+        return 1;
+    }
+    if std.path.is_absolute(&"relative/path") {
+        return 2;
+    }
+    if std.path.is_absolute(&"") {
+        return 3;
+    }
+    let j1: Text = std.path.join(&"/var/log",&"app.jsonl");
+    if!std.text.equals(&j1,&"/var/log/app.jsonl") {
+        return 4;
+    }
+    let j2: Text = std.path.join(&"/var/log/",&"app.jsonl");
+    if!std.text.equals(&j2,&"/var/log/app.jsonl") {
+        return 5;
+    }
+    let j3: Text = std.path.join(&"/var/log",&"/etc/hosts");
+    if!std.text.equals(&j3,&"/etc/hosts") {
+        return 6;
+    }
+    let j4: Text = std.path.join(&"",&"rel/file.txt");
+    if!std.text.equals(&j4,&"rel/file.txt") {
+        return 7;
+    }
+    let j5: Text = std.path.join(&"/var/log",&"");
+    if!std.text.equals(&j5,&"/var/log") {
+        return 8;
+    }
+    if!opt_eq(std.path.file_name(&"/a/b/report.tar.gz"),&"report.tar.gz") {
+        return 9;
+    }
+    if!opt_eq(std.path.file_name(&"/a/b/dir///"),&"dir") {
+        return 10;
+    }
+    if!opt_is_none(std.path.file_name(&"/")) {
+        return 11;
+    }
+    if!opt_is_none(std.path.file_name(&"///")) {
+        return 12;
+    }
+    if!opt_is_none(std.path.file_name(&"")) {
+        return 13;
+    }
+    if!opt_is_none(std.path.file_name(&"a/b/.")) {
+        return 14;
+    }
+    if!opt_is_none(std.path.file_name(&"a/b/..")) {
+        return 15;
+    }
+    if!opt_eq(std.path.parent(&"/a/b/c.txt"),&"/a/b") {
+        return 16;
+    }
+    if!opt_eq(std.path.parent(&"/a/b///"),&"/a") {
+        return 17;
+    }
+    if!opt_eq(std.path.parent(&"/solo"),&"/") {
+        return 18;
+    }
+    if!opt_eq(std.path.parent(&"///solo"),&"/") {
+        return 19;
+    }
+    if!opt_eq(std.path.parent(&"dir/file"),&"dir") {
+        return 20;
+    }
+    if!opt_is_none(std.path.parent(&"solo")) {
+        return 21;
+    }
+    if!opt_is_none(std.path.parent(&"/")) {
+        return 22;
+    }
+    if!opt_is_none(std.path.parent(&"")) {
+        return 23;
+    }
+    if!opt_eq(std.path.extension(&"/a/b/report.tar.gz"),&"gz") {
+        return 24;
+    }
+    if!opt_eq(std.path.extension(&".config.json"),&"json") {
+        return 25;
+    }
+    if!opt_is_none(std.path.extension(&".bashrc")) {
+        return 26;
+    }
+    if!opt_is_none(std.path.extension(&"foo.")) {
+        return 27;
+    }
+    if!opt_is_none(std.path.extension(&"/a.b/noext")) {
+        return 28;
+    }
+    // Unicode path preservation
+    let ubase: Text = std.text.clone(&"/data/日本語");
+    let ufull: Text = std.path.join(&ubase,&"résumé.json");
+    if!opt_eq(std.path.file_name(&ufull),&"résumé.json") {
+        return 29;
+    }
+    if!opt_eq(std.path.parent(&ufull),&"/data/日本語") {
+        return 30;
+    }
+    if!opt_eq(std.path.extension(&ufull),&"json") {
+        return 31;
+    }
+    return 0;
+}
+
+fn check_abs_only(p: &Text) -> Bool {
+    return std.path.is_absolute(p);
+}
+
+fn check_env_only(k: &Text) -> Option<Text> !{ io }
+{
+    return std.env.get(k);
+}
+
+fn main() -> I32 !{ io }
+{
+    let prc: I32 = check_pure_paths();
+    if prc != 0 {
+        return prc;
+    }
+    if!check_abs_only(&"/ok") {
+        return 32;
+    }
+    if!opt_eq(check_env_only(&"L001_TEST_ENV_KEY"),&"hello_日本語_world") {
+        return 33;
+    }
+    if!opt_eq(std.env.get(&"L001_TEST_ENV_EMPTY"),&"") {
+        return 34;
+    }
+    if!opt_is_none(std.env.get(&"L001_TEST_ENV_MISSING_XYZ")) {
+        return 35;
+    }
+    if!opt_is_none(std.env.get(&"")) {
+        return 36;
+    }
+    if!opt_is_none(std.env.get(&"BAD=NAME")) {
+        return 37;
+    }
+    let cwd_res: Result<Text,
+    IoError> = std.env.current_dir();
+    match move cwd_res {
+        Ok(cwd) => {
+            if!std.path.is_absolute(&cwd) {
+                return 39;
+            }
+            let line: Text = std.text.concat(&"CWD=",&cwd);
+            std.console.print_text(&line);
+            return 0;
+        },
+        Err(_e) => {
+            return 38;
+        },
+    }
+}

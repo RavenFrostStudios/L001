@@ -371,11 +371,12 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
     for (const auto& call : syntax.nodes) {
         if (call.kind != CstKind::Call || call.children.empty()) continue;
         std::string name = call_name(call_name, call.children.front());
-        if (name.starts_with("std.fs.")) {
-            model.register_array("U8", intern_type("U8"), model.nodes_.front().origin);
+        if (name.starts_with("std.fs.") || name == "std.env.current_dir") {
+            if (name.starts_with("std.fs."))
+                model.register_array("U8", intern_type("U8"), model.nodes_.front().origin);
             std::string okay =
                 (name == "std.fs.read_bytes" || name == "std.fs.read_chunk") ? "Array<U8>" :
-                name == "std.fs.read_text" ? "Text" :
+                (name == "std.fs.read_text" || name == "std.env.current_dir") ? "Text" :
                 (name == "std.fs.open_read" || name == "std.fs.open_write") ? "File" :
                 name == "std.fs.write_chunk" ? "USize" : "Unit";
             std::string result_name = "Result<" + okay + ",IoError>";
@@ -390,7 +391,9 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
             layout.variants.push_back({"Err", {intern_type("IoError")}, layout.origin});
             model.enums_.emplace(result_name, std::move(layout));
         }
-        if (name == "std.process.arg") {
+        if (name == "std.process.arg" || name == "std.env.get" ||
+            name == "std.path.file_name" || name == "std.path.parent" ||
+            name == "std.path.extension") {
             constexpr std::string_view option_name = "Option<Text>";
             HirEnumLayout layout;
             layout.symbol = {hash_parts({"l001-builtin-sum-v1", option_name})};
@@ -675,12 +678,16 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
                     if (auto found = functions.find(callee); found != functions.end() && found->second.external)
                         hir.ffi_trust_boundary = true;
                     if (callee.starts_with("std.console.") || callee.starts_with("std.fs.") ||
-                        callee.starts_with("std.process.")) function.required.insert("io");
+                        callee.starts_with("std.process.") || callee.starts_with("std.env."))
+                        function.required.insert("io");
                     if (callee.starts_with("std.num.format_") ||
                         callee == "std.text.from_utf8" || callee == "std.text.to_bytes" ||
                         callee == "std.text.slice_utf8" ||
                         callee == "std.text.concat" || callee == "std.array.clone" ||
-                        callee == "std.array.push" || callee == "std.array.reserve")
+                        callee == "std.array.push" || callee == "std.array.reserve" ||
+                        callee == "std.env.get" || callee == "std.env.current_dir" ||
+                        callee == "std.path.join" || callee == "std.path.file_name" ||
+                        callee == "std.path.parent" || callee == "std.path.extension")
                         summary.local_allocates = true;
                     if (callee == "std.array.push" || callee == "std.array.reserve")
                         summary.local_mutates = true;
@@ -723,7 +730,8 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
             std::set<std::string> needed;
             if (auto found = functions.find(callee); found != functions.end()) needed = found->second.required;
             if (callee.starts_with("std.console.") || callee.starts_with("std.fs.") ||
-                callee.starts_with("std.process.")) needed.insert("io");
+                callee.starts_with("std.process.") || callee.starts_with("std.env."))
+                needed.insert("io");
             for (const auto& effect : needed)
                 if (!declared.contains(effect))
                     throw Diagnostic(syntax.nodes[id].span, "L001-EFFECT-002: function '" + name +

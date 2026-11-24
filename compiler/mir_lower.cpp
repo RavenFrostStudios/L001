@@ -1074,13 +1074,25 @@ private:
                 release_in_flight(held);
                 return result;
             }
-            if (node.name.starts_with("console_") || node.name.starts_with("process_")) {
+            if (node.name.starts_with("console_") || node.name.starts_with("process_") ||
+                node.name.starts_with("env_") || node.name.starts_with("path_")) {
                 size_t held = in_flight_.size();
                 MirOperation op;
-                op.kind = node.name.starts_with("console_") ? MirOpKind::Console : MirOpKind::Process;
+                if (node.name.starts_with("console_")) {
+                    op.kind = MirOpKind::Console;
+                    op.arithmetic_op = node.name.substr(8);
+                } else if (node.name.starts_with("process_")) {
+                    op.kind = MirOpKind::Process;
+                    op.arithmetic_op = node.name.substr(8);
+                } else if (node.name.starts_with("env_")) {
+                    op.kind = MirOpKind::Env;
+                    op.arithmetic_op = node.name.substr(4);
+                } else {
+                    op.kind = MirOpKind::Path;
+                    op.arithmetic_op = node.name.substr(5);
+                }
                 op.type = checked_type(node);
                 op.origin = node.origin;
-                op.arithmetic_op = node.name.substr(8);
                 for (size_t i = 1; i < node.children.size(); ++i) {
                     ValueId value = expression(semantic_.node(node.children[i]));
                     op.inputs.push_back(value);

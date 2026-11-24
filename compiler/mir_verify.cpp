@@ -680,6 +680,39 @@ void verify_mir(const MirProgram& program) {
                         invalid("L001-MIR-007", "invalid process operation", op.origin);
                     break;
                 }
+                case MirOpKind::Env: {
+                    bool is_get = op.arithmetic_op == "get";
+                    bool is_cwd = op.arithmetic_op == "current_dir";
+                    if (!is_get && !is_cwd)
+                        invalid("L001-MIR-007", "invalid env operation", op.origin);
+                    TypeId expected = is_get ? SemanticModel::intern_type("Option<Text>") :
+                                               SemanticModel::intern_type("Result<Text,IoError>");
+                    bool args_ok = is_get
+                        ? (op.inputs.size() == 1 && available.at(op.inputs[0]) == SemanticModel::intern_type("&Text"))
+                        : op.inputs.empty();
+                    if (op.type != expected || !enum_layouts.contains(expected) || !args_ok)
+                        invalid("L001-MIR-007", "env operation type mismatch", op.origin);
+                    break;
+                }
+                case MirOpKind::Path: {
+                    bool is_join = op.arithmetic_op == "join";
+                    bool is_abs = op.arithmetic_op == "is_absolute";
+                    bool is_opt = op.arithmetic_op == "file_name" || op.arithmetic_op == "parent" ||
+                                  op.arithmetic_op == "extension";
+                    if (!is_join && !is_abs && !is_opt)
+                        invalid("L001-MIR-007", "invalid path operation", op.origin);
+                    TypeId ref_text = SemanticModel::intern_type("&Text");
+                    TypeId expected = is_join ? text_type() :
+                                      is_abs ? bool_type() :
+                                      SemanticModel::intern_type("Option<Text>");
+                    size_t arity = is_join ? 2U : 1U;
+                    bool args_ok = op.inputs.size() == arity;
+                    for (size_t i = 0; args_ok && i < arity; ++i)
+                        args_ok = available.at(op.inputs[i]) == ref_text;
+                    if (op.type != expected || (is_opt && !enum_layouts.contains(expected)) || !args_ok)
+                        invalid("L001-MIR-007", "path operation type mismatch", op.origin);
+                    break;
+                }
                 case MirOpKind::Fs: {
                     bool read_bytes = op.arithmetic_op == "read_bytes";
                     bool read_text = op.arithmetic_op == "read_text";

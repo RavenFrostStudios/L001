@@ -1983,7 +1983,13 @@ private:
             if (expr.value == "std.text.find_byte") return Type("Option<USize>", true);
             if (expr.value.starts_with("std.console.")) return Type::Unit;
             if (expr.value == "std.process.arg_count") return Type::USize;
-            if (expr.value == "std.process.arg") return Type("Option<Text>", true);
+            if (expr.value == "std.process.arg" || expr.value == "std.env.get" ||
+                expr.value == "std.path.file_name" || expr.value == "std.path.parent" ||
+                expr.value == "std.path.extension")
+                return Type("Option<Text>", true);
+            if (expr.value == "std.env.current_dir") return Type("Result<Text,IoError>", true);
+            if (expr.value == "std.path.join") return Type("Text", false, true);
+            if (expr.value == "std.path.is_absolute") return Type::Bool;
             if (expr.value == "std.fs.read_bytes" || expr.value == "std.fs.read_chunk")
                 return Type("Result<Array<U8>,IoError>", true);
             if (expr.value == "std.fs.read_text") return Type("Result<Text,IoError>", true);
@@ -2578,6 +2584,44 @@ private:
                 Type result = operation == "arg" ? Type("Option<Text>", true) : Type(Type::USize);
                 require_expected(result, expected, expr.span);
                 semantic.annotate_intrinsic(expr.span, "process_" + operation, hir_type(result));
+                expr.type = result;
+                return result;
+            }
+            constexpr std::string_view env_prefix = "std.env.";
+            if (expr.value.starts_with(env_prefix)) {
+                std::string operation = expr.value.substr(env_prefix.size());
+                if (operation != "get" && operation != "current_dir")
+                    throw Diagnostic(expr.span, "unknown env intrinsic '" + expr.value + "'");
+                if (expr.args.size() != (operation == "get" ? 1U : 0U))
+                    throw Diagnostic(expr.span, "env intrinsic argument count mismatch");
+                if (operation == "get")
+                    expression(*expr.args[0], borrow_type(Type("Text", false, true), false), locals, owner);
+                Type result = operation == "get" ? Type("Option<Text>", true)
+                                                 : Type("Result<Text,IoError>", true);
+                require_expected(result, expected, expr.span);
+                semantic.annotate_intrinsic(expr.span, "env_" + operation, hir_type(result));
+                expr.type = result;
+                return result;
+            }
+            constexpr std::string_view path_prefix = "std.path.";
+            if (expr.value.starts_with(path_prefix)) {
+                std::string operation = expr.value.substr(path_prefix.size());
+                bool is_join = operation == "join";
+                bool is_abs = operation == "is_absolute";
+                bool is_opt = operation == "file_name" || operation == "parent" ||
+                              operation == "extension";
+                if (!is_join && !is_abs && !is_opt)
+                    throw Diagnostic(expr.span, "unknown path intrinsic '" + expr.value + "'");
+                size_t arity = is_join ? 2U : 1U;
+                if (expr.args.size() != arity)
+                    throw Diagnostic(expr.span, "path intrinsic argument count mismatch");
+                Type ref_text = borrow_type(Type("Text", false, true), false);
+                for (size_t i = 0; i < arity; ++i)
+                    expression(*expr.args[i], ref_text, locals, owner);
+                Type result = is_join ? Type("Text", false, true) :
+                              is_abs ? Type(Type::Bool) : Type("Option<Text>", true);
+                require_expected(result, expected, expr.span);
+                semantic.annotate_intrinsic(expr.span, "path_" + operation, hir_type(result));
                 expr.type = result;
                 return result;
             }

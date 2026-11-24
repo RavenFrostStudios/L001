@@ -633,6 +633,145 @@ static void *l001_array_grow(void *data, size_t length, size_t *capacity,
                 if (op.kind == MirOpKind::Json || op.type == json_type()) uses_json = true;
     }
     if (uses_json) out << kL001JsonRuntimeC17;
+    bool uses_env = false;
+    bool uses_path = false;
+    for (const auto& fn : program.functions)
+        for (const auto& blk : fn.blocks)
+            for (const auto& op : blk.operations) {
+                if (op.kind == MirOpKind::Env) uses_env = true;
+                if (op.kind == MirOpKind::Path) uses_path = true;
+            }
+    if (uses_env) {
+        out << R"C(
+#ifdef _WIN32
+#include <direct.h>
+#define l001_host_getcwd _getcwd
+#else
+#include <unistd.h>
+#define l001_host_getcwd getcwd
+#endif
+static int l001_env_var(const l001_text *name, l001_text *out, int line) {
+    *out = (l001_text){NULL, 0, NULL};
+    if (!name || name->length == 0) return 0;
+    if (memchr(name->data, 0, name->length) || memchr(name->data, '=', name->length)) return 0;
+    if (name->length == SIZE_MAX) l001_text_resource_trap(line, "allocation overflow");
+    char *key = (char *)malloc(name->length + 1);
+    if (!key) l001_text_resource_trap(line, "out of memory");
+    memcpy(key, name->data, name->length);
+    key[name->length] = 0;
+    const char *val = getenv(key);
+    free(key);
+    if (!val) return 0;
+    *out = l001_text_from_utf8((const unsigned char *)val, strlen(val), line);
+    return 1;
+}
+static int l001_env_current_dir(l001_text *out) {
+    *out = (l001_text){NULL, 0, NULL};
+    size_t cap = 256;
+    for (;;) {
+        char *buf = (char *)malloc(cap);
+        if (!buf) return ENOMEM;
+        errno = 0;
+        if (l001_host_getcwd(buf, (int)cap < 0 ? 0 : cap)) {
+            size_t len = strlen(buf);
+            int err = 0;
+            if (!l001_valid_utf8((const unsigned char *)buf, len)) err = EILSEQ;
+            else err = l001_text_try_copy_valid((const unsigned char *)buf, len, out);
+            free(buf);
+            return err;
+        }
+        int err = errno ? errno : EIO;
+        free(buf);
+        if (err != ERANGE) return err;
+        if (cap > (size_t)1048576) return ENAMETOOLONG;
+        cap *= 2;
+    }
+}
+)C";
+    }
+    if (uses_path) {
+        out << R"C(
+static uint8_t l001_path_is_absolute(const l001_text *path) {
+    return (path && path->length > 0 && path->data[0] == '/') ? 1 : 0;
+}
+static l001_text l001_path_join(const l001_text *base, const l001_text *child, int line) {
+    if (!child || child->length == 0) return l001_text_clone(base, line);
+    if (child->data[0] == '/' || !base || base->length == 0) return l001_text_clone(child, line);
+    int has_sep = base->data[base->length - 1] == '/';
+    size_t extra = has_sep ? 0U : 1U;
+    if (child->length > SIZE_MAX - base->length - extra)
+        l001_text_resource_trap(line, "allocation overflow");
+    size_t total = base->length + extra + child->length;
+    l001_text res = l001_text_allocate(total, line);
+    memcpy(res.owner->bytes, base->data, base->length);
+    if (!has_sep) res.owner->bytes[base->length] = '/';
+    memcpy(res.owner->bytes + base->length + extra, child->data, child->length);
+    return res;
+}
+static size_t l001_path_trim_trailing_slashes(const unsigned char *data, size_t len) {
+    while (len > 0 && data[len - 1] == '/') --len;
+    return len;
+}
+static int l001_path_file_name_span(const l001_text *path, size_t *start_out, size_t *len_out) {
+    if (!path || path->length == 0) return 0;
+    size_t end = l001_path_trim_trailing_slashes(path->data, path->length);
+    if (end == 0) return 0;
+    size_t start = end;
+    while (start > 0 && path->data[start - 1] != '/') --start;
+    size_t n = end - start;
+    if ((n == 1 && path->data[start] == '.') ||
+        (n == 2 && path->data[start] == '.' && path->data[start + 1] == '.'))
+        return 0;
+    *start_out = start;
+    *len_out = n;
+    return 1;
+}
+static int l001_path_file_name(const l001_text *path, l001_text *out, int line) {
+    *out = (l001_text){NULL, 0, NULL};
+    size_t start = 0, n = 0;
+    if (!l001_path_file_name_span(path, &start, &n)) return 0;
+    l001_text res = l001_text_allocate(n, line);
+    memcpy(res.owner->bytes, path->data + start, n);
+    *out = res;
+    return 1;
+}
+static int l001_path_parent(const l001_text *path, l001_text *out, int line) {
+    *out = (l001_text){NULL, 0, NULL};
+    if (!path || path->length == 0) return 0;
+    size_t end = l001_path_trim_trailing_slashes(path->data, path->length);
+    if (end == 0) return 0;
+    size_t slash = end;
+    while (slash > 0 && path->data[slash - 1] != '/') --slash;
+    if (slash == 0) return 0;
+    size_t p_end = l001_path_trim_trailing_slashes(path->data, slash);
+    if (p_end == 0) {
+        l001_text res = l001_text_allocate(1, line);
+        res.owner->bytes[0] = '/';
+        *out = res;
+        return 1;
+    }
+    l001_text res = l001_text_allocate(p_end, line);
+    memcpy(res.owner->bytes, path->data, p_end);
+    *out = res;
+    return 1;
+}
+static int l001_path_extension(const l001_text *path, l001_text *out, int line) {
+    *out = (l001_text){NULL, 0, NULL};
+    size_t start = 0, n = 0;
+    if (!l001_path_file_name_span(path, &start, &n)) return 0;
+    size_t dot = n;
+    for (size_t i = n; i > 0; --i) {
+        if (path->data[start + i - 1] == '.') { dot = i - 1; break; }
+    }
+    if (dot == n || dot == 0 || dot + 1 == n) return 0;
+    size_t ext_len = n - (dot + 1);
+    l001_text res = l001_text_allocate(ext_len, line);
+    memcpy(res.owner->bytes, path->data + start + dot + 1, ext_len);
+    *out = res;
+    return 1;
+}
+)C";
+    }
     if (!program.maps.empty()) {
         out << R"C(
 static L001_NORETURN void l001_map_resource_trap(int line, const char *reason) {
@@ -1675,6 +1814,40 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << "l001_text_from_utf8((const unsigned char *)l001_arg, "
                             << "strlen(l001_arg), " << line << ");\n"
                             << "    } else { " << result << ".l001_tag = 1U; }\n";
+                    }
+                } else if (op.kind == MirOpKind::Env) {
+                    out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";
+                    if (op.arithmetic_op == "get") {
+                        out << "    { l001_text l001_ev = {NULL, 0, NULL};\n"
+                            << "      if (l001_env_var(" << value_name(op.inputs[0]) << ", &l001_ev, " << line << ")) {\n"
+                            << "          " << result << ".l001_tag = 0U;\n"
+                            << "          " << result << ".l001_payload.l001_variant_Some.l001_slot_0 = l001_ev;\n"
+                            << "      } else { " << result << ".l001_tag = 1U; }\n"
+                            << "    }\n";
+                    } else {
+                        out << "    { l001_text l001_cwd = {NULL, 0, NULL};\n"
+                            << "      int l001_error = l001_env_current_dir(&l001_cwd);\n"
+                            << "      if (l001_error) { " << result << ".l001_tag = 1U; "
+                            << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_field_code = (int64_t)l001_error; }\n"
+                            << "      else { " << result << ".l001_tag = 0U; "
+                            << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_cwd; }\n"
+                            << "    }\n";
+                    }
+                } else if (op.kind == MirOpKind::Path) {
+                    if (op.arithmetic_op == "is_absolute") {
+                        out << "    " << result << " = l001_path_is_absolute(" << value_name(op.inputs[0]) << ");\n";
+                    } else if (op.arithmetic_op == "join") {
+                        out << "    " << result << " = l001_path_join(" << value_name(op.inputs[0]) << ", "
+                            << value_name(op.inputs[1]) << ", " << line << ");\n";
+                    } else {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
+                            << "    { l001_text l001_pv = {NULL, 0, NULL};\n"
+                            << "      if (l001_path_" << op.arithmetic_op << "(" << value_name(op.inputs[0])
+                            << ", &l001_pv, " << line << ")) {\n"
+                            << "          " << result << ".l001_tag = 0U;\n"
+                            << "          " << result << ".l001_payload.l001_variant_Some.l001_slot_0 = l001_pv;\n"
+                            << "      } else { " << result << ".l001_tag = 1U; }\n"
+                            << "    }\n";
                     }
                 } else if (op.kind == MirOpKind::Fs) {
                     out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";

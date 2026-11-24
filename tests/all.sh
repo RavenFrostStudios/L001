@@ -45,6 +45,7 @@ required_suites=(
     tests/std_text.sh
     tests/std_text_slicing.sh
     tests/console_process.sh
+    tests/std_env_path.sh
     tests/filesystem.sh
     tests/c_ffi.sh
     tests/native_resources.sh

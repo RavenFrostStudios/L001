@@ -1,0 +1,12 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module pure_reject_env;
+
+fn illegal_pure() -> Option<Text> {
+    return std.env.get(&"PATH");
+}
+
+fn main() -> I32 {
+    let _v: Option<Text> = illegal_pure();
+    return 0;
+}

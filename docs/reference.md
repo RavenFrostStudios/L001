@@ -208,6 +208,18 @@ including NUL, are preserved. `std.process.arg_count()` excludes argv[0];
 `io`. See [console/process fixture](../tests/fixtures/console_process/streams.l001)
 and [decision 0032](decisions/0032-console-process.md).
 
+`std.env.get(&name)` returns `Option<Text>` (`None` when unset or when `name`
+is empty or contains NUL/`=`; validates UTF-8 like `std.process.arg`), and
+`std.env.current_dir()` returns `Result<Text, IoError>` (`EILSEQ` on malformed
+UTF-8); both require `io`. Pure lexical path helpers in `std.path` require no
+`io` effect and perform no filesystem syscalls: `std.path.join(&base, &child)`
+returns `Text`, `std.path.is_absolute(&path)` returns `Bool` without
+allocating, and `std.path.file_name(&path)`, `std.path.parent(&path)`, and
+`std.path.extension(&path)` return `Option<Text>`. See
+[env/path fixture](../tests/fixtures/env_path/smoke.l001),
+[env/path suite](../tests/std_env_path.sh), and
+[decision 0069](decisions/0069-std-env-and-std-path.md).
+
 `std.fs.read_bytes/read_text(&path)` return `Result<Array<U8>, IoError>` and
 `Result<Text, IoError>`; `write_bytes(&path,&bytes)` and
 `write_text(&path,&text)` return `Result<Unit, IoError>`. Bounded streaming I/O

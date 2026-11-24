@@ -42,7 +42,7 @@ inline std::string build_capabilities_json(JsonQuoteFn&& json_string) {
         "checked_array_indexing", "array_growth_reserve_clone", "array_bulk_extend", "array_index_assignment",
         "array_copy_pop", "i64_u64_in_place_heapsort", "std_text_checked_utf8_conversion",
         "std_text_byte_extraction_and_utf8_slicing",
-        "std_console_stdout_stderr_newline", "std_process_argv_option_text",
+        "std_console_stdout_stderr_newline", "std_process_argv_option_text", "std_env_and_path",
         "std_fs_byte_text_result_io", "owned_native_file_handles_and_streaming_fs",
         "in_repo_cpu_tensor_and_reverse_mode_autodiff", "tensor_backend_vtable_and_simd_blas_dispatch",
         "tensor_transformer_primitives_and_adamw",
