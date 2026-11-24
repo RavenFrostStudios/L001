@@ -236,8 +236,9 @@ should explain the decision at the call site. See
 with reverse-mode automatic differentiation (`TensorError` reports
 `ShapeMismatch`, `DtypeMismatch`, `InvalidShape`, `InvalidOperation`,
 `OutOfMemory`, and `NoGradient`). Operations include `std.tensor.from_f64/from_f32`,
-`add`, `sub`, `mul`, `matmul`, `add_bias`, `scale`, `tanh`, `relu`, `sum`,
-`mean`, `mse_loss`, `softmax_ce_loss`, `backward`, `zero_grad`, `sgd_step`,
+`add`, `sub`, `mul`, `matmul`, `add_bias`, `scale`, `tanh`, `relu`, `gelu`,
+`transpose`, `softmax`, `layer_norm`, `embedding`, `sum`, `mean`, `mse_loss`,
+`softmax_ce_loss`, `backward`, `zero_grad`, `sgd_step`, `adamw_step`,
 `rows`, `cols`, `is_f64`, `to_f64/to_f32`, `grad_f64/grad_f32`,
 `item_f64/item_f32`, and `argmax_row`. Intermediate autograd nodes are released
 deterministically when owning handles drop. `l001c build/run` accepts opt-in
@@ -248,8 +249,10 @@ when installed, failing closed if absent) and records `"tensor_backend"` in
 unsupported. See
 [tensor autodiff fixture](../tests/fixtures/tensor_autodiff/ops_and_grad.l001),
 [M07a backend suite](../tests/tensor_m07a.sh),
-[decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md), and
-[decision 0067](decisions/0067-m07-tensor-accelerator-backend-scope.md).
+[M08 transformer suite](../tests/tensor_m08.sh),
+[decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md),
+[decision 0067](decisions/0067-m07-tensor-accelerator-backend-scope.md), and
+[decision 0068](decisions/0068-m08-transformer-tensor-primitives-and-adamw.md).
 
 ## Failures and diagnostics
 

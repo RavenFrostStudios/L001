@@ -95,6 +95,7 @@
     "owned_native_file_handles_and_streaming_fs",
     "in_repo_cpu_tensor_and_reverse_mode_autodiff",
     "tensor_backend_vtable_and_simd_blas_dispatch",
+    "tensor_transformer_primitives_and_adamw",
     "hir_source_identity",
     "verified_mir",
     "target_specific_mir_aggregate_layouts",

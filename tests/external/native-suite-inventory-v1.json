@@ -8,7 +8,7 @@
     "tests/text_runtime.sh", "tests/array_runtime.sh", "tests/array_owned.sh", "tests/map_runtime.sh", "tests/std_json.sh", "tests/question_mark.sh", "tests/option_try_and_extend.sh",
     "tests/m2_matrix.sh", "tests/layout.sh", "tests/modules.sh", "tests/effects.sh",
     "tests/module_backend.sh", "tests/driver.sh", "tests/std_num.sh", "tests/std_array.sh",
-    "tests/std_text.sh", "tests/std_text_slicing.sh", "tests/console_process.sh", "tests/filesystem.sh", "tests/c_ffi.sh", "tests/native_resources.sh", "tests/tensor_autodiff.sh", "tests/tensor_m07a.sh", "tests/model_cpu.sh", "tests/jsonl_metrics.sh",
+    "tests/std_text.sh", "tests/std_text_slicing.sh", "tests/console_process.sh", "tests/filesystem.sh", "tests/c_ffi.sh", "tests/native_resources.sh", "tests/tensor_autodiff.sh", "tests/tensor_m07a.sh", "tests/tensor_m08.sh", "tests/model_cpu.sh", "tests/jsonl_metrics.sh",
     "tests/m3_integration.sh", "tests/json_diagnostics.sh", "tests/symbol_metadata.sh",
     "tests/invalidation.sh", "tests/conformance.sh", "tests/differential_fuzz.sh",
     "tests/agent_harness.sh", "tests/seed_compiler.sh", "tests/asset_audit.sh",

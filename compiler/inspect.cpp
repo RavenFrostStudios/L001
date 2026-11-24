@@ -447,7 +447,7 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     name == "std.array.pop" || name == "std.array.sort" ||
                     name == "std.map.insert" || name == "std.map.remove" || name == "std.map.clear" ||
                     name == "std.tensor.backward" || name == "std.tensor.zero_grad" ||
-                    name == "std.tensor.sgd_step")
+                    name == "std.tensor.sgd_step" || name == "std.tensor.adamw_step")
                     add(intent, "mutation", name, node.origin);
                 if (name == "std.text.concat" || name == "std.text.from_utf8" ||
                     name == "std.text.to_bytes" || name == "std.text.slice_utf8" ||
@@ -459,6 +459,7 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     (name.starts_with("std.tensor.") && name != "std.tensor.rows" &&
                      name != "std.tensor.cols" && name != "std.tensor.is_f64" &&
                      name != "std.tensor.zero_grad" && name != "std.tensor.sgd_step" &&
+                     name != "std.tensor.adamw_step" &&
                      name != "std.tensor.item_f64" && name != "std.tensor.item_f32" &&
                      name != "std.tensor.argmax_row"))
                     add(intent, "allocation", name, node.origin);
@@ -547,12 +548,13 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     break;
                 case MirOpKind::Tensor:
                     if (op.arithmetic_op == "backward" || op.arithmetic_op == "zero_grad" ||
-                        op.arithmetic_op == "sgd_step")
+                        op.arithmetic_op == "sgd_step" || op.arithmetic_op == "adamw_step")
                         add(lowered, "mutation", "tensor_" + op.arithmetic_op, op.origin);
                     if (op.arithmetic_op != "rows" && op.arithmetic_op != "cols" &&
                         op.arithmetic_op != "is_f64" && op.arithmetic_op != "zero_grad" &&
-                        op.arithmetic_op != "sgd_step" && op.arithmetic_op != "item_f64" &&
-                        op.arithmetic_op != "item_f32" && op.arithmetic_op != "argmax_row")
+                        op.arithmetic_op != "sgd_step" && op.arithmetic_op != "adamw_step" &&
+                        op.arithmetic_op != "item_f64" && op.arithmetic_op != "item_f32" &&
+                        op.arithmetic_op != "argmax_row")
                         add(lowered, "allocation", "tensor_" + op.arithmetic_op, op.origin);
                     break;
                 case MirOpKind::Json:

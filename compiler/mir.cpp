@@ -1811,12 +1811,16 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << "      else { " << result << ".l001_tag = 0U; "
                             << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_t; }\n"
                             << "    }\n";
-                    } else if (top == "tanh" || top == "relu" || top == "sum" || top == "mean" || top == "scale") {
+                    } else if (top == "tanh" || top == "relu" || top == "sum" || top == "mean" ||
+                               top == "scale" || top == "transpose" || top == "softmax" || top == "gelu") {
                         std::string code =
                             top == "tanh" ? "L001_TOP_TANH" :
                             top == "relu" ? "L001_TOP_RELU" :
                             top == "sum" ? "L001_TOP_SUM" :
-                            top == "mean" ? "L001_TOP_MEAN" : "L001_TOP_SCALE";
+                            top == "mean" ? "L001_TOP_MEAN" :
+                            top == "scale" ? "L001_TOP_SCALE" :
+                            top == "transpose" ? "L001_TOP_TRANSPOSE" :
+                            top == "softmax" ? "L001_TOP_SOFTMAX" : "L001_TOP_GELU";
                         std::string arg = top == "scale" ? value_name(op.inputs[1]) : "0.0";
                         out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
                             << "    { l001_tensor l001_t = {NULL};\n"
@@ -1827,13 +1831,43 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << "      else { " << result << ".l001_tag = 0U; "
                             << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_t; }\n"
                             << "    }\n";
-                    } else if (top == "backward" || top == "sgd_step") {
+                    } else if (top == "layer_norm") {
                         out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
-                            << "    { int l001_terr = "
-                            << (top == "backward"
-                                ? "l001_tensor_backward(" + value_name(op.inputs[0]) + ")"
-                                : "l001_tensor_sgd_step(" + value_name(op.inputs[0]) + ", " + value_name(op.inputs[1]) + ")")
-                            << ";\n"
+                            << "    { l001_tensor l001_t = {NULL};\n"
+                            << "      int l001_terr = l001_tensor_layer_norm(" << value_name(op.inputs[0])
+                            << ", " << value_name(op.inputs[1]) << ", " << value_name(op.inputs[2])
+                            << ", " << value_name(op.inputs[3]) << ", &l001_t);\n"
+                            << "      if (l001_terr >= 0) { " << result << ".l001_tag = 1U; "
+                            << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = (uint32_t)l001_terr; }\n"
+                            << "      else { " << result << ".l001_tag = 0U; "
+                            << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_t; }\n"
+                            << "    }\n";
+                    } else if (top == "embedding") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
+                            << "    { l001_tensor l001_t = {NULL};\n"
+                            << "      int l001_terr = l001_tensor_embedding(" << value_name(op.inputs[0])
+                            << ", " << value_name(op.inputs[1]) << "->data, "
+                            << value_name(op.inputs[1]) << "->length, &l001_t);\n"
+                            << "      if (l001_terr >= 0) { " << result << ".l001_tag = 1U; "
+                            << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = (uint32_t)l001_terr; }\n"
+                            << "      else { " << result << ".l001_tag = 0U; "
+                            << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_t; }\n"
+                            << "    }\n";
+                    } else if (top == "backward" || top == "sgd_step" || top == "adamw_step") {
+                        std::string call;
+                        if (top == "backward") {
+                            call = "l001_tensor_backward(" + value_name(op.inputs[0]) + ")";
+                        } else if (top == "sgd_step") {
+                            call = "l001_tensor_sgd_step(" + value_name(op.inputs[0]) + ", " + value_name(op.inputs[1]) + ")";
+                        } else {
+                            call = "l001_tensor_adamw_step(" + value_name(op.inputs[0]) + ", " +
+                                   value_name(op.inputs[1]) + ", " + value_name(op.inputs[2]) + ", " +
+                                   value_name(op.inputs[3]) + ", " + value_name(op.inputs[4]) + ", " +
+                                   value_name(op.inputs[5]) + ", " + value_name(op.inputs[6]) + ", " +
+                                   value_name(op.inputs[7]) + ", " + value_name(op.inputs[8]) + ")";
+                        }
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
+                            << "    { int l001_terr = " << call << ";\n"
                             << "      if (l001_terr >= 0) { " << result << ".l001_tag = 1U; "
                             << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = (uint32_t)l001_terr; }\n"
                             << "      else { " << result << ".l001_tag = 0U; "

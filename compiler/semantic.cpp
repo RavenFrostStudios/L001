@@ -451,18 +451,21 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
                 model.register_array("F64", intern_type("F64"), model.nodes_.front().origin);
             if (op == "from_f32" || op == "to_f32" || op == "grad_f32")
                 model.register_array("F32", intern_type("F32"), model.nodes_.front().origin);
+            if (op == "embedding")
+                model.register_array("USize", intern_type("USize"), model.nodes_.front().origin);
             std::string okay;
             if (op == "from_f64" || op == "from_f32" || op == "add" || op == "sub" ||
                 op == "mul" || op == "matmul" || op == "add_bias" || op == "scale" ||
                 op == "tanh" || op == "relu" || op == "sum" || op == "mean" ||
-                op == "mse_loss" || op == "softmax_ce_loss")
+                op == "mse_loss" || op == "softmax_ce_loss" || op == "transpose" ||
+                op == "softmax" || op == "gelu" || op == "layer_norm" || op == "embedding")
                 okay = "Tensor";
             else if (op == "to_f64" || op == "grad_f64") okay = "Array<F64>";
             else if (op == "to_f32" || op == "grad_f32") okay = "Array<F32>";
             else if (op == "item_f64") okay = "F64";
             else if (op == "item_f32") okay = "F32";
             else if (op == "argmax_row") okay = "USize";
-            else if (op == "backward" || op == "sgd_step") okay = "Unit";
+            else if (op == "backward" || op == "sgd_step" || op == "adamw_step") okay = "Unit";
             if (!okay.empty()) {
                 std::string result_name = "Result<" + okay + ",TensorError>";
                 HirEnumLayout layout;

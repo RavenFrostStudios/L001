@@ -1,0 +1,97 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module main;
+
+import layers;
+
+fn make_one_hot(targets: &Array<USize>, vocab: USize) -> Result<Tensor, TensorError> {
+    let tlen: USize = std.array.len(targets);
+    var vals: Array<F64> =[];
+    std.array.reserve(&mut vals, tlen * vocab);
+    for t in 0 .. tlen {
+        let tgt: USize = targets[t];
+        for v in 0 .. vocab {
+            if v == tgt {
+                std.array.push(&mut vals, 1.0);
+            } else {
+                std.array.push(&mut vals, 0.0);
+            }
+        }
+    }
+    return std.tensor.from_f64(tlen, vocab,&vals, false);
+}
+
+fn run_transformer() -> Result<I32, TensorError> !{ io }
+{
+    let vocab: USize = 8;
+    let seq_len: USize = 6;
+    let d_model: USize = 8;
+    let d_ff: USize = 16;
+    let inv_sqrt_d: F64 = 0.35355339059327373;
+    let lr: F64 = 0.04;
+    // Context-dependent next-token sequence (token 1 maps to 2 at pos 0 and 4 at pos 2).
+    let input_ids: Array<USize> =[1, 2, 1, 4, 5, 6];
+    let pos_ids: Array<USize> =[0, 1, 2, 3, 4, 5];
+    let target_ids: Array<USize> =[2, 3, 4, 5, 6, 7];
+    let targets: Tensor = make_one_hot(&target_ids, vocab)?;
+    let causal_mask: Tensor = layers.make_causal_mask(seq_len)?;
+    var w: layers.Weights = layers.init_weights(vocab, seq_len, d_model, d_ff)?;
+    var m: layers.Weights = layers.init_zero_moments(vocab, seq_len, d_model, d_ff)?;
+    var v: layers.Weights = layers.init_zero_moments(vocab, seq_len, d_model, d_ff)?;
+    var init_loss: F64 = 0.0;
+    var final_loss: F64 = 0.0;
+    let step_start: USize = 1;
+    let step_end: USize = 61;
+    for step in step_start .. step_end {
+        layers.zero_all_grads(&mut w);
+        let logits: Tensor = layers.forward_logits(&w,&input_ids,&pos_ids,&causal_mask, inv_sqrt_d)?;
+        var loss: Tensor = std.tensor.softmax_ce_loss(&logits,&targets)?;
+        let loss_v: F64 = std.tensor.item_f64(&loss)?;
+        if step == 1 {
+            init_loss = loss_v;
+        }
+        final_loss = loss_v;
+        std.tensor.backward(&mut loss)?;
+        layers.step_all(&mut w,&mut m,&mut v, lr, step)?;
+    }
+    let logits: Tensor = layers.forward_logits(&w,&input_ids,&pos_ids,&causal_mask, inv_sqrt_d)?;
+    var correct: USize = 0;
+    for r in 0 .. seq_len {
+        let pred: USize = std.tensor.argmax_row(&logits, r)?;
+        if pred == target_ids[r] {
+            correct = correct + 1;
+        }
+    }
+    let il_s: Text = std.num.format_f64(init_loss);
+    let fl_s: Text = std.num.format_f64(final_loss);
+    let cor_s: Text = std.num.format_usize(correct);
+    let tot_s: Text = std.num.format_usize(seq_len);
+    let l1: Text = std.text.concat(&"INIT_LOSS=",&il_s);
+    let l2: Text = std.text.concat(&"FINAL_LOSS=",&fl_s);
+    let l3: Text = std.text.concat(&"CORRECT=",&cor_s);
+    let l4: Text = std.text.concat(&"TOTAL=",&tot_s);
+    std.console.print_text(&l1);
+    std.console.print_text(&l2);
+    std.console.print_text(&l3);
+    std.console.print_text(&l4);
+    let vals: Array<F64> = std.tensor.to_f64(&logits)?;
+    var l5: Text = std.text.clone(&"LOGITS=");
+    let nvals: USize = std.array.len(&vals);
+    for i in 0 .. nvals {
+        if i > 0 {
+            l5 = std.text.concat(&l5,&",");
+        }
+        let s: Text = std.num.format_f64(vals[i]);
+        l5 = std.text.concat(&l5,&s);
+    }
+    std.console.print_text(&l5);
+    return Ok(0);
+}
+
+fn main() -> I32 !{ io }
+{
+    return match run_transformer() {
+        Ok(rc) => rc,
+        Err(_e) => 1,
+    };
+}

@@ -1043,14 +1043,15 @@ private:
                 refresh_in_flight(op.inputs, held);
                 ValueId result = add(std::move(op));
                 drop_borrowed_temporaries(held, node.origin);
-                if (in_flight_.size() > held && in_flight_[held].borrowed_root &&
-                    in_flight_[held].mutable_borrow) {
-                    MirOperation deref;
-                    deref.kind = MirOpKind::Deref;
-                    deref.type = value_types_.at(locals_.at(*in_flight_[held].borrowed_root));
-                    deref.origin = node.origin;
-                    deref.inputs = {locals_.at(*in_flight_[held].root_pointer)};
-                    locals_.insert_or_assign(*in_flight_[held].borrowed_root, add(std::move(deref)));
+                for (size_t idx = held; idx < in_flight_.size(); ++idx) {
+                    if (in_flight_[idx].borrowed_root && in_flight_[idx].mutable_borrow) {
+                        MirOperation deref;
+                        deref.kind = MirOpKind::Deref;
+                        deref.type = value_types_.at(locals_.at(*in_flight_[idx].borrowed_root));
+                        deref.origin = node.origin;
+                        deref.inputs = {locals_.at(*in_flight_[idx].root_pointer)};
+                        locals_.insert_or_assign(*in_flight_[idx].borrowed_root, add(std::move(deref)));
+                    }
                 }
                 release_in_flight(held);
                 return result;
@@ -1106,14 +1107,15 @@ private:
                 refresh_in_flight(op.inputs, held);
                 ValueId result = add(std::move(op));
                 drop_borrowed_temporaries(held, node.origin);
-                if (in_flight_.size() > held && in_flight_[held].borrowed_root &&
-                    in_flight_[held].mutable_borrow) {
-                    MirOperation deref;
-                    deref.kind = MirOpKind::Deref;
-                    deref.type = value_types_.at(locals_.at(*in_flight_[held].borrowed_root));
-                    deref.origin = node.origin;
-                    deref.inputs = {locals_.at(*in_flight_[held].root_pointer)};
-                    locals_.insert_or_assign(*in_flight_[held].borrowed_root, add(std::move(deref)));
+                for (size_t idx = held; idx < in_flight_.size(); ++idx) {
+                    if (in_flight_[idx].borrowed_root && in_flight_[idx].mutable_borrow) {
+                        MirOperation deref;
+                        deref.kind = MirOpKind::Deref;
+                        deref.type = value_types_.at(locals_.at(*in_flight_[idx].borrowed_root));
+                        deref.origin = node.origin;
+                        deref.inputs = {locals_.at(*in_flight_[idx].root_pointer)};
+                        locals_.insert_or_assign(*in_flight_[idx].borrowed_root, add(std::move(deref)));
+                    }
                 }
                 release_in_flight(held);
                 return result;
@@ -1133,14 +1135,15 @@ private:
                 refresh_in_flight(op.inputs, held);
                 ValueId result = add(std::move(op));
                 drop_borrowed_temporaries(held, node.origin);
-                if (in_flight_.size() > held && in_flight_[held].borrowed_root &&
-                    in_flight_[held].mutable_borrow) {
-                    MirOperation deref;
-                    deref.kind = MirOpKind::Deref;
-                    deref.type = value_types_.at(locals_.at(*in_flight_[held].borrowed_root));
-                    deref.origin = node.origin;
-                    deref.inputs = {locals_.at(*in_flight_[held].root_pointer)};
-                    locals_.insert_or_assign(*in_flight_[held].borrowed_root, add(std::move(deref)));
+                for (size_t idx = held; idx < in_flight_.size(); ++idx) {
+                    if (in_flight_[idx].borrowed_root && in_flight_[idx].mutable_borrow) {
+                        MirOperation deref;
+                        deref.kind = MirOpKind::Deref;
+                        deref.type = value_types_.at(locals_.at(*in_flight_[idx].borrowed_root));
+                        deref.origin = node.origin;
+                        deref.inputs = {locals_.at(*in_flight_[idx].root_pointer)};
+                        locals_.insert_or_assign(*in_flight_[idx].borrowed_root, add(std::move(deref)));
+                    }
                 }
                 release_in_flight(held);
                 return result;

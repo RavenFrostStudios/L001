@@ -37,7 +37,12 @@ enum {
     L001_TOP_SUM = 9,
     L001_TOP_MEAN = 10,
     L001_TOP_MSE_LOSS = 11,
-    L001_TOP_SOFTMAX_CE_LOSS = 12
+    L001_TOP_SOFTMAX_CE_LOSS = 12,
+    L001_TOP_TRANSPOSE = 13,
+    L001_TOP_SOFTMAX = 14,
+    L001_TOP_GELU = 15,
+    L001_TOP_LAYER_NORM = 16,
+    L001_TOP_EMBEDDING = 17
 };
 
 typedef struct l001_tensor_node l001_tensor_node;
@@ -55,6 +60,8 @@ struct l001_tensor_node {
     float *grad_f32;
     l001_tensor_node *lhs;
     l001_tensor_node *rhs;
+    l001_tensor_node *aux;
+    size_t *indices;
     double scalar_arg;
 };
 
@@ -385,16 +392,18 @@ static void l001_tensor_release(l001_tensor_node *root) {
         if (--n->refs != 0) continue;
         l001_tensor_node *a = n->lhs;
         l001_tensor_node *b = n->rhs;
+        l001_tensor_node *c = n->aux;
         free(n->data_f64);
         free(n->grad_f64);
         free(n->data_f32);
         free(n->grad_f32);
+        free(n->indices);
 #ifdef L001_TEST_RESOURCE_TRACE
         fprintf(stderr, "resource_drop:tensor\n");
 #endif
         free(n);
-        if (a || b) {
-            size_t need = sp + (a ? 1U : 0U) + (b ? 1U : 0U);
+        if (a || b || c) {
+            size_t need = sp + (a ? 1U : 0U) + (b ? 1U : 0U) + (c ? 1U : 0U);
             if (need > cap) {
                 size_t next = cap * 2;
                 while (next < need) next *= 2;
@@ -411,14 +420,15 @@ static void l001_tensor_release(l001_tensor_node *root) {
             }
             if (a) stack[sp++] = a;
             if (b) stack[sp++] = b;
+            if (c) stack[sp++] = c;
         }
     }
     if (stack != inline_stack) free(stack);
 }
 
-static int l001_tensor_alloc(size_t rows, size_t cols, uint8_t dtype, uint8_t requires_grad,
-                             uint8_t op, l001_tensor_node *lhs, l001_tensor_node *rhs,
-                             double scalar_arg, l001_tensor_node **out) {
+static int l001_tensor_alloc3(size_t rows, size_t cols, uint8_t dtype, uint8_t requires_grad,
+                              uint8_t op, l001_tensor_node *lhs, l001_tensor_node *rhs,
+                              l001_tensor_node *aux, double scalar_arg, l001_tensor_node **out) {
     *out = NULL;
     if (rows == 0 || cols == 0 || rows > SIZE_MAX / cols) return L001_TENSOR_ERR_INVALID_SHAPE;
     size_t count = rows * cols;
@@ -447,9 +457,16 @@ static int l001_tensor_alloc(size_t rows, size_t cols, uint8_t dtype, uint8_t re
     if (node->requires_grad) {
         if (lhs) { l001_tensor_retain(lhs); node->lhs = lhs; }
         if (rhs) { l001_tensor_retain(rhs); node->rhs = rhs; }
+        if (aux) { l001_tensor_retain(aux); node->aux = aux; }
     }
     *out = node;
     return -1;
+}
+
+static int l001_tensor_alloc(size_t rows, size_t cols, uint8_t dtype, uint8_t requires_grad,
+                             uint8_t op, l001_tensor_node *lhs, l001_tensor_node *rhs,
+                             double scalar_arg, l001_tensor_node **out) {
+    return l001_tensor_alloc3(rows, cols, dtype, requires_grad, op, lhs, rhs, NULL, scalar_arg, out);
 }
 
 static int l001_tensor_ensure_grad(l001_tensor_node *node) {
@@ -607,8 +624,10 @@ static int l001_tensor_unary(const l001_tensor *a_in, uint8_t op, double scalar_
     out->node = NULL;
     l001_tensor_node *a = a_in->node;
     if (!a) return L001_TENSOR_ERR_INVALID_OP;
-    size_t rows = (op == L001_TOP_SUM || op == L001_TOP_MEAN) ? 1U : a->rows;
-    size_t cols = (op == L001_TOP_SUM || op == L001_TOP_MEAN) ? 1U : a->cols;
+    size_t rows = (op == L001_TOP_SUM || op == L001_TOP_MEAN) ? 1U :
+                  (op == L001_TOP_TRANSPOSE) ? a->cols : a->rows;
+    size_t cols = (op == L001_TOP_SUM || op == L001_TOP_MEAN) ? 1U :
+                  (op == L001_TOP_TRANSPOSE) ? a->rows : a->cols;
     l001_tensor_node *node = NULL;
     int err = l001_tensor_alloc(rows, cols, a->dtype, a->requires_grad, op, a, NULL, scalar_arg, &node);
     if (err >= 0) return err;
@@ -623,6 +642,29 @@ static int l001_tensor_unary(const l001_tensor *a_in, uint8_t op, double scalar_
             double acc = 0.0;
             for (size_t i = 0; i < a->count; ++i) acc += a->data_f64[i];
             node->data_f64[0] = op == L001_TOP_MEAN ? acc / (double)a->count : acc;
+        } else if (op == L001_TOP_TRANSPOSE) {
+            for (size_t r = 0; r < a->rows; ++r)
+                for (size_t c = 0; c < a->cols; ++c)
+                    node->data_f64[c * a->rows + r] = a->data_f64[r * a->cols + c];
+        } else if (op == L001_TOP_SOFTMAX) {
+            size_t R = a->rows, C = a->cols;
+            for (size_t r = 0; r < R; ++r) {
+                const double *src = a->data_f64 + r * C;
+                double *dst = node->data_f64 + r * C;
+                double mx = src[0];
+                for (size_t c = 1; c < C; ++c) if (src[c] > mx) mx = src[c];
+                double sum = 0.0;
+                for (size_t c = 0; c < C; ++c) { dst[c] = exp(src[c] - mx); sum += dst[c]; }
+                for (size_t c = 0; c < C; ++c) dst[c] /= sum;
+            }
+        } else if (op == L001_TOP_GELU) {
+            const double k = 0.79788456080286535588;
+            const double c = 0.044715;
+            for (size_t i = 0; i < a->count; ++i) {
+                double x = a->data_f64[i];
+                double u = k * (x + c * x * x * x);
+                node->data_f64[i] = 0.5 * x * (1.0 + tanh(u));
+            }
         }
     } else {
         if (op == L001_TOP_SCALE) {
@@ -636,7 +678,118 @@ static int l001_tensor_unary(const l001_tensor *a_in, uint8_t op, double scalar_
             float acc = 0.0f;
             for (size_t i = 0; i < a->count; ++i) acc += a->data_f32[i];
             node->data_f32[0] = op == L001_TOP_MEAN ? acc / (float)a->count : acc;
+        } else if (op == L001_TOP_TRANSPOSE) {
+            for (size_t r = 0; r < a->rows; ++r)
+                for (size_t c = 0; c < a->cols; ++c)
+                    node->data_f32[c * a->rows + r] = a->data_f32[r * a->cols + c];
+        } else if (op == L001_TOP_SOFTMAX) {
+            size_t R = a->rows, C = a->cols;
+            for (size_t r = 0; r < R; ++r) {
+                const float *src = a->data_f32 + r * C;
+                float *dst = node->data_f32 + r * C;
+                float mx = src[0];
+                for (size_t c = 1; c < C; ++c) if (src[c] > mx) mx = src[c];
+                float sum = 0.0f;
+                for (size_t c = 0; c < C; ++c) { dst[c] = expf(src[c] - mx); sum += dst[c]; }
+                for (size_t c = 0; c < C; ++c) dst[c] /= sum;
+            }
+        } else if (op == L001_TOP_GELU) {
+            const float k = 0.7978845608f;
+            const float c = 0.044715f;
+            for (size_t i = 0; i < a->count; ++i) {
+                float x = a->data_f32[i];
+                float u = k * (x + c * x * x * x);
+                node->data_f32[i] = 0.5f * x * (1.0f + tanhf(u));
+            }
         }
+    }
+    out->node = node;
+    return -1;
+}
+
+static int l001_tensor_layer_norm(const l001_tensor *x_in, const l001_tensor *g_in,
+                                  const l001_tensor *b_in, double eps, l001_tensor *out) {
+    out->node = NULL;
+    l001_tensor_node *x = x_in->node;
+    l001_tensor_node *g = g_in->node;
+    l001_tensor_node *b = b_in->node;
+    if (!x || !g || !b) return L001_TENSOR_ERR_INVALID_OP;
+    if (!(isfinite(eps) && eps > 0.0)) return L001_TENSOR_ERR_INVALID_OP;
+    if (x->dtype != g->dtype || x->dtype != b->dtype) return L001_TENSOR_ERR_DTYPE_MISMATCH;
+    if (g->rows != 1 || g->cols != x->cols || b->rows != 1 || b->cols != x->cols)
+        return L001_TENSOR_ERR_SHAPE_MISMATCH;
+    uint8_t req = (x->requires_grad || g->requires_grad || b->requires_grad) ? 1 : 0;
+    l001_tensor_node *node = NULL;
+    int err = l001_tensor_alloc3(x->rows, x->cols, x->dtype, req,
+                                 L001_TOP_LAYER_NORM, x, g, b, eps, &node);
+    if (err >= 0) return err;
+    size_t R = x->rows, C = x->cols;
+    if (x->dtype == L001_TENSOR_DTYPE_F64) {
+        for (size_t r = 0; r < R; ++r) {
+            const double *row = x->data_f64 + r * C;
+            double *dst = node->data_f64 + r * C;
+            double mean = 0.0;
+            for (size_t c = 0; c < C; ++c) mean += row[c];
+            mean /= (double)C;
+            double var = 0.0;
+            for (size_t c = 0; c < C; ++c) { double d = row[c] - mean; var += d * d; }
+            var /= (double)C;
+            double inv_std = 1.0 / sqrt(var + eps);
+            for (size_t c = 0; c < C; ++c) {
+                double xh = (row[c] - mean) * inv_std;
+                dst[c] = xh * g->data_f64[c] + b->data_f64[c];
+            }
+        }
+    } else {
+        float feps = (float)eps;
+        for (size_t r = 0; r < R; ++r) {
+            const float *row = x->data_f32 + r * C;
+            float *dst = node->data_f32 + r * C;
+            float mean = 0.0f;
+            for (size_t c = 0; c < C; ++c) mean += row[c];
+            mean /= (float)C;
+            float var = 0.0f;
+            for (size_t c = 0; c < C; ++c) { float d = row[c] - mean; var += d * d; }
+            var /= (float)C;
+            float inv_std = 1.0f / sqrtf(var + feps);
+            for (size_t c = 0; c < C; ++c) {
+                float xh = (row[c] - mean) * inv_std;
+                dst[c] = xh * g->data_f32[c] + b->data_f32[c];
+            }
+        }
+    }
+    out->node = node;
+    return -1;
+}
+
+static int l001_tensor_embedding(const l001_tensor *table_in, const size_t *ids, size_t len,
+                                 l001_tensor *out) {
+    out->node = NULL;
+    l001_tensor_node *table = table_in->node;
+    if (!table) return L001_TENSOR_ERR_INVALID_OP;
+    if (len == 0) return L001_TENSOR_ERR_INVALID_SHAPE;
+    for (size_t t = 0; t < len; ++t) {
+        if (ids[t] >= table->rows) return L001_TENSOR_ERR_INVALID_SHAPE;
+    }
+    l001_tensor_node *node = NULL;
+    int err = l001_tensor_alloc3(len, table->cols, table->dtype, table->requires_grad,
+                                 L001_TOP_EMBEDDING, table, NULL, NULL, 0.0, &node);
+    if (err >= 0) return err;
+    if (node->requires_grad) {
+        node->indices = (size_t *)malloc(len * sizeof(size_t));
+        if (!node->indices) {
+            l001_tensor_release(node);
+            return L001_TENSOR_ERR_OOM;
+        }
+        memcpy(node->indices, ids, len * sizeof(size_t));
+    }
+    size_t D = table->cols;
+    if (table->dtype == L001_TENSOR_DTYPE_F64) {
+        for (size_t t = 0; t < len; ++t)
+            memcpy(node->data_f64 + t * D, table->data_f64 + ids[t] * D, D * sizeof(double));
+    } else {
+        for (size_t t = 0; t < len; ++t)
+            memcpy(node->data_f32 + t * D, table->data_f32 + ids[t] * D, D * sizeof(float));
     }
     out->node = node;
     return -1;
@@ -687,13 +840,14 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
             visited = g;
         }
         visited[vis_len++] = cur.node;
-        if (dfs_len + 3 > dfs_cap) {
-            dfs_cap = (dfs_len + 3) * 2;
+        if (dfs_len + 4 > dfs_cap) {
+            dfs_cap = (dfs_len + 4) * 2;
             l001_dfs_frame *g = (l001_dfs_frame *)realloc(dfs, dfs_cap * sizeof(l001_dfs_frame));
             if (!g) { status = L001_TENSOR_ERR_OOM; break; }
             dfs = g;
         }
         dfs[dfs_len++] = (l001_dfs_frame){cur.node, 1};
+        if (cur.node->aux && cur.node->aux->requires_grad) dfs[dfs_len++] = (l001_dfs_frame){cur.node->aux, 0};
         if (cur.node->rhs && cur.node->rhs->requires_grad) dfs[dfs_len++] = (l001_dfs_frame){cur.node->rhs, 0};
         if (cur.node->lhs && cur.node->lhs->requires_grad) dfs[dfs_len++] = (l001_dfs_frame){cur.node->lhs, 0};
     }
@@ -715,6 +869,7 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
             l001_tensor_node *n = topo[idx - 1];
             l001_tensor_node *a = n->lhs;
             l001_tensor_node *b = n->rhs;
+            l001_tensor_node *aux = n->aux;
             if (n->op == L001_TOP_LEAF) continue;
             if (n->dtype == L001_TENSOR_DTYPE_F64) {
                 const double *dout = n->grad_f64;
@@ -783,6 +938,78 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
                             double p = exp(log_p);
                             if (a && a->requires_grad) a->grad_f64[r * C + c] += inv_b * (p * tgt_sum - tgt[c]);
                             if (b && b->requires_grad) b->grad_f64[r * C + c] += -inv_b * log_p;
+                        }
+                    }
+                } else if (n->op == L001_TOP_TRANSPOSE) {
+                    if (a && a->requires_grad) {
+                        size_t R = a->rows, C = a->cols;
+                        for (size_t r = 0; r < R; ++r)
+                            for (size_t c = 0; c < C; ++c)
+                                a->grad_f64[r * C + c] += dout[c * R + r];
+                    }
+                } else if (n->op == L001_TOP_SOFTMAX) {
+                    if (a && a->requires_grad) {
+                        size_t R = n->rows, C = n->cols;
+                        for (size_t r = 0; r < R; ++r) {
+                            const double *p = n->data_f64 + r * C;
+                            const double *dr = dout + r * C;
+                            double dot = 0.0;
+                            for (size_t c = 0; c < C; ++c) dot += dr[c] * p[c];
+                            for (size_t c = 0; c < C; ++c) a->grad_f64[r * C + c] += p[c] * (dr[c] - dot);
+                        }
+                    }
+                } else if (n->op == L001_TOP_GELU) {
+                    if (a && a->requires_grad) {
+                        const double k = 0.79788456080286535588;
+                        const double gc = 0.044715;
+                        for (size_t i = 0; i < n->count; ++i) {
+                            double x = a->data_f64[i];
+                            double x2 = x * x;
+                            double u = k * (x + gc * x2 * x);
+                            double t = tanh(u);
+                            double du = k * (1.0 + 3.0 * gc * x2);
+                            double dy = 0.5 * (1.0 + t) + 0.5 * x * (1.0 - t * t) * du;
+                            a->grad_f64[i] += dout[i] * dy;
+                        }
+                    }
+                } else if (n->op == L001_TOP_LAYER_NORM) {
+                    size_t R = a->rows, C = a->cols;
+                    double eps = n->scalar_arg;
+                    for (size_t r = 0; r < R; ++r) {
+                        const double *row = a->data_f64 + r * C;
+                        const double *dr = dout + r * C;
+                        double mean = 0.0;
+                        for (size_t c = 0; c < C; ++c) mean += row[c];
+                        mean /= (double)C;
+                        double var = 0.0;
+                        for (size_t c = 0; c < C; ++c) { double d = row[c] - mean; var += d * d; }
+                        var /= (double)C;
+                        double inv_std = 1.0 / sqrt(var + eps);
+                        double sum_dxhat = 0.0, sum_dxhat_xhat = 0.0;
+                        for (size_t c = 0; c < C; ++c) {
+                            double xh = (row[c] - mean) * inv_std;
+                            double dxh = dr[c] * b->data_f64[c];
+                            sum_dxhat += dxh;
+                            sum_dxhat_xhat += dxh * xh;
+                            if (b && b->requires_grad) b->grad_f64[c] += dr[c] * xh;
+                            if (aux && aux->requires_grad) aux->grad_f64[c] += dr[c];
+                        }
+                        if (a && a->requires_grad) {
+                            double coeff = inv_std / (double)C;
+                            for (size_t c = 0; c < C; ++c) {
+                                double xh = (row[c] - mean) * inv_std;
+                                double dxh = dr[c] * b->data_f64[c];
+                                a->grad_f64[r * C + c] += coeff * ((double)C * dxh - sum_dxhat - xh * sum_dxhat_xhat);
+                            }
+                        }
+                    }
+                } else if (n->op == L001_TOP_EMBEDDING) {
+                    if (a && a->requires_grad && n->indices) {
+                        size_t T = n->rows, D = n->cols;
+                        for (size_t t = 0; t < T; ++t) {
+                            size_t row_idx = n->indices[t];
+                            for (size_t d = 0; d < D; ++d)
+                                a->grad_f64[row_idx * D + d] += dout[t * D + d];
                         }
                     }
                 }
@@ -856,6 +1083,78 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
                             if (b && b->requires_grad) b->grad_f32[r * C + c] += -inv_b * log_p;
                         }
                     }
+                } else if (n->op == L001_TOP_TRANSPOSE) {
+                    if (a && a->requires_grad) {
+                        size_t R = a->rows, C = a->cols;
+                        for (size_t r = 0; r < R; ++r)
+                            for (size_t c = 0; c < C; ++c)
+                                a->grad_f32[r * C + c] += dout[c * R + r];
+                    }
+                } else if (n->op == L001_TOP_SOFTMAX) {
+                    if (a && a->requires_grad) {
+                        size_t R = n->rows, C = n->cols;
+                        for (size_t r = 0; r < R; ++r) {
+                            const float *p = n->data_f32 + r * C;
+                            const float *dr = dout + r * C;
+                            float dot = 0.0f;
+                            for (size_t c = 0; c < C; ++c) dot += dr[c] * p[c];
+                            for (size_t c = 0; c < C; ++c) a->grad_f32[r * C + c] += p[c] * (dr[c] - dot);
+                        }
+                    }
+                } else if (n->op == L001_TOP_GELU) {
+                    if (a && a->requires_grad) {
+                        const float k = 0.7978845608f;
+                        const float gc = 0.044715f;
+                        for (size_t i = 0; i < n->count; ++i) {
+                            float x = a->data_f32[i];
+                            float x2 = x * x;
+                            float u = k * (x + gc * x2 * x);
+                            float t = tanhf(u);
+                            float du = k * (1.0f + 3.0f * gc * x2);
+                            float dy = 0.5f * (1.0f + t) + 0.5f * x * (1.0f - t * t) * du;
+                            a->grad_f32[i] += dout[i] * dy;
+                        }
+                    }
+                } else if (n->op == L001_TOP_LAYER_NORM) {
+                    size_t R = a->rows, C = a->cols;
+                    float feps = (float)n->scalar_arg;
+                    for (size_t r = 0; r < R; ++r) {
+                        const float *row = a->data_f32 + r * C;
+                        const float *dr = dout + r * C;
+                        float mean = 0.0f;
+                        for (size_t c = 0; c < C; ++c) mean += row[c];
+                        mean /= (float)C;
+                        float var = 0.0f;
+                        for (size_t c = 0; c < C; ++c) { float d = row[c] - mean; var += d * d; }
+                        var /= (float)C;
+                        float inv_std = 1.0f / sqrtf(var + feps);
+                        float sum_dxhat = 0.0f, sum_dxhat_xhat = 0.0f;
+                        for (size_t c = 0; c < C; ++c) {
+                            float xh = (row[c] - mean) * inv_std;
+                            float dxh = dr[c] * b->data_f32[c];
+                            sum_dxhat += dxh;
+                            sum_dxhat_xhat += dxh * xh;
+                            if (b && b->requires_grad) b->grad_f32[c] += dr[c] * xh;
+                            if (aux && aux->requires_grad) aux->grad_f32[c] += dr[c];
+                        }
+                        if (a && a->requires_grad) {
+                            float coeff = inv_std / (float)C;
+                            for (size_t c = 0; c < C; ++c) {
+                                float xh = (row[c] - mean) * inv_std;
+                                float dxh = dr[c] * b->data_f32[c];
+                                a->grad_f32[r * C + c] += coeff * ((float)C * dxh - sum_dxhat - xh * sum_dxhat_xhat);
+                            }
+                        }
+                    }
+                } else if (n->op == L001_TOP_EMBEDDING) {
+                    if (a && a->requires_grad && n->indices) {
+                        size_t T = n->rows, D = n->cols;
+                        for (size_t t = 0; t < T; ++t) {
+                            size_t row_idx = n->indices[t];
+                            for (size_t d = 0; d < D; ++d)
+                                a->grad_f32[row_idx * D + d] += dout[t * D + d];
+                        }
+                    }
                 }
             }
         }
@@ -884,6 +1183,58 @@ static int l001_tensor_sgd_step(l001_tensor *t, double lr) {
         float flr = (float)lr;
         for (size_t i = 0; i < t->node->count; ++i)
             t->node->data_f32[i] -= flr * t->node->grad_f32[i];
+    }
+    return -1;
+}
+
+static int l001_tensor_adamw_step(l001_tensor *p_in, l001_tensor *m_in, l001_tensor *v_in,
+                                  double lr, double beta1, double beta2, double eps,
+                                  double weight_decay, size_t step) {
+    if (!p_in || !m_in || !v_in || !p_in->node || !m_in->node || !v_in->node)
+        return L001_TENSOR_ERR_INVALID_OP;
+    l001_tensor_node *p = p_in->node;
+    l001_tensor_node *mn = m_in->node;
+    l001_tensor_node *vn = v_in->node;
+    if (p->op != L001_TOP_LEAF || !p->requires_grad ||
+        mn->op != L001_TOP_LEAF || vn->op != L001_TOP_LEAF)
+        return L001_TENSOR_ERR_INVALID_OP;
+    if (p == mn || p == vn || mn == vn) return L001_TENSOR_ERR_INVALID_OP;
+    if (p->dtype != mn->dtype || p->dtype != vn->dtype) return L001_TENSOR_ERR_DTYPE_MISMATCH;
+    if (p->rows != mn->rows || p->cols != mn->cols || p->rows != vn->rows || p->cols != vn->cols)
+        return L001_TENSOR_ERR_SHAPE_MISMATCH;
+    if (step == 0 || !isfinite(lr) || lr < 0.0 ||
+        !isfinite(beta1) || beta1 < 0.0 || beta1 >= 1.0 ||
+        !isfinite(beta2) || beta2 < 0.0 || beta2 >= 1.0 ||
+        !isfinite(eps) || eps <= 0.0 ||
+        !isfinite(weight_decay) || weight_decay < 0.0)
+        return L001_TENSOR_ERR_INVALID_OP;
+    double bc1 = 1.0 - pow(beta1, (double)step);
+    double bc2 = 1.0 - pow(beta2, (double)step);
+    if (!(isfinite(bc1) && bc1 > 0.0 && isfinite(bc2) && bc2 > 0.0))
+        return L001_TENSOR_ERR_INVALID_OP;
+    double decay = 1.0 - lr * weight_decay;
+    if (p->dtype == L001_TENSOR_DTYPE_F64) {
+        for (size_t i = 0; i < p->count; ++i) {
+            double g = p->grad_f64 ? p->grad_f64[i] : 0.0;
+            double mi = beta1 * mn->data_f64[i] + (1.0 - beta1) * g;
+            double vi = beta2 * vn->data_f64[i] + (1.0 - beta2) * g * g;
+            mn->data_f64[i] = mi;
+            vn->data_f64[i] = vi;
+            double mhat = mi / bc1;
+            double vhat = vi / bc2;
+            p->data_f64[i] = p->data_f64[i] * decay - lr * (mhat / (sqrt(vhat) + eps));
+        }
+    } else {
+        for (size_t i = 0; i < p->count; ++i) {
+            double g = p->grad_f32 ? (double)p->grad_f32[i] : 0.0;
+            double mi = beta1 * (double)mn->data_f32[i] + (1.0 - beta1) * g;
+            double vi = beta2 * (double)vn->data_f32[i] + (1.0 - beta2) * g * g;
+            mn->data_f32[i] = (float)mi;
+            vn->data_f32[i] = (float)vi;
+            double mhat = mi / bc1;
+            double vhat = vi / bc2;
+            p->data_f32[i] = (float)((double)p->data_f32[i] * decay - lr * (mhat / (sqrt(vhat) + eps)));
+        }
     }
     return -1;
 }

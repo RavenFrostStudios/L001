@@ -1,0 +1,202 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module layers;
+
+pub record Weights {
+    tok_emb: Tensor,
+    pos_emb: Tensor,
+    ln1_g: Tensor,
+    ln1_b: Tensor,
+    wq: Tensor,
+    wk: Tensor,
+    wv: Tensor,
+    wo: Tensor,
+    ln2_g: Tensor,
+    ln2_b: Tensor,
+    w1: Tensor,
+    b1: Tensor,
+    w2: Tensor,
+    b2: Tensor,
+    lnf_g: Tensor,
+    lnf_b: Tensor,
+    w_head: Tensor,
+    b_head: Tensor,
+}
+
+pub fn make_zeros_f64(rows: USize, cols: USize, requires_grad: Bool) -> Result<Tensor, TensorError> {
+    let n: USize = rows * cols;
+    var vals: Array<F64> =[];
+    std.array.reserve(&mut vals, n);
+    for _i in 0 .. n {
+        std.array.push(&mut vals, 0.0);
+    }
+    return std.tensor.from_f64(rows, cols,&vals, requires_grad);
+}
+
+pub fn make_ones_f64(rows: USize, cols: USize, requires_grad: Bool) -> Result<Tensor, TensorError> {
+    let n: USize = rows * cols;
+    var vals: Array<F64> =[];
+    std.array.reserve(&mut vals, n);
+    for _i in 0 .. n {
+        std.array.push(&mut vals, 1.0);
+    }
+    return std.tensor.from_f64(rows, cols,&vals, requires_grad);
+}
+
+pub fn make_init_f64(rows: USize, cols: USize, seed: F64, scale: F64) -> Result<Tensor, TensorError> {
+    let n: USize = rows * cols;
+    var vals: Array<F64> =[];
+    std.array.reserve(&mut vals, n);
+    var state: F64 = seed;
+    for _i in 0 .. n {
+        state = state * 1.618033988749895 + 0.7548776662466927;
+        while state > 1.0 {
+            state = state - 2.0;
+        }
+        while state < - 1.0 {
+            state = state + 2.0;
+        }
+        std.array.push(&mut vals, state * scale);
+    }
+    return std.tensor.from_f64(rows, cols,&vals, true);
+}
+
+pub fn make_causal_mask(seq_len: USize) -> Result<Tensor, TensorError> {
+    var vals: Array<F64> =[];
+    std.array.reserve(&mut vals, seq_len * seq_len);
+    for r in 0 .. seq_len {
+        for c in 0 .. seq_len {
+            if c > r {
+                std.array.push(&mut vals, -1000000000.0);
+            } else {
+                std.array.push(&mut vals, 0.0);
+            }
+        }
+    }
+    return std.tensor.from_f64(seq_len, seq_len,&vals, false);
+}
+
+pub fn init_weights(vocab: USize, seq_len: USize, d_model: USize, d_ff: USize) -> Result<Weights, TensorError> {
+    return Ok(Weights {
+        tok_emb: make_init_f64(vocab, d_model, 0.11, 0.25)?,
+        pos_emb: make_init_f64(seq_len, d_model, 0.23, 0.25)?,
+        ln1_g: make_ones_f64(1, d_model, true)?,
+        ln1_b: make_zeros_f64(1, d_model, true)?,
+        wq: make_init_f64(d_model, d_model, 0.37, 0.25)?,
+        wk: make_init_f64(d_model, d_model, 0.43, 0.25)?,
+        wv: make_init_f64(d_model, d_model, 0.59, 0.25)?,
+        wo: make_init_f64(d_model, d_model, 0.67, 0.25)?,
+        ln2_g: make_ones_f64(1, d_model, true)?,
+        ln2_b: make_zeros_f64(1, d_model, true)?,
+        w1: make_init_f64(d_model, d_ff, 0.71, 0.25)?,
+        b1: make_zeros_f64(1, d_ff, true)?,
+        w2: make_init_f64(d_ff, d_model, 0.83, 0.25)?,
+        b2: make_zeros_f64(1, d_model, true)?,
+        lnf_g: make_ones_f64(1, d_model, true)?,
+        lnf_b: make_zeros_f64(1, d_model, true)?,
+        w_head: make_init_f64(d_model, vocab, 0.97, 0.25)?,
+        b_head: make_zeros_f64(1, vocab, true)?,
+    });
+}
+
+pub fn init_zero_moments(vocab: USize, seq_len: USize, d_model: USize, d_ff: USize) -> Result<Weights, TensorError> {
+    return Ok(Weights {
+        tok_emb: make_zeros_f64(vocab, d_model, false)?,
+        pos_emb: make_zeros_f64(seq_len, d_model, false)?,
+        ln1_g: make_zeros_f64(1, d_model, false)?,
+        ln1_b: make_zeros_f64(1, d_model, false)?,
+        wq: make_zeros_f64(d_model, d_model, false)?,
+        wk: make_zeros_f64(d_model, d_model, false)?,
+        wv: make_zeros_f64(d_model, d_model, false)?,
+        wo: make_zeros_f64(d_model, d_model, false)?,
+        ln2_g: make_zeros_f64(1, d_model, false)?,
+        ln2_b: make_zeros_f64(1, d_model, false)?,
+        w1: make_zeros_f64(d_model, d_ff, false)?,
+        b1: make_zeros_f64(1, d_ff, false)?,
+        w2: make_zeros_f64(d_ff, d_model, false)?,
+        b2: make_zeros_f64(1, d_model, false)?,
+        lnf_g: make_zeros_f64(1, d_model, false)?,
+        lnf_b: make_zeros_f64(1, d_model, false)?,
+        w_head: make_zeros_f64(d_model, vocab, false)?,
+        b_head: make_zeros_f64(1, vocab, false)?,
+    });
+}
+
+pub fn causal_self_attention(x: &Tensor, w: &Weights, causal_mask: &Tensor, inv_sqrt_d: F64,) -> Result<Tensor, TensorError> {
+    let q: Tensor = std.tensor.matmul(x,&w.wq)?;
+    let k: Tensor = std.tensor.matmul(x,&w.wk)?;
+    let v: Tensor = std.tensor.matmul(x,&w.wv)?;
+    let kt: Tensor = std.tensor.transpose(&k)?;
+    let raw_scores: Tensor = std.tensor.matmul(&q,&kt)?;
+    let scaled: Tensor = std.tensor.scale(&raw_scores, inv_sqrt_d)?;
+    let masked: Tensor = std.tensor.add(&scaled, causal_mask)?;
+    let attn: Tensor = std.tensor.softmax(&masked)?;
+    let ctx: Tensor = std.tensor.matmul(&attn,&v)?;
+    return std.tensor.matmul(&ctx,&w.wo);
+}
+
+pub fn forward_logits(w: &Weights, input_ids: &Array<USize>, pos_ids: &Array<USize>, causal_mask: &Tensor, inv_sqrt_d: F64,) -> Result<Tensor, TensorError> {
+    let te: Tensor = std.tensor.embedding(&w.tok_emb, input_ids)?;
+    let pe: Tensor = std.tensor.embedding(&w.pos_emb, pos_ids)?;
+    let x: Tensor = std.tensor.add(&te,&pe)?;
+    let h1: Tensor = std.tensor.layer_norm(&x,&w.ln1_g,&w.ln1_b, 0.00001)?;
+    let attn_out: Tensor = causal_self_attention(&h1, w, causal_mask, inv_sqrt_d)?;
+    let r1: Tensor = std.tensor.add(&x,&attn_out)?;
+    let h2: Tensor = std.tensor.layer_norm(&r1,&w.ln2_g,&w.ln2_b, 0.00001)?;
+    let ff1: Tensor = std.tensor.matmul(&h2,&w.w1)?;
+    let ff1_b: Tensor = std.tensor.add_bias(&ff1,&w.b1)?;
+    let ff_act: Tensor = std.tensor.gelu(&ff1_b)?;
+    let ff2: Tensor = std.tensor.matmul(&ff_act,&w.w2)?;
+    let ff2_b: Tensor = std.tensor.add_bias(&ff2,&w.b2)?;
+    let block_out: Tensor = std.tensor.add(&r1,&ff2_b)?;
+    let norm_out: Tensor = std.tensor.layer_norm(&block_out,&w.lnf_g,&w.lnf_b, 0.00001)?;
+    let head_lin: Tensor = std.tensor.matmul(&norm_out,&w.w_head)?;
+    return std.tensor.add_bias(&head_lin,&w.b_head);
+}
+
+pub fn zero_all_grads(w: &mut Weights) -> Unit {
+    std.tensor.zero_grad(&mut w.tok_emb);
+    std.tensor.zero_grad(&mut w.pos_emb);
+    std.tensor.zero_grad(&mut w.ln1_g);
+    std.tensor.zero_grad(&mut w.ln1_b);
+    std.tensor.zero_grad(&mut w.wq);
+    std.tensor.zero_grad(&mut w.wk);
+    std.tensor.zero_grad(&mut w.wv);
+    std.tensor.zero_grad(&mut w.wo);
+    std.tensor.zero_grad(&mut w.ln2_g);
+    std.tensor.zero_grad(&mut w.ln2_b);
+    std.tensor.zero_grad(&mut w.w1);
+    std.tensor.zero_grad(&mut w.b1);
+    std.tensor.zero_grad(&mut w.w2);
+    std.tensor.zero_grad(&mut w.b2);
+    std.tensor.zero_grad(&mut w.lnf_g);
+    std.tensor.zero_grad(&mut w.lnf_b);
+    std.tensor.zero_grad(&mut w.w_head);
+    std.tensor.zero_grad(&mut w.b_head);
+    return;
+}
+
+pub fn step_param(p: &mut Tensor, m: &mut Tensor, v: &mut Tensor, lr: F64, step: USize,) -> Result<Unit, TensorError> {
+    return std.tensor.adamw_step(p, m, v, lr, 0.9, 0.999, 0.00000001, 0.01, step);
+}
+
+pub fn step_all(w: &mut Weights, m: &mut Weights, v: &mut Weights, lr: F64, step: USize,) -> Result<Unit, TensorError> {
+    step_param(&mut w.tok_emb,&mut m.tok_emb,&mut v.tok_emb, lr, step)?;
+    step_param(&mut w.pos_emb,&mut m.pos_emb,&mut v.pos_emb, lr, step)?;
+    step_param(&mut w.ln1_g,&mut m.ln1_g,&mut v.ln1_g, lr, step)?;
+    step_param(&mut w.ln1_b,&mut m.ln1_b,&mut v.ln1_b, lr, step)?;
+    step_param(&mut w.wq,&mut m.wq,&mut v.wq, lr, step)?;
+    step_param(&mut w.wk,&mut m.wk,&mut v.wk, lr, step)?;
+    step_param(&mut w.wv,&mut m.wv,&mut v.wv, lr, step)?;
+    step_param(&mut w.wo,&mut m.wo,&mut v.wo, lr, step)?;
+    step_param(&mut w.ln2_g,&mut m.ln2_g,&mut v.ln2_g, lr, step)?;
+    step_param(&mut w.ln2_b,&mut m.ln2_b,&mut v.ln2_b, lr, step)?;
+    step_param(&mut w.w1,&mut m.w1,&mut v.w1, lr, step)?;
+    step_param(&mut w.b1,&mut m.b1,&mut v.b1, lr, step)?;
+    step_param(&mut w.w2,&mut m.w2,&mut v.w2, lr, step)?;
+    step_param(&mut w.b2,&mut m.b2,&mut v.b2, lr, step)?;
+    step_param(&mut w.lnf_g,&mut m.lnf_g,&mut v.lnf_g, lr, step)?;
+    step_param(&mut w.lnf_b,&mut m.lnf_b,&mut v.lnf_b, lr, step)?;
+    step_param(&mut w.w_head,&mut m.w_head,&mut v.w_head, lr, step)?;
+    return step_param(&mut w.b_head,&mut m.b_head,&mut v.b_head, lr, step);
+}

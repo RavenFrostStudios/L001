@@ -1,0 +1,311 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module ops_and_grad;
+
+fn print_f64_row(prefix: &Text, values: &Array<F64>) -> Unit !{ io }
+{
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0 .. n {
+        if i > 0 {
+            line = std.text.concat(&line,&",");
+        }
+        let s: Text = std.num.format_f64(values[i]);
+        line = std.text.concat(&line,&s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn print_f32_row(prefix: &Text, values: &Array<F32>) -> Unit !{ io }
+{
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0 .. n {
+        if i > 0 {
+            line = std.text.concat(&line,&",");
+        }
+        let s: Text = std.num.format_f32(values[i]);
+        line = std.text.concat(&line,&s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn expect_err_tensor(res: Result<Tensor, TensorError>, expected: TensorError) -> Bool {
+    return match move res {
+        Ok(_t) => false,
+        Err(e) => match e {
+            TensorError.ShapeMismatch => match expected {
+                TensorError.ShapeMismatch => true,
+                _ => false,
+            },
+            TensorError.DtypeMismatch => match expected {
+                TensorError.DtypeMismatch => true,
+                _ => false,
+            },
+            TensorError.InvalidShape => match expected {
+                TensorError.InvalidShape => true,
+                _ => false,
+            },
+            TensorError.InvalidOperation => match expected {
+                TensorError.InvalidOperation => true,
+                _ => false,
+            },
+            TensorError.OutOfMemory => match expected {
+                TensorError.OutOfMemory => true,
+                _ => false,
+            },
+            TensorError.NoGradient => match expected {
+                TensorError.NoGradient => true,
+                _ => false,
+            },
+        },
+    };
+}
+
+fn expect_err_unit(res: Result<Unit, TensorError>, expected: TensorError) -> Bool {
+    return match move res {
+        Ok(_u) => false,
+        Err(e) => match e {
+            TensorError.ShapeMismatch => match expected {
+                TensorError.ShapeMismatch => true,
+                _ => false,
+            },
+            TensorError.DtypeMismatch => match expected {
+                TensorError.DtypeMismatch => true,
+                _ => false,
+            },
+            TensorError.InvalidShape => match expected {
+                TensorError.InvalidShape => true,
+                _ => false,
+            },
+            TensorError.InvalidOperation => match expected {
+                TensorError.InvalidOperation => true,
+                _ => false,
+            },
+            TensorError.OutOfMemory => match expected {
+                TensorError.OutOfMemory => true,
+                _ => false,
+            },
+            TensorError.NoGradient => match expected {
+                TensorError.NoGradient => true,
+                _ => false,
+            },
+        },
+    };
+}
+
+fn check_errors() -> Result<I32, TensorError> {
+    let table: Tensor = std.tensor.from_f64(2, 3,&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], true)?;
+    let empty_ids: Array<USize> =[];
+    if!expect_err_tensor(std.tensor.embedding(&table,&empty_ids), TensorError.InvalidShape) {
+        return Ok(1);
+    }
+    let oob_ids: Array<USize> =[0, 2];
+    if!expect_err_tensor(std.tensor.embedding(&table,&oob_ids), TensorError.InvalidShape) {
+        return Ok(2);
+    }
+    let g_ok: Tensor = std.tensor.from_f64(1, 3,&[1.0, 1.0, 1.0], true)?;
+    let b_ok: Tensor = std.tensor.from_f64(1, 3,&[0.0, 0.0, 0.0], true)?;
+    let g_bad: Tensor = std.tensor.from_f64(1, 2,&[1.0, 1.0], true)?;
+    let g_f32: Tensor = std.tensor.from_f32(1, 3,&[1.0, 1.0, 1.0], true)?;
+    if!expect_err_tensor(std.tensor.layer_norm(&table,&g_ok,&b_ok, 0.0), TensorError.InvalidOperation) {
+        return Ok(3);
+    }
+    if!expect_err_tensor(std.tensor.layer_norm(&table,&g_ok,&b_ok, -1.0), TensorError.InvalidOperation) {
+        return Ok(4);
+    }
+    if!expect_err_tensor(std.tensor.layer_norm(&table,&g_bad,&b_ok, 0.00001), TensorError.ShapeMismatch) {
+        return Ok(5);
+    }
+    if!expect_err_tensor(std.tensor.layer_norm(&table,&g_f32,&b_ok, 0.00001), TensorError.DtypeMismatch) {
+        return Ok(6);
+    }
+    var p: Tensor = std.tensor.from_f64(1, 3,&[1.0, 2.0, 3.0], true)?;
+    var m_ok: Tensor = std.tensor.from_f64(1, 3,&[0.0, 0.0, 0.0], false)?;
+    var v_ok: Tensor = std.tensor.from_f64(1, 3,&[0.0, 0.0, 0.0], false)?;
+    var m_bad: Tensor = std.tensor.from_f64(1, 2,&[0.0, 0.0], false)?;
+    var m_f32: Tensor = std.tensor.from_f32(1, 3,&[0.0, 0.0, 0.0], false)?;
+    var non_leaf: Tensor = std.tensor.gelu(&p)?;
+    if!expect_err_unit(std.tensor.adamw_step(&mut p,&mut m_ok,&mut v_ok, 0.01, 0.9, 0.999, 0.00000001, 0.01, 0), TensorError.InvalidOperation) {
+        return Ok(7);
+    }
+    if!expect_err_unit(std.tensor.adamw_step(&mut p,&mut m_bad,&mut v_ok, 0.01, 0.9, 0.999, 0.00000001, 0.01, 1), TensorError.ShapeMismatch) {
+        return Ok(8);
+    }
+    if!expect_err_unit(std.tensor.adamw_step(&mut p,&mut m_f32,&mut v_ok, 0.01, 0.9, 0.999, 0.00000001, 0.01, 1), TensorError.DtypeMismatch) {
+        return Ok(9);
+    }
+    if!expect_err_unit(std.tensor.adamw_step(&mut non_leaf,&mut m_ok,&mut v_ok, 0.01, 0.9, 0.999, 0.00000001, 0.01, 1), TensorError.InvalidOperation) {
+        return Ok(10);
+    }
+    return Ok(0);
+}
+
+fn run_f64_autodiff() -> Result<Unit, TensorError> !{ io }
+{
+    let ids: Array<USize> =[2, 0, 2, 1];
+    let emb: Tensor = std.tensor.from_f64(4, 4,&[0.25, -0.40, 0.65, -0.15, -0.30, 0.55, -0.20, 0.45, 0.70, -0.10, -0.50, 0.35, -0.60, 0.20, 0.40, -0.35,], true,)?;
+    let gamma: Tensor = std.tensor.from_f64(1, 4,&[1.10, 0.85, 1.25, 0.95], true)?;
+    let beta: Tensor = std.tensor.from_f64(1, 4,&[0.05, -0.10, 0.15, -0.05], true)?;
+    let wq: Tensor = std.tensor.from_f64(4, 4,&[0.30, -0.20, 0.15, 0.40, -0.25, 0.35, -0.10, 0.20, 0.10, 0.45, -0.30, -0.15, -0.40, 0.15, 0.25, 0.30,], true,)?;
+    let wk: Tensor = std.tensor.from_f64(4, 4,&[-0.15, 0.40, -0.25, 0.20, 0.35, -0.10, 0.30, -0.20, 0.25, -0.35, 0.15, 0.45, -0.20, 0.25, 0.40, -0.30,], true,)?;
+    let wv: Tensor = std.tensor.from_f64(4, 4,&[0.40, 0.10, -0.30, 0.25, -0.15, 0.30, 0.20, -0.40, 0.20, -0.25, 0.45, 0.15, 0.30, -0.20, -0.10, 0.35,], true,)?;
+    let wff: Tensor = std.tensor.from_f64(4, 3,&[0.35, -0.20, 0.45, -0.30, 0.40, -0.15, 0.25, 0.15, -0.35, -0.10, -0.45, 0.30,], true,)?;
+    let bff: Tensor = std.tensor.from_f64(1, 3,&[0.10, -0.15, 0.20], true)?;
+    let targets: Tensor = std.tensor.from_f64(4, 3,&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0,], false,)?;
+    let x0: Tensor = std.tensor.embedding(&emb,&ids)?;
+    let xn: Tensor = std.tensor.layer_norm(&x0,&gamma,&beta, 0.00001)?;
+    let q: Tensor = std.tensor.matmul(&xn,&wq)?;
+    let k: Tensor = std.tensor.matmul(&xn,&wk)?;
+    let v: Tensor = std.tensor.matmul(&xn,&wv)?;
+    let kt: Tensor = std.tensor.transpose(&k)?;
+    let scores_raw: Tensor = std.tensor.matmul(&q,&kt)?;
+    let scores: Tensor = std.tensor.scale(&scores_raw, 0.5)?;
+    let probs: Tensor = std.tensor.softmax(&scores)?;
+    let ctx: Tensor = std.tensor.matmul(&probs,&v)?;
+    let res: Tensor = std.tensor.add(&x0,&ctx)?;
+    let ff_lin: Tensor = std.tensor.matmul(&res,&wff)?;
+    let ff_bias: Tensor = std.tensor.add_bias(&ff_lin,&bff)?;
+    let logits: Tensor = std.tensor.gelu(&ff_bias)?;
+    var loss: Tensor = std.tensor.softmax_ce_loss(&logits,&targets)?;
+    std.tensor.backward(&mut loss)?;
+    let loss_val: Array<F64> = std.tensor.to_f64(&loss)?;
+    let g_emb: Array<F64> = std.tensor.grad_f64(&emb)?;
+    let g_gamma: Array<F64> = std.tensor.grad_f64(&gamma)?;
+    let g_beta: Array<F64> = std.tensor.grad_f64(&beta)?;
+    let g_wq: Array<F64> = std.tensor.grad_f64(&wq)?;
+    let g_wk: Array<F64> = std.tensor.grad_f64(&wk)?;
+    let g_wv: Array<F64> = std.tensor.grad_f64(&wv)?;
+    let g_wff: Array<F64> = std.tensor.grad_f64(&wff)?;
+    let g_bff: Array<F64> = std.tensor.grad_f64(&bff)?;
+    print_f64_row(&"F64_LOSS=",&loss_val);
+    print_f64_row(&"F64_G_EMB=",&g_emb);
+    print_f64_row(&"F64_G_GAMMA=",&g_gamma);
+    print_f64_row(&"F64_G_BETA=",&g_beta);
+    print_f64_row(&"F64_G_WQ=",&g_wq);
+    print_f64_row(&"F64_G_WK=",&g_wk);
+    print_f64_row(&"F64_G_WV=",&g_wv);
+    print_f64_row(&"F64_G_WFF=",&g_wff);
+    print_f64_row(&"F64_G_BFF=",&g_bff);
+    return Ok(());
+}
+
+fn run_f32_autodiff() -> Result<Unit, TensorError> !{ io }
+{
+    let ids: Array<USize> =[2, 0, 2, 1];
+    let emb: Tensor = std.tensor.from_f32(4, 4,&[0.25, -0.40, 0.65, -0.15, -0.30, 0.55, -0.20, 0.45, 0.70, -0.10, -0.50, 0.35, -0.60, 0.20, 0.40, -0.35,], true,)?;
+    let gamma: Tensor = std.tensor.from_f32(1, 4,&[1.10, 0.85, 1.25, 0.95], true)?;
+    let beta: Tensor = std.tensor.from_f32(1, 4,&[0.05, -0.10, 0.15, -0.05], true)?;
+    let wq: Tensor = std.tensor.from_f32(4, 4,&[0.30, -0.20, 0.15, 0.40, -0.25, 0.35, -0.10, 0.20, 0.10, 0.45, -0.30, -0.15, -0.40, 0.15, 0.25, 0.30,], true,)?;
+    let wk: Tensor = std.tensor.from_f32(4, 4,&[-0.15, 0.40, -0.25, 0.20, 0.35, -0.10, 0.30, -0.20, 0.25, -0.35, 0.15, 0.45, -0.20, 0.25, 0.40, -0.30,], true,)?;
+    let wv: Tensor = std.tensor.from_f32(4, 4,&[0.40, 0.10, -0.30, 0.25, -0.15, 0.30, 0.20, -0.40, 0.20, -0.25, 0.45, 0.15, 0.30, -0.20, -0.10, 0.35,], true,)?;
+    let wff: Tensor = std.tensor.from_f32(4, 3,&[0.35, -0.20, 0.45, -0.30, 0.40, -0.15, 0.25, 0.15, -0.35, -0.10, -0.45, 0.30,], true,)?;
+    let bff: Tensor = std.tensor.from_f32(1, 3,&[0.10, -0.15, 0.20], true)?;
+    let targets: Tensor = std.tensor.from_f32(4, 3,&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0,], false,)?;
+    let x0: Tensor = std.tensor.embedding(&emb,&ids)?;
+    let xn: Tensor = std.tensor.layer_norm(&x0,&gamma,&beta, 0.00001)?;
+    let q: Tensor = std.tensor.matmul(&xn,&wq)?;
+    let k: Tensor = std.tensor.matmul(&xn,&wk)?;
+    let v: Tensor = std.tensor.matmul(&xn,&wv)?;
+    let kt: Tensor = std.tensor.transpose(&k)?;
+    let scores_raw: Tensor = std.tensor.matmul(&q,&kt)?;
+    let scores: Tensor = std.tensor.scale(&scores_raw, 0.5)?;
+    let probs: Tensor = std.tensor.softmax(&scores)?;
+    let ctx: Tensor = std.tensor.matmul(&probs,&v)?;
+    let res: Tensor = std.tensor.add(&x0,&ctx)?;
+    let ff_lin: Tensor = std.tensor.matmul(&res,&wff)?;
+    let ff_bias: Tensor = std.tensor.add_bias(&ff_lin,&bff)?;
+    let logits: Tensor = std.tensor.gelu(&ff_bias)?;
+    var loss: Tensor = std.tensor.softmax_ce_loss(&logits,&targets)?;
+    std.tensor.backward(&mut loss)?;
+    let loss_val: Array<F32> = std.tensor.to_f32(&loss)?;
+    let g_emb: Array<F32> = std.tensor.grad_f32(&emb)?;
+    let g_gamma: Array<F32> = std.tensor.grad_f32(&gamma)?;
+    let g_beta: Array<F32> = std.tensor.grad_f32(&beta)?;
+    let g_wq: Array<F32> = std.tensor.grad_f32(&wq)?;
+    let g_wk: Array<F32> = std.tensor.grad_f32(&wk)?;
+    let g_wv: Array<F32> = std.tensor.grad_f32(&wv)?;
+    let g_wff: Array<F32> = std.tensor.grad_f32(&wff)?;
+    let g_bff: Array<F32> = std.tensor.grad_f32(&bff)?;
+    print_f32_row(&"F32_LOSS=",&loss_val);
+    print_f32_row(&"F32_G_EMB=",&g_emb);
+    print_f32_row(&"F32_G_GAMMA=",&g_gamma);
+    print_f32_row(&"F32_G_BETA=",&g_beta);
+    print_f32_row(&"F32_G_WQ=",&g_wq);
+    print_f32_row(&"F32_G_WK=",&g_wk);
+    print_f32_row(&"F32_G_WV=",&g_wv);
+    print_f32_row(&"F32_G_WFF=",&g_wff);
+    print_f32_row(&"F32_G_BFF=",&g_bff);
+    return Ok(());
+}
+
+fn run_adamw_trajectory() -> Result<Unit, TensorError> !{ io }
+{
+    var p64: Tensor = std.tensor.from_f64(1, 3,&[1.5, -2.0, 0.5], true)?;
+    var m64: Tensor = std.tensor.from_f64(1, 3,&[0.0, 0.0, 0.0], false)?;
+    var v64: Tensor = std.tensor.from_f64(1, 3,&[0.0, 0.0, 0.0], false)?;
+    let t64: Tensor = std.tensor.from_f64(1, 3,&[0.25, 0.5, -1.0], false)?;
+    let s_start: USize = 1;
+    let s_end: USize = 4;
+    for s in s_start .. s_end {
+        std.tensor.zero_grad(&mut p64);
+        var loss: Tensor = std.tensor.mse_loss(&p64,&t64)?;
+        std.tensor.backward(&mut loss)?;
+        std.tensor.adamw_step(&mut p64,&mut m64,&mut v64, 0.05, 0.9, 0.999, 0.00000001, 0.01, s)?;
+    }
+    let p64_out: Array<F64> = std.tensor.to_f64(&p64)?;
+    let m64_out: Array<F64> = std.tensor.to_f64(&m64)?;
+    let v64_out: Array<F64> = std.tensor.to_f64(&v64)?;
+    print_f64_row(&"ADAMW_F64_P=",&p64_out);
+    print_f64_row(&"ADAMW_F64_M=",&m64_out);
+    print_f64_row(&"ADAMW_F64_V=",&v64_out);
+    var p32: Tensor = std.tensor.from_f32(1, 3,&[1.5, -2.0, 0.5], true)?;
+    var m32: Tensor = std.tensor.from_f32(1, 3,&[0.0, 0.0, 0.0], false)?;
+    var v32: Tensor = std.tensor.from_f32(1, 3,&[0.0, 0.0, 0.0], false)?;
+    let t32: Tensor = std.tensor.from_f32(1, 3,&[0.25, 0.5, -1.0], false)?;
+    for s in s_start .. s_end {
+        std.tensor.zero_grad(&mut p32);
+        var loss: Tensor = std.tensor.mse_loss(&p32,&t32)?;
+        std.tensor.backward(&mut loss)?;
+        std.tensor.adamw_step(&mut p32,&mut m32,&mut v32, 0.05, 0.9, 0.999, 0.00000001, 0.01, s)?;
+    }
+    let p32_out: Array<F32> = std.tensor.to_f32(&p32)?;
+    let m32_out: Array<F32> = std.tensor.to_f32(&m32)?;
+    let v32_out: Array<F32> = std.tensor.to_f32(&v32)?;
+    print_f32_row(&"ADAMW_F32_P=",&p32_out);
+    print_f32_row(&"ADAMW_F32_M=",&m32_out);
+    print_f32_row(&"ADAMW_F32_V=",&v32_out);
+    return Ok(());
+}
+
+fn main() -> I32 !{ io }
+{
+    let err_rc: I32 = match check_errors() {
+        Ok(code) => code,
+        Err(_e) => 99,
+    };
+    if err_rc != 0 {
+        return err_rc;
+    }
+    let f64_rc: I32 = match run_f64_autodiff() {
+        Ok(_u) => 0,
+        Err(_e) => 91,
+    };
+    if f64_rc != 0 {
+        return f64_rc;
+    }
+    let f32_rc: I32 = match run_f32_autodiff() {
+        Ok(_u) => 0,
+        Err(_e) => 92,
+    };
+    if f32_rc != 0 {
+        return f32_rc;
+    }
+    let adam_rc: I32 = match run_adamw_trajectory() {
+        Ok(_u) => 0,
+        Err(_e) => 93,
+    };
+    return adam_rc;
+}

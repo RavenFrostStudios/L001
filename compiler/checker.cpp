@@ -1999,14 +1999,16 @@ private:
                 if (op == "from_f64" || op == "from_f32" || op == "add" || op == "sub" ||
                     op == "mul" || op == "matmul" || op == "add_bias" || op == "scale" ||
                     op == "tanh" || op == "relu" || op == "sum" || op == "mean" ||
-                    op == "mse_loss" || op == "softmax_ce_loss")
+                    op == "mse_loss" || op == "softmax_ce_loss" || op == "transpose" ||
+                    op == "softmax" || op == "gelu" || op == "layer_norm" || op == "embedding")
                     return Type("Result<Tensor,TensorError>", true);
                 if (op == "to_f64" || op == "grad_f64") return Type("Result<Array<F64>,TensorError>", true);
                 if (op == "to_f32" || op == "grad_f32") return Type("Result<Array<F32>,TensorError>", true);
                 if (op == "item_f64") return Type("Result<F64,TensorError>", true);
                 if (op == "item_f32") return Type("Result<F32,TensorError>", true);
                 if (op == "argmax_row") return Type("Result<USize,TensorError>", true);
-                if (op == "backward" || op == "sgd_step") return Type("Result<Unit,TensorError>", true);
+                if (op == "backward" || op == "sgd_step" || op == "adamw_step")
+                    return Type("Result<Unit,TensorError>", true);
                 if (op == "zero_grad") return Type::Unit;
                 if (op == "rows" || op == "cols") return Type::USize;
                 if (op == "is_f64") return Type::Bool;
@@ -2631,11 +2633,15 @@ private:
                 bool ctor_f32 = op == "from_f32";
                 bool binary = op == "add" || op == "sub" || op == "mul" || op == "matmul" ||
                               op == "add_bias" || op == "mse_loss" || op == "softmax_ce_loss";
-                bool unary = op == "tanh" || op == "relu" || op == "sum" || op == "mean";
+                bool unary = op == "tanh" || op == "relu" || op == "sum" || op == "mean" ||
+                             op == "transpose" || op == "softmax" || op == "gelu";
                 bool scale_op = op == "scale";
+                bool layer_norm_op = op == "layer_norm";
+                bool embedding_op = op == "embedding";
                 bool backward_op = op == "backward";
                 bool zero_grad_op = op == "zero_grad";
                 bool sgd_op = op == "sgd_step";
+                bool adamw_op = op == "adamw_step";
                 bool meta_usize = op == "rows" || op == "cols";
                 bool meta_bool = op == "is_f64";
                 bool extract_f64 = op == "to_f64" || op == "grad_f64";
@@ -2644,12 +2650,13 @@ private:
                 bool item_f32 = op == "item_f32";
                 bool argmax_op = op == "argmax_row";
                 if (!ctor_f64 && !ctor_f32 && !binary && !unary && !scale_op &&
-                    !backward_op && !zero_grad_op && !sgd_op && !meta_usize &&
-                    !meta_bool && !extract_f64 && !extract_f32 && !item_f64 &&
-                    !item_f32 && !argmax_op)
+                    !layer_norm_op && !embedding_op && !backward_op && !zero_grad_op &&
+                    !sgd_op && !adamw_op && !meta_usize && !meta_bool && !extract_f64 &&
+                    !extract_f32 && !item_f64 && !item_f32 && !argmax_op)
                     throw Diagnostic(expr.span, "unknown tensor intrinsic '" + expr.value + "'");
-                size_t arity = (ctor_f64 || ctor_f32) ? 4U :
-                               (binary || scale_op || sgd_op || argmax_op) ? 2U : 1U;
+                size_t arity = adamw_op ? 9U :
+                               (ctor_f64 || ctor_f32 || layer_norm_op) ? 4U :
+                               (binary || scale_op || embedding_op || sgd_op || argmax_op) ? 2U : 1U;
                 if (expr.args.size() != arity)
                     throw Diagnostic(expr.span, "tensor intrinsic argument count mismatch");
                 if (ctor_f64 || ctor_f32) {
@@ -2664,11 +2671,29 @@ private:
                 } else if (scale_op) {
                     expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
                     expression(*expr.args[1], Type(Type::F64), locals, owner);
+                } else if (layer_norm_op) {
+                    expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
+                    expression(*expr.args[1], borrow_type(tensor_t, false), locals, owner);
+                    expression(*expr.args[2], borrow_type(tensor_t, false), locals, owner);
+                    expression(*expr.args[3], Type(Type::F64), locals, owner);
+                } else if (embedding_op) {
+                    expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
+                    expression(*expr.args[1], borrow_type(array_of(Type(Type::USize)), false), locals, owner);
                 } else if (backward_op || zero_grad_op) {
                     expression(*expr.args[0], borrow_type(tensor_t, true), locals, owner);
                 } else if (sgd_op) {
                     expression(*expr.args[0], borrow_type(tensor_t, true), locals, owner);
                     expression(*expr.args[1], Type(Type::F64), locals, owner);
+                } else if (adamw_op) {
+                    expression(*expr.args[0], borrow_type(tensor_t, true), locals, owner);
+                    expression(*expr.args[1], borrow_type(tensor_t, true), locals, owner);
+                    expression(*expr.args[2], borrow_type(tensor_t, true), locals, owner);
+                    expression(*expr.args[3], Type(Type::F64), locals, owner);
+                    expression(*expr.args[4], Type(Type::F64), locals, owner);
+                    expression(*expr.args[5], Type(Type::F64), locals, owner);
+                    expression(*expr.args[6], Type(Type::F64), locals, owner);
+                    expression(*expr.args[7], Type(Type::F64), locals, owner);
+                    expression(*expr.args[8], Type(Type::USize), locals, owner);
                 } else if (argmax_op) {
                     expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
                     expression(*expr.args[1], Type(Type::USize), locals, owner);
@@ -2676,14 +2701,14 @@ private:
                     expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
                 }
                 Type result =
-                    (ctor_f64 || ctor_f32 || binary || unary || scale_op) ?
+                    (ctor_f64 || ctor_f32 || binary || unary || scale_op || layer_norm_op || embedding_op) ?
                         Type("Result<Tensor,TensorError>", true) :
                     extract_f64 ? Type("Result<Array<F64>,TensorError>", true) :
                     extract_f32 ? Type("Result<Array<F32>,TensorError>", true) :
                     item_f64 ? Type("Result<F64,TensorError>", true) :
                     item_f32 ? Type("Result<F32,TensorError>", true) :
                     argmax_op ? Type("Result<USize,TensorError>", true) :
-                    (backward_op || sgd_op) ? Type("Result<Unit,TensorError>", true) :
+                    (backward_op || sgd_op || adamw_op) ? Type("Result<Unit,TensorError>", true) :
                     zero_grad_op ? Type(Type::Unit) :
                     meta_usize ? Type(Type::USize) : Type(Type::Bool);
                 require_expected(result, expected, expr.span);
