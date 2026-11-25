@@ -135,12 +135,34 @@ pub fn causal_self_attention(x: &Tensor, w: &Weights, causal_mask: &Tensor, inv_
     return std.tensor.matmul(&ctx,&w.wo);
 }
 
-pub fn forward_logits(w: &Weights, input_ids: &Array<USize>, pos_ids: &Array<USize>, causal_mask: &Tensor, inv_sqrt_d: F64,) -> Result<Tensor, TensorError> {
+fn single_head_attention(q_all: &Tensor, k_all: &Tensor, v_all: &Tensor, start_col: USize, head_dim: USize, causal_mask: &Tensor, inv_sqrt_head: F64,) -> Result<Tensor, TensorError> {
+    let q: Tensor = std.tensor.slice_cols(q_all, start_col, head_dim)?;
+    let k: Tensor = std.tensor.slice_cols(k_all, start_col, head_dim)?;
+    let v: Tensor = std.tensor.slice_cols(v_all, start_col, head_dim)?;
+    let kt: Tensor = std.tensor.transpose(&k)?;
+    let raw_scores: Tensor = std.tensor.matmul(&q,&kt)?;
+    let scaled: Tensor = std.tensor.scale(&raw_scores, inv_sqrt_head)?;
+    let masked: Tensor = std.tensor.add(&scaled, causal_mask)?;
+    let attn: Tensor = std.tensor.softmax(&masked)?;
+    return std.tensor.matmul(&attn,&v);
+}
+
+pub fn multi_head_causal_attention(x: &Tensor, w: &Weights, causal_mask: &Tensor, inv_sqrt_head: F64,) -> Result<Tensor, TensorError> {
+    let q_all: Tensor = std.tensor.matmul(x,&w.wq)?;
+    let k_all: Tensor = std.tensor.matmul(x,&w.wk)?;
+    let v_all: Tensor = std.tensor.matmul(x,&w.wv)?;
+    let h0: Tensor = single_head_attention(&q_all,&k_all,&v_all, 0, 4, causal_mask, inv_sqrt_head)?;
+    let h1: Tensor = single_head_attention(&q_all,&k_all,&v_all, 4, 4, causal_mask, inv_sqrt_head)?;
+    let merged: Tensor = std.tensor.concat_cols(&h0,&h1)?;
+    return std.tensor.matmul(&merged,&w.wo);
+}
+
+pub fn forward_logits(w: &Weights, input_ids: &Array<USize>, pos_ids: &Array<USize>, causal_mask: &Tensor, inv_sqrt_head: F64,) -> Result<Tensor, TensorError> {
     let te: Tensor = std.tensor.embedding(&w.tok_emb, input_ids)?;
     let pe: Tensor = std.tensor.embedding(&w.pos_emb, pos_ids)?;
     let x: Tensor = std.tensor.add(&te,&pe)?;
     let h1: Tensor = std.tensor.layer_norm(&x,&w.ln1_g,&w.ln1_b, 0.00001)?;
-    let attn_out: Tensor = causal_self_attention(&h1, w, causal_mask, inv_sqrt_d)?;
+    let attn_out: Tensor = multi_head_causal_attention(&h1, w, causal_mask, inv_sqrt_head)?;
     let r1: Tensor = std.tensor.add(&x,&attn_out)?;
     let h2: Tensor = std.tensor.layer_norm(&r1,&w.ln2_g,&w.ln2_b, 0.00001)?;
     let ff1: Tensor = std.tensor.matmul(&h2,&w.w1)?;

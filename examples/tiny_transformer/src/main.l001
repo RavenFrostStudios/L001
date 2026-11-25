@@ -4,6 +4,36 @@ module main;
 
 import layers;
 
+import ckpt;
+
+fn map_tensor(res: Result<Tensor, TensorError>, msg: &Text) -> Result<Tensor, Text> {
+    return match move res {
+        Ok(t) => Ok(move t),
+        Err(_e) => Err(std.text.clone(msg)),
+    };
+}
+
+fn map_weights(res: Result<layers.Weights, TensorError>, msg: &Text) -> Result<layers.Weights, Text> {
+    return match move res {
+        Ok(w) => Ok(move w),
+        Err(_e) => Err(std.text.clone(msg)),
+    };
+}
+
+fn map_unit(res: Result<Unit, TensorError>, msg: &Text) -> Result<Unit, Text> {
+    return match res {
+        Ok(_u) => Ok(()),
+        Err(_e) => Err(std.text.clone(msg)),
+    };
+}
+
+fn map_f64(res: Result<F64, TensorError>, msg: &Text) -> Result<F64, Text> {
+    return match res {
+        Ok(x) => Ok(x),
+        Err(_e) => Err(std.text.clone(msg)),
+    };
+}
+
 fn make_one_hot(targets: &Array<USize>, vocab: USize) -> Result<Tensor, TensorError> {
     let tlen: USize = std.array.len(targets);
     var vals: Array<F64> =[];
@@ -21,60 +51,34 @@ fn make_one_hot(targets: &Array<USize>, vocab: USize) -> Result<Tensor, TensorEr
     return std.tensor.from_f64(tlen, vocab,&vals, false);
 }
 
-fn run_transformer() -> Result<I32, TensorError> !{ io }
+fn resolve_ckpt_path(raw: &Text) -> Text !{ io }
 {
-    let vocab: USize = 8;
-    let seq_len: USize = 6;
-    let d_model: USize = 8;
-    let d_ff: USize = 16;
-    let inv_sqrt_d: F64 = 0.35355339059327373;
-    let lr: F64 = 0.04;
-    // Context-dependent next-token sequence (token 1 maps to 2 at pos 0 and 4 at pos 2).
-    let input_ids: Array<USize> =[1, 2, 1, 4, 5, 6];
-    let pos_ids: Array<USize> =[0, 1, 2, 3, 4, 5];
-    let target_ids: Array<USize> =[2, 3, 4, 5, 6, 7];
-    let targets: Tensor = make_one_hot(&target_ids, vocab)?;
-    let causal_mask: Tensor = layers.make_causal_mask(seq_len)?;
-    var w: layers.Weights = layers.init_weights(vocab, seq_len, d_model, d_ff)?;
-    var m: layers.Weights = layers.init_zero_moments(vocab, seq_len, d_model, d_ff)?;
-    var v: layers.Weights = layers.init_zero_moments(vocab, seq_len, d_model, d_ff)?;
-    var init_loss: F64 = 0.0;
-    var final_loss: F64 = 0.0;
-    let step_start: USize = 1;
-    let step_end: USize = 61;
-    for step in step_start .. step_end {
-        layers.zero_all_grads(&mut w);
-        let logits: Tensor = layers.forward_logits(&w,&input_ids,&pos_ids,&causal_mask, inv_sqrt_d)?;
-        var loss: Tensor = std.tensor.softmax_ce_loss(&logits,&targets)?;
-        let loss_v: F64 = std.tensor.item_f64(&loss)?;
-        if step == 1 {
-            init_loss = loss_v;
-        }
-        final_loss = loss_v;
-        std.tensor.backward(&mut loss)?;
-        layers.step_all(&mut w,&mut m,&mut v, lr, step)?;
+    if std.path.is_absolute(raw) {
+        return std.text.clone(raw);
     }
-    let logits: Tensor = layers.forward_logits(&w,&input_ids,&pos_ids,&causal_mask, inv_sqrt_d)?;
+    let dir_opt: Option<Text> = std.env.get(&"L001_CKPT_DIR");
+    return match move dir_opt {
+        Some(dir) => std.path.join(&dir, raw),
+        None => std.text.clone(raw),
+    };
+}
+
+fn print_eval(logits: &Tensor, target_ids: &Array<USize>, seq_len: USize) -> Result<Unit, TensorError> !{ io }
+{
     var correct: USize = 0;
     for r in 0 .. seq_len {
-        let pred: USize = std.tensor.argmax_row(&logits, r)?;
+        let pred: USize = std.tensor.argmax_row(logits, r)?;
         if pred == target_ids[r] {
             correct = correct + 1;
         }
     }
-    let il_s: Text = std.num.format_f64(init_loss);
-    let fl_s: Text = std.num.format_f64(final_loss);
     let cor_s: Text = std.num.format_usize(correct);
     let tot_s: Text = std.num.format_usize(seq_len);
-    let l1: Text = std.text.concat(&"INIT_LOSS=",&il_s);
-    let l2: Text = std.text.concat(&"FINAL_LOSS=",&fl_s);
     let l3: Text = std.text.concat(&"CORRECT=",&cor_s);
     let l4: Text = std.text.concat(&"TOTAL=",&tot_s);
-    std.console.print_text(&l1);
-    std.console.print_text(&l2);
     std.console.print_text(&l3);
     std.console.print_text(&l4);
-    let vals: Array<F64> = std.tensor.to_f64(&logits)?;
+    let vals: Array<F64> = std.tensor.to_f64(logits)?;
     var l5: Text = std.text.clone(&"LOGITS=");
     let nvals: USize = std.array.len(&vals);
     for i in 0 .. nvals {
@@ -85,13 +89,144 @@ fn run_transformer() -> Result<I32, TensorError> !{ io }
         l5 = std.text.concat(&l5,&s);
     }
     std.console.print_text(&l5);
+    return Ok(());
+}
+
+fn train_and_eval(save_path: Option<Text>) -> Result<I32, Text> !{ io }
+{
+    let vocab: USize = 8;
+    let seq_len: USize = 6;
+    let d_model: USize = 8;
+    let d_ff: USize = 16;
+    let inv_sqrt_head: F64 = 0.5;
+    let lr: F64 = 0.04;
+    let input_ids: Array<USize> =[1, 2, 1, 4, 5, 6];
+    let pos_ids: Array<USize> =[0, 1, 2, 3, 4, 5];
+    let target_ids: Array<USize> =[2, 3, 4, 5, 6, 7];
+    let targets: Tensor = map_tensor(make_one_hot(&target_ids, vocab),&"targets_failed")?;
+    let causal_mask: Tensor = map_tensor(layers.make_causal_mask(seq_len),&"mask_failed")?;
+    var w: layers.Weights = map_weights(layers.init_weights(vocab, seq_len, d_model, d_ff),&"init_w_failed")?;
+    var m: layers.Weights = map_weights(layers.init_zero_moments(vocab, seq_len, d_model, d_ff),&"init_m_failed")?;
+    var v: layers.Weights = map_weights(layers.init_zero_moments(vocab, seq_len, d_model, d_ff),&"init_v_failed")?;
+    var init_loss: F64 = 0.0;
+    var final_loss: F64 = 0.0;
+    let step_start: USize = 1;
+    let step_end: USize = 61;
+    for step in step_start .. step_end {
+        layers.zero_all_grads(&mut w);
+        let logits: Tensor = map_tensor(layers.forward_logits(&w,&input_ids,&pos_ids,&causal_mask, inv_sqrt_head),&"forward_failed",)?;
+        var loss: Tensor = map_tensor(std.tensor.softmax_ce_loss(&logits,&targets),&"loss_failed")?;
+        let loss_v: F64 = map_f64(std.tensor.item_f64(&loss),&"item_failed")?;
+        if step == 1 {
+            init_loss = loss_v;
+        }
+        final_loss = loss_v;
+        map_unit(std.tensor.backward(&mut loss),&"backward_failed")?;
+        map_unit(layers.step_all(&mut w,&mut m,&mut v, lr, step),&"step_failed")?;
+    }
+    match move save_path {
+        Some(raw_p) => {
+            let resolved: Text = resolve_ckpt_path(&raw_p);
+            ckpt.save_weights(&resolved,&w)?;
+        },
+        None => { },
+    }
+    let il_s: Text = std.num.format_f64(init_loss);
+    let fl_s: Text = std.num.format_f64(final_loss);
+    let l1: Text = std.text.concat(&"INIT_LOSS=",&il_s);
+    let l2: Text = std.text.concat(&"FINAL_LOSS=",&fl_s);
+    std.console.print_text(&l1);
+    std.console.print_text(&l2);
+    let logits: Tensor = map_tensor(layers.forward_logits(&w,&input_ids,&pos_ids,&causal_mask, inv_sqrt_head),&"eval_forward_failed",)?;
+    map_unit(print_eval(&logits,&target_ids, seq_len),&"eval_print_failed")?;
     return Ok(0);
+}
+
+fn infer_from_ckpt(raw_path: &Text) -> Result<I32, Text> !{ io }
+{
+    let vocab: USize = 8;
+    let seq_len: USize = 6;
+    let d_model: USize = 8;
+    let d_ff: USize = 16;
+    let inv_sqrt_head: F64 = 0.5;
+    let input_ids: Array<USize> =[1, 2, 1, 4, 5, 6];
+    let pos_ids: Array<USize> =[0, 1, 2, 3, 4, 5];
+    let target_ids: Array<USize> =[2, 3, 4, 5, 6, 7];
+    let resolved: Text = resolve_ckpt_path(raw_path);
+    let w: layers.Weights = ckpt.load_weights(&resolved, vocab, seq_len, d_model, d_ff)?;
+    let causal_mask: Tensor = map_tensor(layers.make_causal_mask(seq_len),&"mask_failed")?;
+    let logits: Tensor = map_tensor(layers.forward_logits(&w,&input_ids,&pos_ids,&causal_mask, inv_sqrt_head),&"infer_forward_failed",)?;
+    map_unit(print_eval(&logits,&target_ids, seq_len),&"infer_print_failed")?;
+    return Ok(0);
+}
+
+fn run_cli() -> I32 !{ io }
+{
+    let argc: USize = std.process.arg_count();
+    if argc == 0 {
+        let res: Result<I32,
+        Text> = train_and_eval(None);
+        match move res {
+            Ok(rc) => {
+                return rc;
+            },
+            Err(msg) => {
+                std.console.eprint_text(&msg);
+                return 1;
+            },
+        }
+    }
+    if argc != 2 {
+        std.console.eprint_text(&"usage: tiny_transformer [train|infer <ckpt_path>]");
+        return 2;
+    }
+    let cmd_opt: Option<Text> = std.process.arg(0);
+    match move cmd_opt {
+        None => {
+            return 2;
+        },
+        Some(cmd) => {
+            let arg_opt: Option<Text> = std.process.arg(1);
+            match move arg_opt {
+                None => {
+                    return 2;
+                },
+                Some(ckpt_arg) => {
+                    if std.text.equals(&cmd,&"train") {
+                        let res: Result<I32,
+                        Text> = train_and_eval(Some(move ckpt_arg));
+                        match move res {
+                            Ok(rc) => {
+                                return rc;
+                            },
+                            Err(msg) => {
+                                std.console.eprint_text(&msg);
+                                return 1;
+                            },
+                        }
+                    }
+                    if std.text.equals(&cmd,&"infer") {
+                        let res: Result<I32,
+                        Text> = infer_from_ckpt(&ckpt_arg);
+                        match move res {
+                            Ok(rc) => {
+                                return rc;
+                            },
+                            Err(msg) => {
+                                std.console.eprint_text(&msg);
+                                return 1;
+                            },
+                        }
+                    }
+                    std.console.eprint_text(&"unknown command");
+                    return 2;
+                },
+            }
+        },
+    }
 }
 
 fn main() -> I32 !{ io }
 {
-    return match run_transformer() {
-        Ok(rc) => rc,
-        Err(_e) => 1,
-    };
+    return run_cli();
 }

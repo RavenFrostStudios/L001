@@ -1,0 +1,149 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module ckpt;
+
+import layers;
+
+fn map_f64_arr(res: Result<Array<F64>, TensorError>, msg: &Text) -> Result<Array<F64>, Text> {
+    return match move res {
+        Ok(a) => Ok(move a),
+        Err(_e) => Err(std.text.clone(msg)),
+    };
+}
+
+fn map_json_res(res: Result<Json, JsonError>, msg: &Text) -> Result<Json, Text> {
+    return match move res {
+        Ok(v) => Ok(move v),
+        Err(_e) => Err(std.text.clone(msg)),
+    };
+}
+
+fn map_json_opt(opt: Option<Json>, msg: &Text) -> Result<Json, Text> {
+    return match move opt {
+        Some(v) => Ok(move v),
+        None => Err(std.text.clone(msg)),
+    };
+}
+
+fn map_f64_opt(opt: Option<F64>, msg: &Text) -> Result<F64, Text> {
+    return match opt {
+        Some(v) => Ok(v),
+        None => Err(std.text.clone(msg)),
+    };
+}
+
+fn map_io_text(res: Result<Text, IoError>, msg: &Text) -> Result<Text, Text> {
+    return match move res {
+        Ok(s) => Ok(move s),
+        Err(_e) => Err(std.text.clone(msg)),
+    };
+}
+
+fn encode_tensor(t: &Tensor) -> Result<Json, Text> {
+    let vals: Array<F64> = map_f64_arr(std.tensor.to_f64(t),&"tensor_to_f64_failed")?;
+    let n: USize = std.array.len(&vals);
+    var items: Array<Json> =[];
+    std.array.reserve(&mut items, n);
+    for i in 0 .. n {
+        let jv: Json = map_json_res(std.json.from_f64(vals[i]),&"non_finite_weight")?;
+        std.array.push(&mut items, move jv);
+    }
+    return Ok(std.json.from_array(move items));
+}
+
+fn insert_tensor(obj: &mut Map<Text, Json>, key: &Text, t: &Tensor) -> Result<Unit, Text> {
+    let encoded: Json = encode_tensor(t)?;
+    let _prev: Option<Json> = std.map.insert(obj, std.text.clone(key), move encoded);
+    return Ok(());
+}
+
+fn decode_tensor(root: &Json, key: &Text, rows: USize, cols: USize) -> Result<Tensor, Text> {
+    let entry: Json = map_json_opt(std.json.get_key(root, key),&"missing_weight_key")?;
+    let expected: USize = rows * cols;
+    let actual: USize = std.json.len(&entry);
+    if actual != expected {
+        return Err(std.text.clone(&"weight_length_mismatch"));
+    }
+    var vals: Array<F64> =[];
+    std.array.reserve(&mut vals, expected);
+    for i in 0 .. expected {
+        let elem: Json = map_json_opt(std.json.get_index(&entry, i),&"weight_index_missing")?;
+        let num: F64 = map_f64_opt(std.json.as_f64(&elem),&"weight_not_number")?;
+        std.array.push(&mut vals, num);
+    }
+    let t_res: Result<Tensor,
+    TensorError> = std.tensor.from_f64(rows, cols,&vals, false);
+    return match move t_res {
+        Ok(t) => Ok(move t),
+        Err(_e) => Err(std.text.clone(&"tensor_from_f64_failed")),
+    };
+}
+
+pub fn save_weights(path: &Text, w: &layers.Weights) -> Result<Unit, Text> !{ io }
+{
+    var root: Map<Text,
+    Json> = std.map.new();
+    let _f: Option<Json> = std.map.insert(&mut root, std.text.clone(&"format"), std.json.from_text(&"l001-transformer-v1"),);
+    let _nh: Option<Json> = std.map.insert(&mut root, std.text.clone(&"n_heads"), std.json.from_i64(2),);
+    insert_tensor(&mut root,&"tok_emb",&w.tok_emb)?;
+    insert_tensor(&mut root,&"pos_emb",&w.pos_emb)?;
+    insert_tensor(&mut root,&"ln1_g",&w.ln1_g)?;
+    insert_tensor(&mut root,&"ln1_b",&w.ln1_b)?;
+    insert_tensor(&mut root,&"wq",&w.wq)?;
+    insert_tensor(&mut root,&"wk",&w.wk)?;
+    insert_tensor(&mut root,&"wv",&w.wv)?;
+    insert_tensor(&mut root,&"wo",&w.wo)?;
+    insert_tensor(&mut root,&"ln2_g",&w.ln2_g)?;
+    insert_tensor(&mut root,&"ln2_b",&w.ln2_b)?;
+    insert_tensor(&mut root,&"w1",&w.w1)?;
+    insert_tensor(&mut root,&"b1",&w.b1)?;
+    insert_tensor(&mut root,&"w2",&w.w2)?;
+    insert_tensor(&mut root,&"b2",&w.b2)?;
+    insert_tensor(&mut root,&"lnf_g",&w.lnf_g)?;
+    insert_tensor(&mut root,&"lnf_b",&w.lnf_b)?;
+    insert_tensor(&mut root,&"w_head",&w.w_head)?;
+    insert_tensor(&mut root,&"b_head",&w.b_head)?;
+    let doc: Json = std.json.from_object(move root);
+    let encoded: Text = std.json.stringify(&doc);
+    let wr: Result<Unit,
+    IoError> = std.fs.write_text(path,&encoded);
+    return match wr {
+        Ok(_u) => Ok(()),
+        Err(_e) => Err(std.text.clone(&"write_failed")),
+    };
+}
+
+pub fn load_weights(path: &Text, vocab: USize, seq_len: USize, d_model: USize, d_ff: USize,) -> Result<layers.Weights, Text> !{ io }
+{
+    let raw: Text = map_io_text(std.fs.read_text(path),&"read_failed")?;
+    let doc: Json = map_json_res(std.json.parse(&raw),&"json_parse_failed")?;
+    let fmt_val: Json = map_json_opt(std.json.get_key(&doc,&"format"),&"missing_format")?;
+    let fmt_str_opt: Option<Text> = std.json.as_text(&fmt_val);
+    let fmt_ok: Bool = match move fmt_str_opt {
+        Some(s) => std.text.equals(&s,&"l001-transformer-v1"),
+        None => false,
+    };
+    if!fmt_ok {
+        return Err(std.text.clone(&"bad_format"));
+    }
+    return Ok(layers.Weights {
+        tok_emb: decode_tensor(&doc,&"tok_emb", vocab, d_model)?,
+        pos_emb: decode_tensor(&doc,&"pos_emb", seq_len, d_model)?,
+        ln1_g: decode_tensor(&doc,&"ln1_g", 1, d_model)?,
+        ln1_b: decode_tensor(&doc,&"ln1_b", 1, d_model)?,
+        wq: decode_tensor(&doc,&"wq", d_model, d_model)?,
+        wk: decode_tensor(&doc,&"wk", d_model, d_model)?,
+        wv: decode_tensor(&doc,&"wv", d_model, d_model)?,
+        wo: decode_tensor(&doc,&"wo", d_model, d_model)?,
+        ln2_g: decode_tensor(&doc,&"ln2_g", 1, d_model)?,
+        ln2_b: decode_tensor(&doc,&"ln2_b", 1, d_model)?,
+        w1: decode_tensor(&doc,&"w1", d_model, d_ff)?,
+        b1: decode_tensor(&doc,&"b1", 1, d_ff)?,
+        w2: decode_tensor(&doc,&"w2", d_ff, d_model)?,
+        b2: decode_tensor(&doc,&"b2", 1, d_model)?,
+        lnf_g: decode_tensor(&doc,&"lnf_g", 1, d_model)?,
+        lnf_b: decode_tensor(&doc,&"lnf_b", 1, d_model)?,
+        w_head: decode_tensor(&doc,&"w_head", d_model, vocab)?,
+        b_head: decode_tensor(&doc,&"b_head", 1, vocab)?,
+    });
+}

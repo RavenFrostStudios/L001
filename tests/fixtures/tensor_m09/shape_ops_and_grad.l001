@@ -1,0 +1,175 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module shape_ops_and_grad;
+
+fn print_f64_row(prefix: &Text, values: &Array<F64>) -> Unit !{ io }
+{
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0 .. n {
+        if i > 0 {
+            line = std.text.concat(&line,&",");
+        }
+        let s: Text = std.num.format_f64(values[i]);
+        line = std.text.concat(&line,&s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn print_f32_row(prefix: &Text, values: &Array<F32>) -> Unit !{ io }
+{
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0 .. n {
+        if i > 0 {
+            line = std.text.concat(&line,&",");
+        }
+        let s: Text = std.num.format_f32(values[i]);
+        line = std.text.concat(&line,&s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn expect_err_tensor(res: Result<Tensor, TensorError>, expected: TensorError) -> Bool {
+    return match move res {
+        Ok(_t) => false,
+        Err(e) => match e {
+            TensorError.ShapeMismatch => match expected {
+                TensorError.ShapeMismatch => true,
+                _ => false,
+            },
+            TensorError.DtypeMismatch => match expected {
+                TensorError.DtypeMismatch => true,
+                _ => false,
+            },
+            TensorError.InvalidShape => match expected {
+                TensorError.InvalidShape => true,
+                _ => false,
+            },
+            TensorError.InvalidOperation => match expected {
+                TensorError.InvalidOperation => true,
+                _ => false,
+            },
+            TensorError.OutOfMemory => match expected {
+                TensorError.OutOfMemory => true,
+                _ => false,
+            },
+            TensorError.NoGradient => match expected {
+                TensorError.NoGradient => true,
+                _ => false,
+            },
+        },
+    };
+}
+
+fn check_errors() -> Result<I32, TensorError> {
+    let a: Tensor = std.tensor.from_f64(2, 4,&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], true)?;
+    let b_rows: Tensor = std.tensor.from_f64(3, 2,&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], true)?;
+    let b_f32: Tensor = std.tensor.from_f32(2, 2,&[1.0, 2.0, 3.0, 4.0], true)?;
+    if!expect_err_tensor(std.tensor.reshape(&a, 0, 8), TensorError.InvalidShape) {
+        return Ok(1);
+    }
+    if!expect_err_tensor(std.tensor.reshape(&a, 3, 3), TensorError.InvalidShape) {
+        return Ok(2);
+    }
+    if!expect_err_tensor(std.tensor.slice_cols(&a, 0, 0), TensorError.InvalidShape) {
+        return Ok(3);
+    }
+    if!expect_err_tensor(std.tensor.slice_cols(&a, 3, 2), TensorError.InvalidShape) {
+        return Ok(4);
+    }
+    if!expect_err_tensor(std.tensor.slice_cols(&a, 5, 1), TensorError.InvalidShape) {
+        return Ok(5);
+    }
+    if!expect_err_tensor(std.tensor.concat_cols(&a,&b_rows), TensorError.ShapeMismatch) {
+        return Ok(6);
+    }
+    if!expect_err_tensor(std.tensor.concat_cols(&a,&b_f32), TensorError.DtypeMismatch) {
+        return Ok(7);
+    }
+    return Ok(0);
+}
+
+fn run_f64() -> Result<Unit, TensorError> !{ io }
+{
+    let x: Tensor = std.tensor.from_f64(3, 4,&[0.30, -0.50, 0.20, 0.80, -0.40, 0.60, -0.10, 0.25, 0.55, 0.15, -0.70, -0.35,], true,)?;
+    let w: Tensor = std.tensor.from_f64(2, 4,&[0.25, -0.35, 0.45, 0.15, -0.20, 0.50, -0.30, 0.40,], true,)?;
+    let q0: Tensor = std.tensor.slice_cols(&x, 0, 2)?;
+    let q1: Tensor = std.tensor.slice_cols(&x, 2, 2)?;
+    let k0t: Tensor = std.tensor.transpose(&q0)?;
+    let k1t: Tensor = std.tensor.transpose(&q1)?;
+    let s0: Tensor = std.tensor.matmul(&q0,&k0t)?;
+    let s1: Tensor = std.tensor.matmul(&q1,&k1t)?;
+    let p0: Tensor = std.tensor.softmax(&s0)?;
+    let p1: Tensor = std.tensor.softmax(&s1)?;
+    let h0: Tensor = std.tensor.matmul(&p0,&q0)?;
+    let h1: Tensor = std.tensor.matmul(&p1,&q1)?;
+    let cat: Tensor = std.tensor.concat_cols(&h0,&h1)?;
+    let flat: Tensor = std.tensor.reshape(&cat, 4, 3)?;
+    let w_res: Tensor = std.tensor.reshape(&w, 4, 2)?;
+    let wt: Tensor = std.tensor.transpose(&w_res)?;
+    let out: Tensor = std.tensor.matmul(&wt,&flat)?;
+    var loss: Tensor = std.tensor.mean(&out)?;
+    std.tensor.backward(&mut loss)?;
+    let lv: Array<F64> = std.tensor.to_f64(&loss)?;
+    let gx: Array<F64> = std.tensor.grad_f64(&x)?;
+    let gw: Array<F64> = std.tensor.grad_f64(&w)?;
+    print_f64_row(&"F64_LOSS=",&lv);
+    print_f64_row(&"F64_GX=",&gx);
+    print_f64_row(&"F64_GW=",&gw);
+    return Ok(());
+}
+
+fn run_f32() -> Result<Unit, TensorError> !{ io }
+{
+    let x: Tensor = std.tensor.from_f32(3, 4,&[0.30, -0.50, 0.20, 0.80, -0.40, 0.60, -0.10, 0.25, 0.55, 0.15, -0.70, -0.35,], true,)?;
+    let w: Tensor = std.tensor.from_f32(2, 4,&[0.25, -0.35, 0.45, 0.15, -0.20, 0.50, -0.30, 0.40,], true,)?;
+    let q0: Tensor = std.tensor.slice_cols(&x, 0, 2)?;
+    let q1: Tensor = std.tensor.slice_cols(&x, 2, 2)?;
+    let k0t: Tensor = std.tensor.transpose(&q0)?;
+    let k1t: Tensor = std.tensor.transpose(&q1)?;
+    let s0: Tensor = std.tensor.matmul(&q0,&k0t)?;
+    let s1: Tensor = std.tensor.matmul(&q1,&k1t)?;
+    let p0: Tensor = std.tensor.softmax(&s0)?;
+    let p1: Tensor = std.tensor.softmax(&s1)?;
+    let h0: Tensor = std.tensor.matmul(&p0,&q0)?;
+    let h1: Tensor = std.tensor.matmul(&p1,&q1)?;
+    let cat: Tensor = std.tensor.concat_cols(&h0,&h1)?;
+    let flat: Tensor = std.tensor.reshape(&cat, 4, 3)?;
+    let w_res: Tensor = std.tensor.reshape(&w, 4, 2)?;
+    let wt: Tensor = std.tensor.transpose(&w_res)?;
+    let out: Tensor = std.tensor.matmul(&wt,&flat)?;
+    var loss: Tensor = std.tensor.mean(&out)?;
+    std.tensor.backward(&mut loss)?;
+    let lv: Array<F32> = std.tensor.to_f32(&loss)?;
+    let gx: Array<F32> = std.tensor.grad_f32(&x)?;
+    let gw: Array<F32> = std.tensor.grad_f32(&w)?;
+    print_f32_row(&"F32_LOSS=",&lv);
+    print_f32_row(&"F32_GX=",&gx);
+    print_f32_row(&"F32_GW=",&gw);
+    return Ok(());
+}
+
+fn main() -> I32 !{ io }
+{
+    let ec: I32 = match check_errors() {
+        Ok(c) => c,
+        Err(_e) => 99,
+    };
+    if ec != 0 {
+        return ec;
+    }
+    let r64: I32 = match run_f64() {
+        Ok(_u) => 0,
+        Err(_e) => 91,
+    };
+    if r64 != 0 {
+        return r64;
+    }
+    return match run_f32() {
+        Ok(_u) => 0,
+        Err(_e) => 92,
+    };
+}

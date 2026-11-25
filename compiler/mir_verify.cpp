@@ -767,10 +767,12 @@ void verify_mir(const MirProgram& program) {
                     bool ctor_f32 = name == "from_f32";
                     bool binary = name == "add" || name == "sub" || name == "mul" ||
                                   name == "matmul" || name == "add_bias" ||
-                                  name == "mse_loss" || name == "softmax_ce_loss";
+                                  name == "mse_loss" || name == "softmax_ce_loss" ||
+                                  name == "concat_cols";
                     bool unary = name == "tanh" || name == "relu" || name == "sum" || name == "mean" ||
                                  name == "transpose" || name == "softmax" || name == "gelu";
                     bool scale_op = name == "scale";
+                    bool shape2_op = name == "reshape" || name == "slice_cols";
                     bool layer_norm_op = name == "layer_norm";
                     bool embedding_op = name == "embedding";
                     bool backward_op = name == "backward";
@@ -784,7 +786,7 @@ void verify_mir(const MirProgram& program) {
                     bool item_f64 = name == "item_f64";
                     bool item_f32 = name == "item_f32";
                     bool argmax_op = name == "argmax_row";
-                    if (!ctor_f64 && !ctor_f32 && !binary && !unary && !scale_op &&
+                    if (!ctor_f64 && !ctor_f32 && !binary && !unary && !scale_op && !shape2_op &&
                         !layer_norm_op && !embedding_op && !backward_op && !zero_grad_op &&
                         !sgd_op && !adamw_op && !meta_usize && !meta_bool && !extract_f64 &&
                         !extract_f32 && !item_f64 && !item_f32 && !argmax_op)
@@ -796,6 +798,7 @@ void verify_mir(const MirProgram& program) {
                     TypeId ref_usize = SemanticModel::intern_type("&Array<USize>");
                     size_t arity = adamw_op ? 9U :
                                    (ctor_f64 || ctor_f32 || layer_norm_op) ? 4U :
+                                   shape2_op ? 3U :
                                    (binary || scale_op || embedding_op || sgd_op || argmax_op) ? 2U : 1U;
                     bool args_ok = op.inputs.size() == arity;
                     if (args_ok) {
@@ -810,6 +813,10 @@ void verify_mir(const MirProgram& program) {
                         else if (scale_op)
                             args_ok = available.at(op.inputs[0]) == ref_t &&
                                       available.at(op.inputs[1]) == scalar_id(ScalarType::F64);
+                        else if (shape2_op)
+                            args_ok = available.at(op.inputs[0]) == ref_t &&
+                                      available.at(op.inputs[1]) == scalar_id(ScalarType::USize) &&
+                                      available.at(op.inputs[2]) == scalar_id(ScalarType::USize);
                         else if (layer_norm_op)
                             args_ok = available.at(op.inputs[0]) == ref_t &&
                                       available.at(op.inputs[1]) == ref_t &&
@@ -840,7 +847,7 @@ void verify_mir(const MirProgram& program) {
                             args_ok = available.at(op.inputs[0]) == ref_t;
                     }
                     TypeId expected =
-                        (ctor_f64 || ctor_f32 || binary || unary || scale_op || layer_norm_op || embedding_op) ?
+                        (ctor_f64 || ctor_f32 || binary || unary || scale_op || shape2_op || layer_norm_op || embedding_op) ?
                             SemanticModel::intern_type("Result<Tensor,TensorError>") :
                         extract_f64 ? SemanticModel::intern_type("Result<Array<F64>,TensorError>") :
                         extract_f32 ? SemanticModel::intern_type("Result<Array<F32>,TensorError>") :

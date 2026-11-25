@@ -1967,18 +1967,31 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_t; }\n"
                             << "    }\n";
                     } else if (top == "add" || top == "sub" || top == "mul" || top == "matmul" ||
-                               top == "add_bias" || top == "mse_loss" || top == "softmax_ce_loss") {
+                               top == "add_bias" || top == "mse_loss" || top == "softmax_ce_loss" ||
+                               top == "concat_cols") {
                         std::string code =
                             top == "add" ? "L001_TOP_ADD" :
                             top == "sub" ? "L001_TOP_SUB" :
                             top == "mul" ? "L001_TOP_MUL" :
                             top == "matmul" ? "L001_TOP_MATMUL" :
                             top == "add_bias" ? "L001_TOP_ADD_BIAS" :
-                            top == "mse_loss" ? "L001_TOP_MSE_LOSS" : "L001_TOP_SOFTMAX_CE_LOSS";
+                            top == "mse_loss" ? "L001_TOP_MSE_LOSS" :
+                            top == "softmax_ce_loss" ? "L001_TOP_SOFTMAX_CE_LOSS" : "L001_TOP_CONCAT_COLS";
                         out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
                             << "    { l001_tensor l001_t = {NULL};\n"
                             << "      int l001_terr = l001_tensor_binary(" << value_name(op.inputs[0])
                             << ", " << value_name(op.inputs[1]) << ", " << code << ", &l001_t);\n"
+                            << "      if (l001_terr >= 0) { " << result << ".l001_tag = 1U; "
+                            << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = (uint32_t)l001_terr; }\n"
+                            << "      else { " << result << ".l001_tag = 0U; "
+                            << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_t; }\n"
+                            << "    }\n";
+                    } else if (top == "reshape" || top == "slice_cols") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
+                            << "    { l001_tensor l001_t = {NULL};\n"
+                            << "      int l001_terr = l001_tensor_" << top << "(" << value_name(op.inputs[0])
+                            << ", " << value_name(op.inputs[1]) << ", " << value_name(op.inputs[2])
+                            << ", &l001_t);\n"
                             << "      if (l001_terr >= 0) { " << result << ".l001_tag = 1U; "
                             << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = (uint32_t)l001_terr; }\n"
                             << "      else { " << result << ".l001_tag = 0U; "

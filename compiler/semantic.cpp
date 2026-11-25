@@ -461,7 +461,8 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
                 op == "mul" || op == "matmul" || op == "add_bias" || op == "scale" ||
                 op == "tanh" || op == "relu" || op == "sum" || op == "mean" ||
                 op == "mse_loss" || op == "softmax_ce_loss" || op == "transpose" ||
-                op == "softmax" || op == "gelu" || op == "layer_norm" || op == "embedding")
+                op == "softmax" || op == "gelu" || op == "layer_norm" || op == "embedding" ||
+                op == "reshape" || op == "slice_cols" || op == "concat_cols")
                 okay = "Tensor";
             else if (op == "to_f64" || op == "grad_f64") okay = "Array<F64>";
             else if (op == "to_f32" || op == "grad_f32") okay = "Array<F32>";

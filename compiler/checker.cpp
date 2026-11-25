@@ -2006,7 +2006,8 @@ private:
                     op == "mul" || op == "matmul" || op == "add_bias" || op == "scale" ||
                     op == "tanh" || op == "relu" || op == "sum" || op == "mean" ||
                     op == "mse_loss" || op == "softmax_ce_loss" || op == "transpose" ||
-                    op == "softmax" || op == "gelu" || op == "layer_norm" || op == "embedding")
+                    op == "softmax" || op == "gelu" || op == "layer_norm" || op == "embedding" ||
+                    op == "reshape" || op == "slice_cols" || op == "concat_cols")
                     return Type("Result<Tensor,TensorError>", true);
                 if (op == "to_f64" || op == "grad_f64") return Type("Result<Array<F64>,TensorError>", true);
                 if (op == "to_f32" || op == "grad_f32") return Type("Result<Array<F32>,TensorError>", true);
@@ -2676,10 +2677,12 @@ private:
                 bool ctor_f64 = op == "from_f64";
                 bool ctor_f32 = op == "from_f32";
                 bool binary = op == "add" || op == "sub" || op == "mul" || op == "matmul" ||
-                              op == "add_bias" || op == "mse_loss" || op == "softmax_ce_loss";
+                              op == "add_bias" || op == "mse_loss" || op == "softmax_ce_loss" ||
+                              op == "concat_cols";
                 bool unary = op == "tanh" || op == "relu" || op == "sum" || op == "mean" ||
                              op == "transpose" || op == "softmax" || op == "gelu";
                 bool scale_op = op == "scale";
+                bool shape2_op = op == "reshape" || op == "slice_cols";
                 bool layer_norm_op = op == "layer_norm";
                 bool embedding_op = op == "embedding";
                 bool backward_op = op == "backward";
@@ -2693,13 +2696,14 @@ private:
                 bool item_f64 = op == "item_f64";
                 bool item_f32 = op == "item_f32";
                 bool argmax_op = op == "argmax_row";
-                if (!ctor_f64 && !ctor_f32 && !binary && !unary && !scale_op &&
+                if (!ctor_f64 && !ctor_f32 && !binary && !unary && !scale_op && !shape2_op &&
                     !layer_norm_op && !embedding_op && !backward_op && !zero_grad_op &&
                     !sgd_op && !adamw_op && !meta_usize && !meta_bool && !extract_f64 &&
                     !extract_f32 && !item_f64 && !item_f32 && !argmax_op)
                     throw Diagnostic(expr.span, "unknown tensor intrinsic '" + expr.value + "'");
                 size_t arity = adamw_op ? 9U :
                                (ctor_f64 || ctor_f32 || layer_norm_op) ? 4U :
+                               shape2_op ? 3U :
                                (binary || scale_op || embedding_op || sgd_op || argmax_op) ? 2U : 1U;
                 if (expr.args.size() != arity)
                     throw Diagnostic(expr.span, "tensor intrinsic argument count mismatch");
@@ -2715,6 +2719,10 @@ private:
                 } else if (scale_op) {
                     expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
                     expression(*expr.args[1], Type(Type::F64), locals, owner);
+                } else if (shape2_op) {
+                    expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
+                    expression(*expr.args[1], Type(Type::USize), locals, owner);
+                    expression(*expr.args[2], Type(Type::USize), locals, owner);
                 } else if (layer_norm_op) {
                     expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
                     expression(*expr.args[1], borrow_type(tensor_t, false), locals, owner);
@@ -2745,7 +2753,7 @@ private:
                     expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
                 }
                 Type result =
-                    (ctor_f64 || ctor_f32 || binary || unary || scale_op || layer_norm_op || embedding_op) ?
+                    (ctor_f64 || ctor_f32 || binary || unary || scale_op || shape2_op || layer_norm_op || embedding_op) ?
                         Type("Result<Tensor,TensorError>", true) :
                     extract_f64 ? Type("Result<Array<F64>,TensorError>", true) :
                     extract_f32 ? Type("Result<Array<F32>,TensorError>", true) :

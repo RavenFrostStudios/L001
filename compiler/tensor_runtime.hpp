@@ -42,7 +42,10 @@ enum {
     L001_TOP_SOFTMAX = 14,
     L001_TOP_GELU = 15,
     L001_TOP_LAYER_NORM = 16,
-    L001_TOP_EMBEDDING = 17
+    L001_TOP_EMBEDDING = 17,
+    L001_TOP_RESHAPE = 18,
+    L001_TOP_SLICE_COLS = 19,
+    L001_TOP_CONCAT_COLS = 20
 };
 
 typedef struct l001_tensor_node l001_tensor_node;
@@ -62,6 +65,7 @@ struct l001_tensor_node {
     l001_tensor_node *rhs;
     l001_tensor_node *aux;
     size_t *indices;
+    size_t slice_start;
     double scalar_arg;
 };
 
@@ -613,6 +617,23 @@ static int l001_tensor_binary(const l001_tensor *a_in, const l001_tensor *b_in,
             }
             node->data_f32[0] = total / (float)B;
         }
+    } else if (op == L001_TOP_CONCAT_COLS) {
+        if (a->rows != b->rows) return L001_TENSOR_ERR_SHAPE_MISMATCH;
+        if (a->cols > SIZE_MAX - b->cols) return L001_TENSOR_ERR_INVALID_SHAPE;
+        size_t R = a->rows, C1 = a->cols, C2 = b->cols, C = C1 + C2;
+        int err = l001_tensor_alloc(R, C, a->dtype, req, op, a, b, 0.0, &node);
+        if (err >= 0) return err;
+        if (a->dtype == L001_TENSOR_DTYPE_F64) {
+            for (size_t r = 0; r < R; ++r) {
+                memcpy(node->data_f64 + r * C, a->data_f64 + r * C1, C1 * sizeof(double));
+                memcpy(node->data_f64 + r * C + C1, b->data_f64 + r * C2, C2 * sizeof(double));
+            }
+        } else {
+            for (size_t r = 0; r < R; ++r) {
+                memcpy(node->data_f32 + r * C, a->data_f32 + r * C1, C1 * sizeof(float));
+                memcpy(node->data_f32 + r * C + C1, b->data_f32 + r * C2, C2 * sizeof(float));
+            }
+        }
     } else {
         return L001_TENSOR_ERR_INVALID_OP;
     }
@@ -790,6 +811,48 @@ static int l001_tensor_embedding(const l001_tensor *table_in, const size_t *ids,
     } else {
         for (size_t t = 0; t < len; ++t)
             memcpy(node->data_f32 + t * D, table->data_f32 + ids[t] * D, D * sizeof(float));
+    }
+    out->node = node;
+    return -1;
+}
+
+static int l001_tensor_reshape(const l001_tensor *a_in, size_t rows, size_t cols, l001_tensor *out) {
+    out->node = NULL;
+    l001_tensor_node *a = a_in->node;
+    if (!a) return L001_TENSOR_ERR_INVALID_OP;
+    if (rows == 0 || cols == 0 || rows > SIZE_MAX / cols || rows * cols != a->count)
+        return L001_TENSOR_ERR_INVALID_SHAPE;
+    l001_tensor_node *node = NULL;
+    int err = l001_tensor_alloc(rows, cols, a->dtype, a->requires_grad,
+                                L001_TOP_RESHAPE, a, NULL, 0.0, &node);
+    if (err >= 0) return err;
+    if (a->dtype == L001_TENSOR_DTYPE_F64)
+        memcpy(node->data_f64, a->data_f64, a->count * sizeof(double));
+    else
+        memcpy(node->data_f32, a->data_f32, a->count * sizeof(float));
+    out->node = node;
+    return -1;
+}
+
+static int l001_tensor_slice_cols(const l001_tensor *a_in, size_t start_col, size_t width,
+                                  l001_tensor *out) {
+    out->node = NULL;
+    l001_tensor_node *a = a_in->node;
+    if (!a) return L001_TENSOR_ERR_INVALID_OP;
+    if (width == 0 || start_col > a->cols || width > a->cols - start_col)
+        return L001_TENSOR_ERR_INVALID_SHAPE;
+    l001_tensor_node *node = NULL;
+    int err = l001_tensor_alloc(a->rows, width, a->dtype, a->requires_grad,
+                                L001_TOP_SLICE_COLS, a, NULL, 0.0, &node);
+    if (err >= 0) return err;
+    node->slice_start = start_col;
+    size_t R = a->rows, C = a->cols;
+    if (a->dtype == L001_TENSOR_DTYPE_F64) {
+        for (size_t r = 0; r < R; ++r)
+            memcpy(node->data_f64 + r * width, a->data_f64 + r * C + start_col, width * sizeof(double));
+    } else {
+        for (size_t r = 0; r < R; ++r)
+            memcpy(node->data_f32 + r * width, a->data_f32 + r * C + start_col, width * sizeof(float));
     }
     out->node = node;
     return -1;
@@ -1012,6 +1075,29 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
                                 a->grad_f64[row_idx * D + d] += dout[t * D + d];
                         }
                     }
+                } else if (n->op == L001_TOP_RESHAPE) {
+                    if (a && a->requires_grad) {
+                        for (size_t i = 0; i < n->count; ++i) a->grad_f64[i] += dout[i];
+                    }
+                } else if (n->op == L001_TOP_SLICE_COLS) {
+                    if (a && a->requires_grad) {
+                        size_t R = a->rows, C = a->cols, W = n->cols, S = n->slice_start;
+                        for (size_t r = 0; r < R; ++r)
+                            for (size_t c = 0; c < W; ++c)
+                                a->grad_f64[r * C + S + c] += dout[r * W + c];
+                    }
+                } else if (n->op == L001_TOP_CONCAT_COLS) {
+                    size_t R = n->rows, C1 = a->cols, C2 = b->cols, C = n->cols;
+                    if (a && a->requires_grad) {
+                        for (size_t r = 0; r < R; ++r)
+                            for (size_t c = 0; c < C1; ++c)
+                                a->grad_f64[r * C1 + c] += dout[r * C + c];
+                    }
+                    if (b && b->requires_grad) {
+                        for (size_t r = 0; r < R; ++r)
+                            for (size_t c = 0; c < C2; ++c)
+                                b->grad_f64[r * C2 + c] += dout[r * C + C1 + c];
+                    }
                 }
             } else {
                 const float *dout = n->grad_f32;
@@ -1154,6 +1240,29 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
                             for (size_t d = 0; d < D; ++d)
                                 a->grad_f32[row_idx * D + d] += dout[t * D + d];
                         }
+                    }
+                } else if (n->op == L001_TOP_RESHAPE) {
+                    if (a && a->requires_grad) {
+                        for (size_t i = 0; i < n->count; ++i) a->grad_f32[i] += dout[i];
+                    }
+                } else if (n->op == L001_TOP_SLICE_COLS) {
+                    if (a && a->requires_grad) {
+                        size_t R = a->rows, C = a->cols, W = n->cols, S = n->slice_start;
+                        for (size_t r = 0; r < R; ++r)
+                            for (size_t c = 0; c < W; ++c)
+                                a->grad_f32[r * C + S + c] += dout[r * W + c];
+                    }
+                } else if (n->op == L001_TOP_CONCAT_COLS) {
+                    size_t R = n->rows, C1 = a->cols, C2 = b->cols, C = n->cols;
+                    if (a && a->requires_grad) {
+                        for (size_t r = 0; r < R; ++r)
+                            for (size_t c = 0; c < C1; ++c)
+                                a->grad_f32[r * C1 + c] += dout[r * C + c];
+                    }
+                    if (b && b->requires_grad) {
+                        for (size_t r = 0; r < R; ++r)
+                            for (size_t c = 0; c < C2; ++c)
+                                b->grad_f32[r * C2 + c] += dout[r * C + C1 + c];
                     }
                 }
             }
