@@ -448,6 +448,9 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
         if (name == "std.text.to_bytes") {
             model.register_array("U8", intern_type("U8"), model.nodes_.front().origin);
         }
+        if (name == "std.text.split") {
+            model.register_array("Text", intern_type("Text"), model.nodes_.front().origin);
+        }
         if (name.starts_with("std.tensor.")) {
             std::string op = name.substr(11);
             if (op == "from_f64" || op == "to_f64" || op == "grad_f64")
@@ -683,7 +686,8 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
                         function.required.insert("io");
                     if (callee.starts_with("std.num.format_") ||
                         callee == "std.text.from_utf8" || callee == "std.text.to_bytes" ||
-                        callee == "std.text.slice_utf8" ||
+                        callee == "std.text.slice_utf8" || callee == "std.text.trim" ||
+                        callee == "std.text.split" ||
                         callee == "std.text.concat" || callee == "std.array.clone" ||
                         callee == "std.array.push" || callee == "std.array.reserve" ||
                         callee == "std.env.get" || callee == "std.env.current_dir" ||

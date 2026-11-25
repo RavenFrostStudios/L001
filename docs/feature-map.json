@@ -49,7 +49,7 @@
       "section": "owned-data-and-standard-library",
       "suite": "tests/array_runtime.sh",
       "example": "tests/fixtures/array_runtime/smoke.l001",
-      "implemented": ["text_clone_equality_concat_and_byte_len", "checked_utf8_runtime_conversion", "copy_element_arrays", "array_owned_elements", "map_containers", "std_json", "contextual_array_literals", "checked_array_indexing", "array_growth_reserve_clone", "array_bulk_extend", "array_index_assignment", "array_copy_pop", "i64_u64_in_place_heapsort", "std_text_checked_utf8_conversion", "std_text_byte_extraction_and_utf8_slicing"]
+      "implemented": ["text_clone_equality_concat_and_byte_len", "checked_utf8_runtime_conversion", "copy_element_arrays", "array_owned_elements", "map_containers", "std_json", "contextual_array_literals", "checked_array_indexing", "array_growth_reserve_clone", "array_bulk_extend", "array_index_assignment", "array_copy_pop", "i64_u64_in_place_heapsort", "std_text_checked_utf8_conversion", "std_text_byte_extraction_and_utf8_slicing", "std_text_search_trim_and_split"]
     },
     {
       "name": "io_standard_library",

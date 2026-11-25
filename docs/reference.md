@@ -140,11 +140,19 @@ bytes. `std.text.byte_at(&t, index)` returns `Option<U8>` in O(1),
 `std.text.to_bytes(&t)` copies raw bytes into an owned `Array<U8>`, and
 `std.text.slice_utf8(&t, start, end)` returns `Result<Text, Utf8Error>` on
 valid half-open UTF-8 byte boundaries (rejecting out-of-bounds, reversed, or
-mid-codepoint indices without allocating). No character/grapheme indexing API
+mid-codepoint indices without allocating). `std.text.starts_with(&h, &p)`,
+`ends_with(&h, &s)`, and `contains(&h, &n)` return `Bool` without allocating;
+`std.text.trim(&t)` strips leading and trailing ASCII whitespace into a new
+`Text`; `std.text.split(&t, &delim)` returns `Array<Text>` splitting on
+non-overlapping delimiter matches (or into UTF-8 scalar codepoints when `delim`
+is empty). No character/grapheme indexing API
 is implied. See [Text fixture](../tests/fixtures/std_text/unicode_nul.l001),
 [slicing fixture](../tests/fixtures/std_text_slicing/ops.l001),
-[decision 0031](decisions/0031-std-text.md), and
-[decision 0059](decisions/0059-std-text-slicing.md).
+[text utilities fixture](../tests/fixtures/std_text/utils.l001),
+[text utilities suite](../tests/std_text_utils.sh),
+[decision 0031](decisions/0031-std-text.md),
+[decision 0059](decisions/0059-std-text-slicing.md), and
+[decision 0071](decisions/0071-std-text-search-trim-and-split.md).
 
 `Array<T>` uses contiguous storage for any non-borrow value type `T` (Copy
 scalars/aggregates, `Text`, nested `Array<U>`, owned records, and owned enums).

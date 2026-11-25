@@ -1,0 +1,115 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module std_text_utils;
+
+fn check_search_only(a: &Text, b: &Text) -> Bool {
+    return std.text.starts_with(a, b) || std.text.ends_with(a, b) || std.text.contains(a, b);
+}
+
+fn check_split_only(a: &Text, d: &Text) -> Array<Text> {
+    return std.text.split(a, d);
+}
+
+fn arr_eq(parts: &Array<Text>, expected: &Array<Text>) -> Bool {
+    let n: USize = std.array.len(parts);
+    if n != std.array.len(expected) {
+        return false;
+    }
+    for i in 0 .. n {
+        if!std.text.equals(&parts[i],&expected[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+fn main() -> I32 !{ io }
+{
+    if!std.text.starts_with(&"hello world",&"hello") {
+        return 1;
+    }
+    if std.text.starts_with(&"hello",&"hello world") {
+        return 2;
+    }
+    if!std.text.starts_with(&"hello",&"") {
+        return 3;
+    }
+    if!std.text.ends_with(&"report.tar.gz",&".gz") {
+        return 4;
+    }
+    if std.text.ends_with(&"gz",&".gz") {
+        return 5;
+    }
+    if!std.text.ends_with(&"",&"") {
+        return 6;
+    }
+    if!std.text.contains(&"alpha::beta::gamma",&"::beta::") {
+        return 7;
+    }
+    if std.text.contains(&"alpha",&"beta") {
+        return 8;
+    }
+    if!std.text.contains(&"",&"") {
+        return 9;
+    }
+    if!std.text.contains(&"日本語テスト",&"本語") {
+        return 10;
+    }
+    if!check_search_only(&"abc",&"b") {
+        return 11;
+    }
+    let t1: Text = std.text.trim(&"  \t\r\nhello world\n\r\t  ");
+    if!std.text.equals(&t1,&"hello world") {
+        return 12;
+    }
+    let t2: Text = std.text.trim(&"   \t\n\r  ");
+    if!std.text.equals(&t2,&"") {
+        return 13;
+    }
+    let t3: Text = std.text.trim(&"  日本語  ");
+    if!std.text.equals(&t3,&"日本語") {
+        return 14;
+    }
+    let t4: Text = std.text.trim(&"");
+    if!std.text.equals(&t4,&"") {
+        return 15;
+    }
+    let s1: Array<Text> = std.text.split(&"a,b,c",&",");
+    let e1: Array<Text> =[std.text.clone(&"a"), std.text.clone(&"b"), std.text.clone(&"c")];
+    if!arr_eq(&s1,&e1) {
+        return 16;
+    }
+    let s2: Array<Text> = std.text.split(&",a,,b,",&",");
+    let e2: Array<Text> =[std.text.clone(&""), std.text.clone(&"a"), std.text.clone(&""), std.text.clone(&"b"), std.text.clone(&""),];
+    if!arr_eq(&s2,&e2) {
+        return 17;
+    }
+    let s3: Array<Text> = std.text.split(&"",&",");
+    let e3: Array<Text> =[std.text.clone(&"")];
+    if!arr_eq(&s3,&e3) {
+        return 18;
+    }
+    let s4: Array<Text> = check_split_only(&"日本語::東京::大阪",&"::");
+    let e4: Array<Text> =[std.text.clone(&"日本語"), std.text.clone(&"東京"), std.text.clone(&"大阪"),];
+    if!arr_eq(&s4,&e4) {
+        return 19;
+    }
+    // Non-overlapping multi-byte delimiter check: "aaaa" split by "aa" -> ["", "", ""]
+    let s5: Array<Text> = std.text.split(&"aaaa",&"aa");
+    let e5: Array<Text> =[std.text.clone(&""), std.text.clone(&""), std.text.clone(&"")];
+    if!arr_eq(&s5,&e5) {
+        return 20;
+    }
+    // Empty delimiter splits into UTF-8 scalar codepoints
+    let s6: Array<Text> = std.text.split(&"a日😀",&"");
+    let e6: Array<Text> =[std.text.clone(&"a"), std.text.clone(&"日"), std.text.clone(&"😀")];
+    if!arr_eq(&s6,&e6) {
+        return 21;
+    }
+    let s7: Array<Text> = std.text.split(&"",&"");
+    if std.array.len(&s7) != 0 {
+        return 22;
+    }
+    std.console.print_text(&"STD_TEXT_UTILS_OK");
+    return 0;
+}

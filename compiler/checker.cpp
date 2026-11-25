@@ -1972,14 +1972,18 @@ private:
                 const Expr& first = *expr.args[0];
                 return known_type(first.kind == Expr::Kind::Unary ? *first.args[0] : first, locals);
             }
-            if (expr.value == "std.text.clone" || expr.value == "std.text.concat")
+            if (expr.value == "std.text.clone" || expr.value == "std.text.concat" ||
+                expr.value == "std.text.trim")
                 return Type("Text", false, true);
-            if (expr.value == "std.text.equals") return Type::Bool;
+            if (expr.value == "std.text.equals" || expr.value == "std.text.starts_with" ||
+                expr.value == "std.text.ends_with" || expr.value == "std.text.contains")
+                return Type::Bool;
             if (expr.value == "std.text.byte_len") return Type::USize;
             if (expr.value == "std.text.from_utf8" || expr.value == "std.text.slice_utf8")
                 return Type("Result<Text,Utf8Error>", true);
             if (expr.value == "std.text.byte_at") return Type("Option<U8>", true);
             if (expr.value == "std.text.to_bytes") return array_of(Type(Type::U8));
+            if (expr.value == "std.text.split") return array_of(Type("Text", false, true));
             if (expr.value == "std.text.find_byte") return Type("Option<USize>", true);
             if (expr.value.starts_with("std.console.")) return Type::Unit;
             if (expr.value == "std.process.arg_count") return Type::USize;
@@ -2511,8 +2515,11 @@ private:
             if (expr.value.starts_with(text_prefix)) {
                 std::string operation = expr.value.substr(text_prefix.size());
                 size_t arity = operation == "clone" || operation == "byte_len" ||
-                               operation == "from_utf8" || operation == "to_bytes" ? 1 :
+                               operation == "from_utf8" || operation == "to_bytes" ||
+                               operation == "trim" ? 1 :
                                operation == "equals" || operation == "concat" ||
+                               operation == "starts_with" || operation == "ends_with" ||
+                               operation == "contains" || operation == "split" ||
                                operation == "byte_at" ? 2 :
                                operation == "find_byte" || operation == "slice_utf8" ? 3 : 0;
                 if (!arity) throw Diagnostic(expr.span, "unknown Text intrinsic '" + expr.value + "'");
@@ -2537,6 +2544,11 @@ private:
                     expression(*expr.args[0], borrow_type(text_type, false), locals, owner);
                     semantic.register_array("U8", hir_type(Type(Type::U8)),
                         {semantic.file_id(), expr.span, 0, semantic.document_hash(), std::nullopt, {}});
+                } else if (operation == "split") {
+                    expression(*expr.args[0], borrow_type(text_type, false), locals, owner);
+                    expression(*expr.args[1], borrow_type(text_type, false), locals, owner);
+                    semantic.register_array("Text", hir_type(text_type),
+                        {semantic.file_id(), expr.span, 0, semantic.document_hash(), std::nullopt, {}});
                 } else {
                     for (auto& argument : expr.args)
                         expression(*argument, borrow_type(
@@ -2547,8 +2559,11 @@ private:
                               operation == "byte_at" ? Type("Option<U8>", true) :
                               operation == "find_byte" ? Type("Option<USize>", true) :
                               operation == "to_bytes" ? bytes_type :
+                              operation == "split" ? array_of(text_type) :
                               operation == "byte_len" ? Type(Type::USize) :
-                              operation == "equals" ? Type(Type::Bool) : text_type;
+                              (operation == "equals" || operation == "starts_with" ||
+                               operation == "ends_with" || operation == "contains") ? Type(Type::Bool) :
+                              text_type;
                 require_expected(result, expected, expr.span);
                 semantic.annotate_intrinsic(expr.span, "text_" + operation, hir_type(result));
                 expr.type = result;

@@ -608,18 +608,25 @@ void verify_mir(const MirProgram& program) {
                     break;
                 case MirOpKind::Text: {
                     size_t arity = op.arithmetic_op == "clone" || op.arithmetic_op == "byte_len" ||
-                                   op.arithmetic_op == "from_utf8" || op.arithmetic_op == "to_bytes" ? 1 :
+                                   op.arithmetic_op == "from_utf8" || op.arithmetic_op == "to_bytes" ||
+                                   op.arithmetic_op == "trim" ? 1 :
                                    op.arithmetic_op == "equals" || op.arithmetic_op == "concat" ||
+                                   op.arithmetic_op == "starts_with" || op.arithmetic_op == "ends_with" ||
+                                   op.arithmetic_op == "contains" || op.arithmetic_op == "split" ||
                                    op.arithmetic_op == "byte_at" ? 2 :
                                    op.arithmetic_op == "find_byte" || op.arithmetic_op == "slice_utf8" ? 3 : 0;
                     TypeId bytes_array = SemanticModel::intern_type("Array<U8>");
+                    TypeId text_array = SemanticModel::intern_type("Array<Text>");
                     TypeId result_type = op.arithmetic_op == "from_utf8" || op.arithmetic_op == "slice_utf8" ?
                                          SemanticModel::intern_type("Result<Text,Utf8Error>") :
                                          op.arithmetic_op == "byte_at" ? SemanticModel::intern_type("Option<U8>") :
                                          op.arithmetic_op == "find_byte" ? SemanticModel::intern_type("Option<USize>") :
                                          op.arithmetic_op == "to_bytes" ? bytes_array :
+                                         op.arithmetic_op == "split" ? text_array :
                                          op.arithmetic_op == "byte_len" ? scalar_id(ScalarType::USize) :
-                                         op.arithmetic_op == "equals" ? bool_type() : text_type();
+                                         (op.arithmetic_op == "equals" || op.arithmetic_op == "starts_with" ||
+                                          op.arithmetic_op == "ends_with" || op.arithmetic_op == "contains") ?
+                                         bool_type() : text_type();
                     TypeId base = op.arithmetic_op == "from_utf8" ? bytes_array : text_type();
                     TypeId borrow = op.arithmetic_op == "from_utf8" ?
                                     SemanticModel::intern_type("&Array<U8>") :
@@ -629,6 +636,8 @@ void verify_mir(const MirProgram& program) {
                         layout_ok = arrays.contains(bytes_array) && enum_layouts.contains(result_type);
                     else if (op.arithmetic_op == "to_bytes")
                         layout_ok = arrays.contains(bytes_array);
+                    else if (op.arithmetic_op == "split")
+                        layout_ok = arrays.contains(text_array);
                     else if (op.arithmetic_op == "byte_at" || op.arithmetic_op == "find_byte" ||
                              op.arithmetic_op == "slice_utf8")
                         layout_ok = enum_layouts.contains(result_type);

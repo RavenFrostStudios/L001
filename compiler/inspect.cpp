@@ -451,6 +451,7 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     add(intent, "mutation", name, node.origin);
                 if (name == "std.text.concat" || name == "std.text.from_utf8" ||
                     name == "std.text.to_bytes" || name == "std.text.slice_utf8" ||
+                    name == "std.text.trim" || name == "std.text.split" ||
                     name == "std.array.clone" || name == "std.map.clone" || name == "std.map.keys" ||
                     name.starts_with("std.num.format_") ||
                     name == "std.process.arg" || name == "std.env.get" || name == "std.env.current_dir" ||
@@ -510,7 +511,8 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                         add(lowered, "explicit_clone", "text_clone", op.origin);
                         add(lowered, "retain", "text_retain_if_owned", op.origin);
                     } else if (op.arithmetic_op == "concat" || op.arithmetic_op == "from_utf8" ||
-                               op.arithmetic_op == "to_bytes" || op.arithmetic_op == "slice_utf8")
+                               op.arithmetic_op == "to_bytes" || op.arithmetic_op == "slice_utf8" ||
+                               op.arithmetic_op == "trim" || op.arithmetic_op == "split")
                         add(lowered, "allocation", "text_" + op.arithmetic_op, op.origin);
                     break;
                 case MirOpKind::ArrayConstruct:

@@ -327,6 +327,39 @@ static l001_text l001_text_concat(const l001_text *left, const l001_text *right,
     if (right->length) memcpy(result.owner->bytes + left->length, right->data, right->length);
     return result;
 }
+static uint8_t l001_text_starts_with(const l001_text *haystack, const l001_text *prefix) {
+    return haystack->length >= prefix->length &&
+           (prefix->length == 0 || memcmp(haystack->data, prefix->data, prefix->length) == 0);
+}
+static uint8_t l001_text_ends_with(const l001_text *haystack, const l001_text *suffix) {
+    return haystack->length >= suffix->length &&
+           (suffix->length == 0 ||
+            memcmp(haystack->data + (haystack->length - suffix->length), suffix->data, suffix->length) == 0);
+}
+static uint8_t l001_text_contains(const l001_text *haystack, const l001_text *needle) {
+    if (needle->length == 0) return 1;
+    if (needle->length > haystack->length) return 0;
+    size_t limit = haystack->length - needle->length;
+    for (size_t i = 0; i <= limit; ++i) {
+        if (haystack->data[i] == needle->data[0] &&
+            memcmp(haystack->data + i, needle->data, needle->length) == 0)
+            return 1;
+    }
+    return 0;
+}
+static int l001_is_ascii_space(unsigned char c) {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+static l001_text l001_text_trim(const l001_text *source, int line) {
+    size_t start = 0;
+    size_t end = source->length;
+    while (start < end && l001_is_ascii_space(source->data[start])) ++start;
+    while (end > start && l001_is_ascii_space(source->data[end - 1])) --end;
+    size_t len = end - start;
+    l001_text res = l001_text_allocate(len, line);
+    if (len) memcpy(res.owner->bytes, source->data + start, len);
+    return res;
+}
 extern int l001_process_argc;
 extern char **l001_process_argv;
 static L001_NORETURN void l001_console_write_failure(int line) {
@@ -1784,13 +1817,62 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << line << ");\n"
                             << "        }\n"
                             << "    }\n";
+                    } else if (op.arithmetic_op == "split") {
+                        std::string source = value_name(op.inputs[0]);
+                        std::string delim = value_name(op.inputs[1]);
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){NULL, 0, 0};\n"
+                            << "    {\n"
+                            << "        const unsigned char *l001_sdata = " << source << "->data;\n"
+                            << "        size_t l001_slen = " << source << "->length;\n"
+                            << "        const unsigned char *l001_ddata = " << delim << "->data;\n"
+                            << "        size_t l001_dlen = " << delim << "->length;\n"
+                            << "        if (l001_dlen == 0) {\n"
+                            << "            size_t l001_pos = 0;\n"
+                            << "            while (l001_pos < l001_slen) {\n"
+                            << "                unsigned char l001_b = l001_sdata[l001_pos];\n"
+                            << "                size_t l001_w = l001_b < 0x80U ? 1U : (l001_b >= 0xc2U && l001_b <= 0xdfU) ? 2U : (l001_b >= 0xe0U && l001_b <= 0xefU) ? 3U : 4U;\n"
+                            << "                if (l001_w > l001_slen - l001_pos) l001_w = l001_slen - l001_pos;\n"
+                            << "                l001_text l001_part = l001_text_allocate(l001_w, " << line << ");\n"
+                            << "                memcpy(l001_part.owner->bytes, l001_sdata + l001_pos, l001_w);\n"
+                            << "                " << result << ".data = (l001_text *)l001_array_grow(" << result
+                            << ".data, " << result << ".length, &" << result << ".capacity, "
+                            << result << ".length + 1U, sizeof(l001_text), " << line << ");\n"
+                            << "                " << result << ".data[" << result << ".length++] = l001_part;\n"
+                            << "                l001_pos += l001_w;\n"
+                            << "            }\n"
+                            << "        } else {\n"
+                            << "            size_t l001_pos = 0;\n"
+                            << "            size_t l001_i = 0;\n"
+                            << "            while (l001_i + l001_dlen <= l001_slen) {\n"
+                            << "                if (l001_sdata[l001_i] == l001_ddata[0] && memcmp(l001_sdata + l001_i, l001_ddata, l001_dlen) == 0) {\n"
+                            << "                    size_t l001_plen = l001_i - l001_pos;\n"
+                            << "                    l001_text l001_part = l001_text_allocate(l001_plen, " << line << ");\n"
+                            << "                    if (l001_plen) memcpy(l001_part.owner->bytes, l001_sdata + l001_pos, l001_plen);\n"
+                            << "                    " << result << ".data = (l001_text *)l001_array_grow(" << result
+                            << ".data, " << result << ".length, &" << result << ".capacity, "
+                            << result << ".length + 1U, sizeof(l001_text), " << line << ");\n"
+                            << "                    " << result << ".data[" << result << ".length++] = l001_part;\n"
+                            << "                    l001_pos = l001_i + l001_dlen;\n"
+                            << "                    l001_i = l001_pos;\n"
+                            << "                } else { ++l001_i; }\n"
+                            << "            }\n"
+                            << "            size_t l001_tail = l001_slen - l001_pos;\n"
+                            << "            l001_text l001_part = l001_text_allocate(l001_tail, " << line << ");\n"
+                            << "            if (l001_tail) memcpy(l001_part.owner->bytes, l001_sdata + l001_pos, l001_tail);\n"
+                            << "            " << result << ".data = (l001_text *)l001_array_grow(" << result
+                            << ".data, " << result << ".length, &" << result << ".capacity, "
+                            << result << ".length + 1U, sizeof(l001_text), " << line << ");\n"
+                            << "            " << result << ".data[" << result << ".length++] = l001_part;\n"
+                            << "        }\n"
+                            << "    }\n";
                     } else {
                         out << "    " << result << " = l001_text_" << op.arithmetic_op << "(";
                         for (size_t i = 0; i < op.inputs.size(); ++i) {
                             if (i) out << ", ";
                             out << value_name(op.inputs[i]);
                         }
-                        if (op.arithmetic_op == "clone" || op.arithmetic_op == "concat")
+                        if (op.arithmetic_op == "clone" || op.arithmetic_op == "concat" ||
+                            op.arithmetic_op == "trim")
                             out << ", " << line;
                         out << ");\n";
                     }

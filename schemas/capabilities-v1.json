@@ -89,6 +89,7 @@
     "i64_u64_in_place_heapsort",
     "std_text_checked_utf8_conversion",
     "std_text_byte_extraction_and_utf8_slicing",
+    "std_text_search_trim_and_split",
     "std_console_stdout_stderr_newline",
     "std_process_argv_option_text",
     "std_env_and_path",
