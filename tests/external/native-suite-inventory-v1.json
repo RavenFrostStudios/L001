@@ -1,7 +1,7 @@
 {
   "version": 1,
   "selectedBackend": [
-    "tests/m0.sh", "tests/mir.sh", "tests/scalar.sh", "tests/integer.sh",
+    "tests/m0.sh", "tests/parser.sh", "tests/mir.sh", "tests/scalar.sh", "tests/integer.sh",
     "tests/float.sh", "tests/bindings.sh", "tests/conditionals.sh", "tests/loops.sh",
     "tests/match_const.sh", "tests/match_expr.sh", "tests/m1_gate.sh", "tests/records.sh", "tests/enums.sh",
     "tests/option_result.sh", "tests/moves.sh", "tests/borrows.sh", "tests/cleanup.sh",
@@ -21,7 +21,7 @@
     "tests/agent_remaining.sh"
   ],
   "nonNative": [
-    "tests/all_selftest.sh", "tests/source_lexer.sh", "tests/parser.sh", "tests/semantic.sh",
+    "tests/all_selftest.sh", "tests/source_lexer.sh", "tests/semantic.sh",
     "tests/manifest.sh", "tests/formatter.sh", "tests/inspect.sh", "tests/cost.sh",
     "tests/edit.sh", "tests/m4_gate.sh", "tests/reference_docs.sh", "tests/runtime_harness.sh",
     "tests/local_handoff.sh", "tests/external_evidence.sh", "tests/external_cmake.sh",

@@ -160,8 +160,9 @@ class ParityTests(unittest.TestCase):
         suites = registry(ROOT)
         required = native_suites(ROOT, suites)
         self.assertIn('tests/m0.sh', required)
+        self.assertIn('tests/parser.sh', required)
         self.assertIn('tests/agent_harness.sh', required)
-        self.assertNotIn('tests/parser.sh', required)
+        self.assertNotIn('tests/source_lexer.sh', required)
         self.assertIn('tests/external_clang.sh', suites)
 
     def test_python_drivers_are_in_native_inventory(self):

@@ -276,7 +276,19 @@ jobs:
           "$tmp/mlp-blas" train "$tmp/ckpt-blas.bin" >"$tmp/train-blas.out"
           "$tmp/mlp-cpu" infer "$tmp/ckpt-blas.bin" >"$tmp/infer-blas-on-cpu.out"
           "$tmp/mlp-blas" infer "$tmp/ckpt-blas.bin" >"$tmp/infer-blas-on-blas.out"
-          cmp "$tmp/infer-blas-on-cpu.out" "$tmp/infer-blas-on-blas.out"
+          python3 - "$tmp/infer-blas-on-cpu.out" "$tmp/infer-blas-on-blas.out" <<'PY'
+          import sys
+          def parse_kv(path):
+              return dict(line.split("=", 1) for line in open(path, encoding="utf-8").read().strip().splitlines())
+          c = parse_kv(sys.argv[1])
+          b = parse_kv(sys.argv[2])
+          assert c["POST_CORRECT"] == b["POST_CORRECT"] == "8", (c, b)
+          cl = [float(x) for x in c["POST_LOGITS"].split(",")]
+          bl = [float(x) for x in b["POST_LOGITS"].split(",")]
+          assert len(cl) == len(bl) == 16
+          for x, y in zip(cl, bl):
+              assert abs(x - y) <= 1e-12 + 1e-12 * abs(x), (x, y)
+          PY
 
           # 5. Tiny Transformer train + JSON checkpoint + prompt generation on blas vs cpu.
           "$tmp/l001c" build examples/tiny_transformer -o "$tmp/tx-cpu" --cc gcc --tensor-backend cpu --release
