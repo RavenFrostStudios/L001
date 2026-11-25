@@ -293,8 +293,9 @@ jobs:
           # 5. Tiny Transformer train + JSON checkpoint + prompt generation on blas vs cpu.
           "$tmp/l001c" build examples/tiny_transformer -o "$tmp/tx-cpu" --cc gcc --tensor-backend cpu --release
           "$tmp/l001c" build examples/tiny_transformer -o "$tmp/tx-blas" --cc gcc --tensor-backend blas --release
-          L001_CKPT_DIR="$tmp/tx-dir" "$tmp/tx-blas" >"$tmp/tx-blas.out"
-          "$tmp/tx-cpu" generate "$tmp/tx-dir/tiny_transformer.ckpt.json" "the cat" >"$tmp/gen-cpu.out"
-          "$tmp/tx-blas" generate "$tmp/tx-dir/tiny_transformer.ckpt.json" "the cat" >"$tmp/gen-blas.out"
+          "$tmp/tx-blas" train "$tmp/ckpt-blas.json" >"$tmp/tx-blas.out"
+          "$tmp/tx-cpu" generate "$tmp/ckpt-blas.json" "the   cat   the" >"$tmp/gen-cpu.out"
+          "$tmp/tx-blas" generate "$tmp/ckpt-blas.json" "the   cat   the" >"$tmp/gen-blas.out"
           cmp "$tmp/gen-cpu.out" "$tmp/gen-blas.out"
+          rg -Fq "NEXT_TOKEN=mat" "$tmp/gen-blas.out"
           echo "L001_OPENBLAS_PROBE=passed"
