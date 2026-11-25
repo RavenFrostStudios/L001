@@ -286,7 +286,8 @@ deterministically when owning handles drop. `l001c build/run` accepts opt-in
 `simd` selects cache-blocked in-repo SIMD kernels; `blas` dispatches to CBLAS
 when installed, failing closed if absent) and records `"tensor_backend"` in
 `*.build.json` and incremental cache keys. GPU/distributed execution remains
-unsupported. See
+unsupported (opt-in M07b GPU backend design contract is specified in
+[decision 0075](decisions/0075-m07b-gpu-tensor-backend-contract.md)). See
 [tensor autodiff fixture](../tests/fixtures/tensor_autodiff/ops_and_grad.l001),
 [M07a backend suite](../tests/tensor_m07a.sh),
 [M08 transformer suite](../tests/tensor_m08.sh),
