@@ -2015,7 +2015,8 @@ private:
                     return Type("Result<Tensor,TensorError>", true);
                 if (op == "to_f64" || op == "grad_f64") return Type("Result<Array<F64>,TensorError>", true);
                 if (op == "to_f32" || op == "grad_f32") return Type("Result<Array<F32>,TensorError>", true);
-                if (op == "item_f64") return Type("Result<F64,TensorError>", true);
+                if (op == "item_f64" || op == "grad_norm" || op == "clip_grad_norm")
+                    return Type("Result<F64,TensorError>", true);
                 if (op == "item_f32") return Type("Result<F32,TensorError>", true);
                 if (op == "argmax_row") return Type("Result<USize,TensorError>", true);
                 if (op == "backward" || op == "sgd_step" || op == "adamw_step")
@@ -2708,18 +2709,19 @@ private:
                 bool meta_bool = op == "is_f64";
                 bool extract_f64 = op == "to_f64" || op == "grad_f64";
                 bool extract_f32 = op == "to_f32" || op == "grad_f32";
-                bool item_f64 = op == "item_f64";
+                bool item_f64 = op == "item_f64" || op == "grad_norm";
+                bool clip_grad_op = op == "clip_grad_norm";
                 bool item_f32 = op == "item_f32";
                 bool argmax_op = op == "argmax_row";
                 if (!ctor_f64 && !ctor_f32 && !binary && !unary && !scale_op && !shape2_op &&
                     !layer_norm_op && !embedding_op && !backward_op && !zero_grad_op &&
                     !sgd_op && !adamw_op && !meta_usize && !meta_bool && !extract_f64 &&
-                    !extract_f32 && !item_f64 && !item_f32 && !argmax_op)
+                    !extract_f32 && !item_f64 && !clip_grad_op && !item_f32 && !argmax_op)
                     throw Diagnostic(expr.span, "unknown tensor intrinsic '" + expr.value + "'");
                 size_t arity = adamw_op ? 9U :
                                (ctor_f64 || ctor_f32 || layer_norm_op) ? 4U :
                                shape2_op ? 3U :
-                               (binary || scale_op || embedding_op || sgd_op || argmax_op) ? 2U : 1U;
+                               (binary || scale_op || embedding_op || sgd_op || clip_grad_op || argmax_op) ? 2U : 1U;
                 if (expr.args.size() != arity)
                     throw Diagnostic(expr.span, "tensor intrinsic argument count mismatch");
                 if (ctor_f64 || ctor_f32) {
@@ -2748,7 +2750,7 @@ private:
                     expression(*expr.args[1], borrow_type(array_of(Type(Type::USize)), false), locals, owner);
                 } else if (backward_op || zero_grad_op) {
                     expression(*expr.args[0], borrow_type(tensor_t, true), locals, owner);
-                } else if (sgd_op) {
+                } else if (sgd_op || clip_grad_op) {
                     expression(*expr.args[0], borrow_type(tensor_t, true), locals, owner);
                     expression(*expr.args[1], Type(Type::F64), locals, owner);
                 } else if (adamw_op) {
@@ -2772,7 +2774,7 @@ private:
                         Type("Result<Tensor,TensorError>", true) :
                     extract_f64 ? Type("Result<Array<F64>,TensorError>", true) :
                     extract_f32 ? Type("Result<Array<F32>,TensorError>", true) :
-                    item_f64 ? Type("Result<F64,TensorError>", true) :
+                    (item_f64 || clip_grad_op) ? Type("Result<F64,TensorError>", true) :
                     item_f32 ? Type("Result<F32,TensorError>", true) :
                     argmax_op ? Type("Result<USize,TensorError>", true) :
                     (backward_op || sgd_op || adamw_op) ? Type("Result<Unit,TensorError>", true) :

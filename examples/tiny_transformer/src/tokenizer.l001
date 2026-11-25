@@ -1,0 +1,53 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module tokenizer;
+
+pub record Tokenizer {
+    vocab: Array<Text>,
+    to_id: Map<Text,
+    USize>,
+}
+
+pub fn build_default() -> Tokenizer {
+    let vocab: Array<Text> =[std.text.clone(&"<unk>"), std.text.clone(&"the"), std.text.clone(&"cat"), std.text.clone(&"sat"), std.text.clone(&"mat"), std.text.clone(&"and"), std.text.clone(&"took"), std.text.clone(&"nap"),];
+    var to_id: Map<Text,
+    USize> = std.map.new();
+    let n: USize = std.array.len(&vocab);
+    for i in 0 .. n {
+        let _prev: Option<USize> = std.map.insert(&mut to_id, std.text.clone(&vocab[i]), i);
+    }
+    return Tokenizer {
+        vocab: move vocab,
+        to_id: move to_id
+    };
+}
+
+pub fn encode(tok: &Tokenizer, raw: &Text) -> Array<USize> {
+    let trimmed: Text = std.text.trim(raw);
+    var ids: Array<USize> =[];
+    if std.text.byte_len(&trimmed) == 0 {
+        return move ids;
+    }
+    let parts: Array<Text> = std.text.split(&trimmed,&" ");
+    let n: USize = std.array.len(&parts);
+    for i in 0 .. n {
+        if std.text.byte_len(&parts[i]) == 0 {
+            continue;
+        }
+        let found: Option<USize> = std.map.get(&tok.to_id,&parts[i]);
+        let id: USize = match found {
+            Some(v) => v,
+            None => 0,
+        };
+        std.array.push(&mut ids, id);
+    }
+    return move ids;
+}
+
+pub fn decode_id(tok: &Tokenizer, id: USize) -> Text {
+    let n: USize = std.array.len(&tok.vocab);
+    if id < n {
+        return std.text.clone(&tok.vocab[id]);
+    }
+    return std.text.clone(&"<unk>");
+}

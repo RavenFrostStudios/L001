@@ -2141,6 +2141,19 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << "      else { " << result << ".l001_tag = 0U; "
                             << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = 0; }\n"
                             << "    }\n";
+                    } else if (top == "grad_norm" || top == "clip_grad_norm") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
+                            << "    { double l001_gn = 0.0;\n"
+                            << "      int l001_terr = "
+                            << (top == "grad_norm"
+                                ? "l001_tensor_grad_norm(" + value_name(op.inputs[0]) + ", &l001_gn)"
+                                : "l001_tensor_clip_grad_norm(" + value_name(op.inputs[0]) + ", " + value_name(op.inputs[1]) + ", &l001_gn)")
+                            << ";\n"
+                            << "      if (l001_terr >= 0) { " << result << ".l001_tag = 1U; "
+                            << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = (uint32_t)l001_terr; }\n"
+                            << "      else { " << result << ".l001_tag = 0U; "
+                            << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_gn; }\n"
+                            << "    }\n";
                     } else if (top == "argmax_row") {
                         out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
                             << "    { size_t l001_best = 0;\n"

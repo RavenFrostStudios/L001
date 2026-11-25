@@ -1,0 +1,118 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module grad_clip;
+
+fn print_f64_row(prefix: &Text, values: &Array<F64>) -> Unit !{ io }
+{
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0 .. n {
+        if i > 0 {
+            line = std.text.concat(&line,&",");
+        }
+        let s: Text = std.num.format_f64(values[i]);
+        line = std.text.concat(&line,&s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn print_f32_row(prefix: &Text, values: &Array<F32>) -> Unit !{ io }
+{
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0 .. n {
+        if i > 0 {
+            line = std.text.concat(&line,&",");
+        }
+        let s: Text = std.num.format_f32(values[i]);
+        line = std.text.concat(&line,&s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn expect_err_f64(res: Result<F64, TensorError>, expected: TensorError) -> Bool {
+    return match res {
+        Ok(_v) => false,
+        Err(e) => match e {
+            TensorError.NoGradient => match expected {
+                TensorError.NoGradient => true,
+                _ => false,
+            },
+            TensorError.InvalidOperation => match expected {
+                TensorError.InvalidOperation => true,
+                _ => false,
+            },
+            _ => false,
+        },
+    };
+}
+
+fn cost_grad_norm_only(t: &Tensor) -> Result<F64, TensorError> {
+    return std.tensor.grad_norm(t);
+}
+
+fn cost_clip_only(t: &mut Tensor, max_norm: F64) -> Result<F64, TensorError> {
+    return std.tensor.clip_grad_norm(t, max_norm);
+}
+
+fn run_checks() -> Result<I32, TensorError> !{ io }
+{
+    // 1. Negative checks: NoGradient & invalid max_norm
+    var no_grad_t: Tensor = std.tensor.from_f64(1, 2,&[1.0, 2.0], false)?;
+    if!expect_err_f64(cost_grad_norm_only(&no_grad_t), TensorError.NoGradient) {
+        return Ok(1);
+    }
+    if!expect_err_f64(cost_clip_only(&mut no_grad_t, 1.0), TensorError.NoGradient) {
+        return Ok(2);
+    }
+    var fresh: Tensor = std.tensor.from_f64(1, 2,&[3.0, 4.0], true)?;
+    let zero_n: F64 = cost_grad_norm_only(&fresh)?;
+    if zero_n != 0.0 {
+        return Ok(3);
+    }
+    if!expect_err_f64(cost_clip_only(&mut fresh, 0.0), TensorError.InvalidOperation) {
+        return Ok(4);
+    }
+    if!expect_err_f64(cost_clip_only(&mut fresh, -2.5), TensorError.InvalidOperation) {
+        return Ok(5);
+    }
+    // 2. F64 exact grad_norm + clip_grad_norm (below threshold -> untouched; above -> scaled to max_norm)
+    // With loss = sum(a * w), grad(a) = w = [3.0, 4.0] => norm = 5.0
+    var a64: Tensor = std.tensor.from_f64(1, 2,&[1.0, 2.0], true)?;
+    let w64: Tensor = std.tensor.from_f64(1, 2,&[3.0, 4.0], false)?;
+    let p64: Tensor = std.tensor.mul(&a64,&w64)?;
+    var l64: Tensor = std.tensor.sum(&p64)?;
+    std.tensor.backward(&mut l64)?;
+    let gn64_before: F64 = std.tensor.grad_norm(&a64)?;
+    let clip_noop: F64 = std.tensor.clip_grad_norm(&mut a64, 10.0)?;
+    let g64_noop: Array<F64> = std.tensor.grad_f64(&a64)?;
+    let clip_hit: F64 = std.tensor.clip_grad_norm(&mut a64, 2.0)?;
+    let gn64_after: F64 = std.tensor.grad_norm(&a64)?;
+    let g64_after: Array<F64> = std.tensor.grad_f64(&a64)?;
+    print_f64_row(&"F64_NORMS=",&[gn64_before, clip_noop, clip_hit, gn64_after]);
+    print_f64_row(&"F64_G_NOOP=",&g64_noop);
+    print_f64_row(&"F64_G_AFTER=",&g64_after);
+    // 3. F32 exact grad_norm + clip_grad_norm
+    var a32: Tensor = std.tensor.from_f32(1, 3,&[1.0, 2.0, 3.0], true)?;
+    let w32: Tensor = std.tensor.from_f32(1, 3,&[2.0, -3.0, 6.0], false)?;
+    let p32: Tensor = std.tensor.mul(&a32,&w32)?;
+    var l32: Tensor = std.tensor.sum(&p32)?;
+    std.tensor.backward(&mut l32)?;
+    let gn32_before: F64 = std.tensor.grad_norm(&a32)?;
+    let clip32_hit: F64 = std.tensor.clip_grad_norm(&mut a32, 3.5)?;
+    let gn32_after: F64 = std.tensor.grad_norm(&a32)?;
+    let g32_after: Array<F32> = std.tensor.grad_f32(&a32)?;
+    print_f64_row(&"F32_NORMS=",&[gn32_before, clip32_hit, gn32_after]);
+    print_f32_row(&"F32_G_AFTER=",&g32_after);
+    return Ok(0);
+}
+
+fn main() -> I32 !{ io }
+{
+    return match run_checks() {
+        Ok(rc) => rc,
+        Err(_e) => 99,
+    };
+}

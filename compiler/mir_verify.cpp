@@ -792,13 +792,14 @@ void verify_mir(const MirProgram& program) {
                     bool meta_bool = name == "is_f64";
                     bool extract_f64 = name == "to_f64" || name == "grad_f64";
                     bool extract_f32 = name == "to_f32" || name == "grad_f32";
-                    bool item_f64 = name == "item_f64";
+                    bool item_f64 = name == "item_f64" || name == "grad_norm";
+                    bool clip_grad_op = name == "clip_grad_norm";
                     bool item_f32 = name == "item_f32";
                     bool argmax_op = name == "argmax_row";
                     if (!ctor_f64 && !ctor_f32 && !binary && !unary && !scale_op && !shape2_op &&
                         !layer_norm_op && !embedding_op && !backward_op && !zero_grad_op &&
                         !sgd_op && !adamw_op && !meta_usize && !meta_bool && !extract_f64 &&
-                        !extract_f32 && !item_f64 && !item_f32 && !argmax_op)
+                        !extract_f32 && !item_f64 && !clip_grad_op && !item_f32 && !argmax_op)
                         invalid("L001-MIR-007", "invalid tensor operation", op.origin);
                     TypeId ref_t = SemanticModel::intern_type("&Tensor");
                     TypeId mut_t = SemanticModel::intern_type("&mut Tensor");
@@ -808,7 +809,7 @@ void verify_mir(const MirProgram& program) {
                     size_t arity = adamw_op ? 9U :
                                    (ctor_f64 || ctor_f32 || layer_norm_op) ? 4U :
                                    shape2_op ? 3U :
-                                   (binary || scale_op || embedding_op || sgd_op || argmax_op) ? 2U : 1U;
+                                   (binary || scale_op || embedding_op || sgd_op || clip_grad_op || argmax_op) ? 2U : 1U;
                     bool args_ok = op.inputs.size() == arity;
                     if (args_ok) {
                         if (ctor_f64 || ctor_f32)
@@ -836,7 +837,7 @@ void verify_mir(const MirProgram& program) {
                                       available.at(op.inputs[1]) == ref_usize;
                         else if (backward_op || zero_grad_op)
                             args_ok = available.at(op.inputs[0]) == mut_t;
-                        else if (sgd_op)
+                        else if (sgd_op || clip_grad_op)
                             args_ok = available.at(op.inputs[0]) == mut_t &&
                                       available.at(op.inputs[1]) == scalar_id(ScalarType::F64);
                         else if (adamw_op)
@@ -860,7 +861,7 @@ void verify_mir(const MirProgram& program) {
                             SemanticModel::intern_type("Result<Tensor,TensorError>") :
                         extract_f64 ? SemanticModel::intern_type("Result<Array<F64>,TensorError>") :
                         extract_f32 ? SemanticModel::intern_type("Result<Array<F32>,TensorError>") :
-                        item_f64 ? SemanticModel::intern_type("Result<F64,TensorError>") :
+                        (item_f64 || clip_grad_op) ? SemanticModel::intern_type("Result<F64,TensorError>") :
                         item_f32 ? SemanticModel::intern_type("Result<F32,TensorError>") :
                         argmax_op ? SemanticModel::intern_type("Result<USize,TensorError>") :
                         (backward_op || sgd_op || adamw_op) ? SemanticModel::intern_type("Result<Unit,TensorError>") :

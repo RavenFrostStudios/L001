@@ -99,6 +99,7 @@
     "tensor_backend_vtable_and_simd_blas_dispatch",
     "tensor_transformer_primitives_and_adamw",
     "tensor_shape_partition_and_multihead_ops",
+    "tensor_grad_norm_and_clipping",
     "hir_source_identity",
     "verified_mir",
     "target_specific_mir_aggregate_layouts",

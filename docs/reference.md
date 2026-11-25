@@ -258,7 +258,8 @@ with reverse-mode automatic differentiation (`TensorError` reports
 `OutOfMemory`, and `NoGradient`). Operations include `std.tensor.from_f64/from_f32`,
 `add`, `sub`, `mul`, `matmul`, `add_bias`, `scale`, `tanh`, `relu`, `gelu`, `transpose`, `softmax`, `layer_norm`, `embedding`,
 `reshape`, `slice_cols`, `concat_cols`, `sum`, `mean`, `mse_loss`,
-`softmax_ce_loss`, `backward`, `zero_grad`, `sgd_step`, `adamw_step`,
+`softmax_ce_loss`, `backward`, `zero_grad`, `grad_norm`, `clip_grad_norm`,
+`sgd_step`, `adamw_step`,
 `rows`, `cols`, `is_f64`, `to_f64/to_f32`, `grad_f64/grad_f32`,
 `item_f64/item_f32`, and `argmax_row`. Intermediate autograd nodes are released
 deterministically when owning handles drop. `l001c build/run` accepts opt-in
@@ -271,10 +272,12 @@ unsupported. See
 [M07a backend suite](../tests/tensor_m07a.sh),
 [M08 transformer suite](../tests/tensor_m08.sh),
 [M09 multi-head & checkpoint suite](../tests/tensor_m09.sh),
+[M10 grad clipping & tokenizer suite](../tests/tensor_m10.sh),
 [decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md),
 [decision 0067](decisions/0067-m07-tensor-accelerator-backend-scope.md),
-[decision 0068](decisions/0068-m08-transformer-tensor-primitives-and-adamw.md), and
-[decision 0070](decisions/0070-m09-tensor-shape-partition-and-multihead-checkpointing.md).
+[decision 0068](decisions/0068-m08-transformer-tensor-primitives-and-adamw.md),
+[decision 0070](decisions/0070-m09-tensor-shape-partition-and-multihead-checkpointing.md), and
+[decision 0072](decisions/0072-m10-grad-clipping-and-pure-l001-tokenizer.md).
 
 ## Failures and diagnostics
 

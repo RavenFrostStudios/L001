@@ -1348,6 +1348,54 @@ static int l001_tensor_adamw_step(l001_tensor *p_in, l001_tensor *m_in, l001_ten
     return -1;
 }
 
+static int l001_tensor_grad_norm(const l001_tensor *t, double *out) {
+    *out = 0.0;
+    if (!t || !t->node || !t->node->requires_grad) return L001_TENSOR_ERR_NO_GRAD;
+    l001_tensor_node *n = t->node;
+    double sum_sq = 0.0;
+    if (n->dtype == L001_TENSOR_DTYPE_F64) {
+        if (n->grad_f64) {
+            for (size_t i = 0; i < n->count; ++i) {
+                double g = n->grad_f64[i];
+                sum_sq += g * g;
+            }
+        }
+    } else {
+        if (n->grad_f32) {
+            for (size_t i = 0; i < n->count; ++i) {
+                double g = (double)n->grad_f32[i];
+                sum_sq += g * g;
+            }
+        }
+    }
+    *out = sqrt(sum_sq);
+    return -1;
+}
+
+static int l001_tensor_clip_grad_norm(l001_tensor *t, double max_norm, double *out) {
+    *out = 0.0;
+    if (!t || !t->node || !t->node->requires_grad) return L001_TENSOR_ERR_NO_GRAD;
+    if (!(isfinite(max_norm) && max_norm > 0.0)) return L001_TENSOR_ERR_INVALID_OP;
+    double norm = 0.0;
+    int err = l001_tensor_grad_norm(t, &norm);
+    if (err >= 0) return err;
+    *out = norm;
+    if (isfinite(norm) && norm > max_norm) {
+        double scale = max_norm / norm;
+        l001_tensor_node *n = t->node;
+        if (n->dtype == L001_TENSOR_DTYPE_F64) {
+            if (n->grad_f64) {
+                for (size_t i = 0; i < n->count; ++i) n->grad_f64[i] *= scale;
+            }
+        } else {
+            if (n->grad_f32) {
+                for (size_t i = 0; i < n->count; ++i) n->grad_f32[i] = (float)((double)n->grad_f32[i] * scale);
+            }
+        }
+    }
+    return -1;
+}
+
 static int l001_tensor_argmax_row(const l001_tensor *t, size_t row, size_t *out) {
     *out = 0;
     if (!t || !t->node || row >= t->node->rows) return L001_TENSOR_ERR_INVALID_SHAPE;

@@ -469,7 +469,7 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
                 okay = "Tensor";
             else if (op == "to_f64" || op == "grad_f64") okay = "Array<F64>";
             else if (op == "to_f32" || op == "grad_f32") okay = "Array<F32>";
-            else if (op == "item_f64") okay = "F64";
+            else if (op == "item_f64" || op == "grad_norm" || op == "clip_grad_norm") okay = "F64";
             else if (op == "item_f32") okay = "F32";
             else if (op == "argmax_row") okay = "USize";
             else if (op == "backward" || op == "sgd_step" || op == "adamw_step") okay = "Unit";

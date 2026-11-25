@@ -198,6 +198,28 @@ pub fn zero_all_grads(w: &mut Weights) -> Unit {
     return;
 }
 
+pub fn clip_all_grads(w: &mut Weights, max_norm: F64) -> Result<Unit, TensorError> {
+    let _c0: F64 = std.tensor.clip_grad_norm(&mut w.tok_emb, max_norm)?;
+    let _c1: F64 = std.tensor.clip_grad_norm(&mut w.pos_emb, max_norm)?;
+    let _c2: F64 = std.tensor.clip_grad_norm(&mut w.ln1_g, max_norm)?;
+    let _c3: F64 = std.tensor.clip_grad_norm(&mut w.ln1_b, max_norm)?;
+    let _c4: F64 = std.tensor.clip_grad_norm(&mut w.wq, max_norm)?;
+    let _c5: F64 = std.tensor.clip_grad_norm(&mut w.wk, max_norm)?;
+    let _c6: F64 = std.tensor.clip_grad_norm(&mut w.wv, max_norm)?;
+    let _c7: F64 = std.tensor.clip_grad_norm(&mut w.wo, max_norm)?;
+    let _c8: F64 = std.tensor.clip_grad_norm(&mut w.ln2_g, max_norm)?;
+    let _c9: F64 = std.tensor.clip_grad_norm(&mut w.ln2_b, max_norm)?;
+    let _c10: F64 = std.tensor.clip_grad_norm(&mut w.w1, max_norm)?;
+    let _c11: F64 = std.tensor.clip_grad_norm(&mut w.b1, max_norm)?;
+    let _c12: F64 = std.tensor.clip_grad_norm(&mut w.w2, max_norm)?;
+    let _c13: F64 = std.tensor.clip_grad_norm(&mut w.b2, max_norm)?;
+    let _c14: F64 = std.tensor.clip_grad_norm(&mut w.lnf_g, max_norm)?;
+    let _c15: F64 = std.tensor.clip_grad_norm(&mut w.lnf_b, max_norm)?;
+    let _c16: F64 = std.tensor.clip_grad_norm(&mut w.w_head, max_norm)?;
+    let _c17: F64 = std.tensor.clip_grad_norm(&mut w.b_head, max_norm)?;
+    return Ok(());
+}
+
 pub fn step_param(p: &mut Tensor, m: &mut Tensor, v: &mut Tensor, lr: F64, step: USize,) -> Result<Unit, TensorError> {
     return std.tensor.adamw_step(p, m, v, lr, 0.9, 0.999, 0.00000001, 0.01, step);
 }
