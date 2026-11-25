@@ -69,7 +69,8 @@ def main():
     require(workflow["permissions"] == {"contents": "read"}, "CI permissions are too broad")
     jobs = workflow["jobs"]
     require(set(jobs) == {"linux-gcc-clean-checkout", "linux-clang-lld-probe",
-                          "linux-sanitized-compiler-probe", "windows-compile-probe"},
+                          "linux-sanitized-compiler-probe", "windows-compile-probe",
+                          "linux-clang-lld-parity", "linux-openblas-probe"},
             "external gate job set changed")
     for name, job in jobs.items():
         require(any(step.get("uses") == "actions/checkout@v7" for step in job["steps"]),
@@ -78,7 +79,9 @@ def main():
                 f"{name} has an invalid step")
     for name, condition in (("linux-clang-lld-probe", "run_clang"),
                             ("linux-sanitized-compiler-probe", "run_sanitizer"),
-                            ("windows-compile-probe", "run_windows")):
+                            ("windows-compile-probe", "run_windows"),
+                            ("linux-clang-lld-parity", "run_clang_parity"),
+                            ("linux-openblas-probe", "run_openblas")):
         require(jobs[name]["if"] == "${{ inputs." + condition + " }}",
                 f"{name} must be an explicit opt-in")
         require(workflow["on"]["workflow_dispatch"]["inputs"][condition]["default"] is False,
@@ -113,6 +116,12 @@ def main():
                 and step.get("with", {}).get("if-no-files-found") == "error"
                 for step in jobs["windows-compile-probe"]["steps"]),
             "Windows evidence must be retained and fail on absent artifacts")
+    require("clang_parity.py" in commands["linux-clang-lld-parity"] and
+            ("ld.lld" in commands["linux-clang-lld-parity"] or "lld" in commands["linux-clang-lld-parity"]),
+            "Clang parity job must invoke clang_parity.py with LLD installed")
+    require("libopenblas-dev" in commands["linux-openblas-probe"] and
+            "--tensor-backend blas" in commands["linux-openblas-probe"],
+            "OpenBLAS probe must install libopenblas-dev and exercise --tensor-backend blas")
     for path in ("tests/all.sh", "tests/build_compiler.sh", "examples/m0_exit.l001",
                  "schemas/capabilities-v1.json", "schemas/capabilities-report-v1.json",
                  "docs/reference.md", "docs/feature-map.json", "docs/limitations.md",

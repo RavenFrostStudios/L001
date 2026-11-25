@@ -15,6 +15,14 @@ name: L001 external evidence gates
         description: Run Windows compiler and generated-program probes
         type: boolean
         default: false
+      run_clang_parity:
+        description: Run full registered-suite GCC vs Clang/LLD parity gate
+        type: boolean
+        default: false
+      run_openblas:
+        description: Run live OpenBLAS --tensor-backend=blas verification
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -109,7 +117,38 @@ jobs:
         run: |
           cmake --preset sanitizer
           cmake --build --preset sanitizer
-          L001_TEST_COMPILER="$PWD/build/sanitizer/l001c" bash tests/all.sh
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys
+          root = os.getcwd()
+          inv = json.load(open("tests/external/native-suite-inventory-v1.json", encoding="utf-8"))
+          excluded = set(inv["fixedGccProtocol"])
+          reg = subprocess.check_output(
+              ["bash", "-c", 'source tests/all.sh; printf "%s\\n" "${required_suites[@]}"'],
+              text=True,
+          ).splitlines()
+          suites = [s for s in reg if s not in excluded]
+          env = os.environ.copy()
+          env["L001_TEST_COMPILER"] = os.path.join(root, "build/sanitizer/l001c")
+          total = 0
+          for suite in suites:
+              env["L001_TEST_SUITE"] = suite
+              res = subprocess.run(["bash", suite], env=env, text=True, capture_output=True)
+              sys.stdout.write(res.stdout)
+              sys.stderr.write(res.stderr)
+              if res.returncode != 0:
+                  print(f"sanitized compiler suite failed ({res.returncode}): {suite}", file=sys.stderr)
+                  sys.exit(res.returncode)
+              matches = re.findall(r"(?m)^L001_CASES=([1-9][0-9]*)$", res.stdout)
+              if len(matches) != 1:
+                  print(f"missing or duplicate L001_CASES in {suite}", file=sys.stderr)
+                  sys.exit(1)
+              cases = int(matches[0])
+              total += cases
+              print(f"sanitized suite passed: {suite} ({cases} cases)")
+          print(f"L001_SANITIZER_EXCLUDED=fixedGccProtocol ({len(excluded)} RLIMIT_AS suites)")
+          print(f"L001_SANITIZER_SUITES={len(suites)}")
+          print(f"L001_SANITIZER_TOTAL_CASES={total}")
+          PY
 
   windows-compile-probe:
     if: ${{ inputs.run_windows }}
@@ -133,3 +172,117 @@ jobs:
           path: build/windows-evidence/data
           if-no-files-found: error
           retention-days: 7
+
+  linux-clang-lld-parity:
+    if: ${{ inputs.run_clang_parity }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Clang/LLD parity prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build gcc g++ clang lld python3-yaml ripgrep bubblewrap
+          if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Run full GCC vs Clang/LLD parity gate
+        run: |
+          mkdir -p build/clang-parity
+          python3 tests/external/clang_parity.py prepare --source-root "$PWD" --workspace "$PWD/build/clang-parity"
+          python3 - <<'PY'
+          import json, subprocess
+          plan = json.load(open("build/clang-parity/plan.json", encoding="utf-8"))
+          subprocess.run(plan["commands"][0]["argv"], check=True)
+          PY
+      - name: Retain Clang/LLD parity artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: l001-clang-parity
+          path: |
+            build/clang-parity/summary.json
+            build/clang-parity/observations.json
+            build/clang-parity/diagnostics.json
+            build/clang-parity/source-privacy.json
+            build/clang-parity/doctor.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  linux-openblas-probe:
+    if: ${{ inputs.run_openblas }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install OpenBLAS prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ libopenblas-dev python3 ripgrep
+      - name: Verify live --tensor-backend blas against CPU oracle
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          bash tests/build_compiler.sh "$tmp/l001c"
+
+          # 1. Differential matmul forward + backward: cpu vs blas (debug & release).
+          for profile in debug release; do
+            flags=()
+            if [[ "$profile" == release ]]; then flags+=(--release); fi
+            "$tmp/l001c" build tests/fixtures/tensor_m07a/matmul_diff.l001 \
+              -o "$tmp/diff-cpu-$profile" --cc gcc --tensor-backend cpu "${flags[@]}"
+            "$tmp/l001c" build tests/fixtures/tensor_m07a/matmul_diff.l001 \
+              -o "$tmp/diff-blas-$profile" --cc gcc --tensor-backend blas "${flags[@]}"
+            python3 - "$tmp/diff-blas-$profile.build.json" <<'PY'
+          import json, sys
+          meta = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert meta["tensor_backend"] == "blas", meta
+          assert "-DL001_TENSOR_BACKEND_BLAS" in meta["flags"], meta
+          assert "-lopenblas" in meta["flags"], meta
+          PY
+            "$tmp/diff-cpu-$profile" >"$tmp/cpu-$profile.out"
+            "$tmp/diff-blas-$profile" >"$tmp/blas-$profile.out"
+            python3 - "$tmp/cpu-$profile.out" "$tmp/blas-$profile.out" <<'PY'
+          import sys
+          cpu_lines = open(sys.argv[1], encoding="utf-8").read().strip().splitlines()
+          blas_lines = open(sys.argv[2], encoding="utf-8").read().strip().splitlines()
+          assert len(cpu_lines) == 6 and len(blas_lines) == 6
+          for cl, bl in zip(cpu_lines, blas_lines):
+              dt1, v1s = cl.split(":", 1)
+              dt2, v2s = bl.split(":", 1)
+              assert dt1 == dt2
+              tol = 1e-11 if dt1 == "f64" else 1e-4
+              for a, b in zip(v1s.split(","), v2s.split(",")):
+                  assert abs(float(a) - float(b)) <= tol, (dt1, a, b)
+          PY
+          done
+
+          # 2. Verify runtime vtable selects blas.
+          "$tmp/l001c" emit tests/fixtures/tensor_m07a/matmul_diff.l001 --kind c >"$tmp/matmul_diff.c"
+          gcc -std=c17 -O2 -DL001_TENSOR_BACKEND_BLAS -DL001_TEST_TENSOR_BACKEND_TRACE \
+            "$tmp/matmul_diff.c" -lm -lopenblas -o "$tmp/trace-blas"
+          "$tmp/trace-blas" >/dev/null 2>"$tmp/trace-blas.err"
+          test "$(<"$tmp/trace-blas.err")" = "tensor_backend:blas"
+
+          # 3. Independent central finite-difference oracle on blas backend.
+          "$tmp/l001c" build tests/fixtures/tensor_autodiff/ops_and_grad.l001 \
+            -o "$tmp/autodiff-blas" --cc gcc --tensor-backend blas --release
+          "$tmp/autodiff-blas" >"$tmp/autodiff-blas.out"
+          python3 tests/tensor_autodiff.py <"$tmp/autodiff-blas.out"
+
+          # 4. MLP B-MODEL-CPU verifier + cross-backend blas <-> cpu checkpoint interop.
+          "$tmp/l001c" build examples/mlp_xor -o "$tmp/mlp-cpu" --cc gcc --tensor-backend cpu --release
+          "$tmp/l001c" build examples/mlp_xor -o "$tmp/mlp-blas" --cc gcc --tensor-backend blas --release
+          python3 tests/model_cpu.py "$tmp/mlp-blas"
+          "$tmp/mlp-blas" train "$tmp/ckpt-blas.bin" >"$tmp/train-blas.out"
+          "$tmp/mlp-cpu" infer "$tmp/ckpt-blas.bin" >"$tmp/infer-blas-on-cpu.out"
+          "$tmp/mlp-blas" infer "$tmp/ckpt-blas.bin" >"$tmp/infer-blas-on-blas.out"
+          cmp "$tmp/infer-blas-on-cpu.out" "$tmp/infer-blas-on-blas.out"
+
+          # 5. Tiny Transformer train + JSON checkpoint + prompt generation on blas vs cpu.
+          "$tmp/l001c" build examples/tiny_transformer -o "$tmp/tx-cpu" --cc gcc --tensor-backend cpu --release
+          "$tmp/l001c" build examples/tiny_transformer -o "$tmp/tx-blas" --cc gcc --tensor-backend blas --release
+          L001_CKPT_DIR="$tmp/tx-dir" "$tmp/tx-blas" >"$tmp/tx-blas.out"
+          "$tmp/tx-cpu" generate "$tmp/tx-dir/tiny_transformer.ckpt.json" "the cat" >"$tmp/gen-cpu.out"
+          "$tmp/tx-blas" generate "$tmp/tx-dir/tiny_transformer.ckpt.json" "the cat" >"$tmp/gen-blas.out"
+          cmp "$tmp/gen-cpu.out" "$tmp/gen-blas.out"
+          echo "L001_OPENBLAS_PROBE=passed"
