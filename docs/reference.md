@@ -341,7 +341,7 @@ Dependency native inputs retain their package-relative origins and appear
 once in deterministic dependent-before-dependency order. Source/native changes
 invalidate caches. Source-file commands remain source-tree-only. No downloads
 or build scripts. See [package example](../examples/local_packages/app),
-[package rules](decisions/0054-local-packages.md),
+[technical update](technical-update.md),
 [manifest example](../tests/fixtures/m3_integration/project/l001.toml) and
 [decision 0026](decisions/0026-manifest.md).
 
@@ -362,7 +362,7 @@ retain scoped buffer pointers after returning. See
 | --- | --- |
 | `l001c init NAME` | Creates manifest and entry source without replacing paths; [driver suite](../tests/driver.sh). |
 | `l001c check [PATH]` | Checks source/project without running user code; [M3 project](../tests/fixtures/m3_integration/project). |
-| `l001c check [PATH] --library` | Checks the reachable library graph without requiring `main`; also supported by inspection, edits and HIR/MIR emission, not native builds; [decision 0055](decisions/0055-library-analysis.md). |
+| `l001c check [PATH] --library` | Checks the reachable library graph without requiring `main`; also supported by inspection, edits and HIR/MIR emission, not native builds; [technical update](technical-update.md). |
 | `l001c build [PATH] -o FILE --cc gcc [--release]` | Emits per-module C17 units, private runtime headers, native executable, lock/build metadata; no user-code execution. GCC is a fallback, not parity. |
 | `l001c run PROJECT -- args` | Builds then executes, forwarding argv, bounding child streams and time; [driver suite](../tests/driver.sh). |
 | `l001c doctor [PROJECT] --cc gcc` | Probes host compiler/SDK; default probes Clang/LLD. |
@@ -409,10 +409,10 @@ initializer expression, with existing byte/item limits and explicit truncation.
 Constants are not functions or layouts; callers/cost/layout queries on them
 reject. Edit-v1 requests may replace one same-name scalar constant and recheck
 the selected reachable graph before preview/apply. Default schemas and proof
-statuses are unchanged. See [decision 0056](decisions/0056-constant-tools.md),
+statuses are unchanged. See [technical update](technical-update.md),
 [metadata v2](../schemas/symbol-metadata-v2.json),
 [inspection v2](../schemas/inspection-v2.json), and the
-[example](../examples/constant_tools/README.md).
+[example](../examples/constant_tools).
 
 ## Complexity and cost
 

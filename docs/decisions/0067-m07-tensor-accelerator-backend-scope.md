@@ -13,8 +13,8 @@ Copyright (c) 2026 RavenFrostStudios.
 Milestones M02–M06 delivered an in-repo C17 CPU `Tensor` handle with
 reverse-mode automatic differentiation (`compiler/tensor_runtime.hpp`) and a
 verified 2-layer MLP (`examples/mlp_xor`) with SHA-256 checkpoints and an
-independent Python oracle (`tests/model_cpu.sh`). As recorded in
-[language-assessment-and-roadmap-notes-2026-11-21.md](../planning/language-assessment-and-roadmap-notes-2026-11-21.md),
+independent Python oracle (`tests/model_cpu.sh`). As recorded in the local
+planning note `docs/planning/language-assessment-and-roadmap-notes-2026-11-21.md`,
 hardware acceleration (SIMD, BLAS, and GPU) was moved into the "Planned / Not
 Yet" track behind the single unified `Tensor` abstraction rather than splitting
 the language.

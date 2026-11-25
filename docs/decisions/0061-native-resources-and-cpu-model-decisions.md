@@ -1,7 +1,7 @@
 # 0061: Owner Decisions C01–C04 — Native Resources, Scoped FFI Views, and CPU Model Runtime
 
-Records the owner-approved selections for `C01`–`C04` from
-[python-model-next-phases-2026-10-17.md](../planning/python-model-next-phases-2026-10-17.md)
+Records the owner-approved selections for `C01`–`C04` from the local planning
+note `docs/planning/python-model-next-phases-2026-10-17.md`
 and [preparation-status-v1.json](../../benchmarks/model_prep/preparation-status-v1.json),
 unblocking the bounded CPU milestone sequence `M01`–`M06` and unifying owned
 native handles across streaming `std.fs` and tensor/autodiff execution.

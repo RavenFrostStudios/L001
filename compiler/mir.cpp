@@ -445,7 +445,8 @@ static int l001_fs_write(const l001_text *path, const unsigned char *bytes, size
     if (fclose(file) != 0 && !error) error = errno ? errno : EIO;
     return error;
 }
-typedef struct {
+)C";
+    out << R"C(typedef struct {
     FILE *handle;
     uint8_t closed;
     uint8_t writable;
@@ -646,7 +647,8 @@ static void *l001_array_grow(void *data, size_t length, size_t *capacity,
             for (const auto& op : blk.operations)
                 if (op.kind == MirOpKind::Tensor || op.type == tensor_type()) uses_tensor = true;
     }
-    if (uses_tensor) out << kL001TensorRuntimeC17;
+    if (uses_tensor)
+        for (const char* part : kL001TensorRuntimeC17Parts) out << part;
     bool uses_json = false;
     for (const auto& record : program.records)
         for (const auto& f : record.fields) if (f.type == json_type()) uses_json = true;
@@ -665,7 +667,8 @@ static void *l001_array_grow(void *data, size_t length, size_t *capacity,
             for (const auto& op : blk.operations)
                 if (op.kind == MirOpKind::Json || op.type == json_type()) uses_json = true;
     }
-    if (uses_json) out << kL001JsonRuntimeC17;
+    if (uses_json)
+        for (const char* part : kL001JsonRuntimeC17Parts) out << part;
     bool uses_env = false;
     bool uses_path = false;
     bool uses_fs_dir = false;

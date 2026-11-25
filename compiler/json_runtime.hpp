@@ -2,13 +2,16 @@
 // Copyright (c) 2026 RavenFrostStudios.
 #pragma once
 
+#include <array>
+
 namespace l001 {
 
 // In-repo C17 RFC 8259 JSON runtime (conditionally emitted only when Json is used).
 // Strict UTF-8 parser with bounded nesting depth (64), exact I64 integer preservation,
 // UTF-16 surrogate pair decoding, deterministic key insertion order, and iterative
 // destruction / deep-cloning / serialization (zero C-stack recursion risk).
-inline constexpr const char* kL001JsonRuntimeC17 = R"C(
+inline constexpr std::array<const char*, 4> kL001JsonRuntimeC17Parts = {
+R"C(
 #include <errno.h>
 #include <math.h>
 #include <stdlib.h>
@@ -279,7 +282,8 @@ static int l001_json_arr_push(l001_json_node *arr, l001_json_node *val) {
 typedef struct {
     const unsigned char *data;
     size_t len;
-    size_t pos;
+)C",
+R"C(    size_t pos;
     int err;
 } l001_json_parser;
 
@@ -528,7 +532,8 @@ static l001_json_node *l001_json_parse_value(l001_json_parser *p, int depth) {
         if (p->pos + 5 <= p->len && memcmp(p->data + p->pos, "false", 5) == 0) {
             p->pos += 5;
             l001_json_node *n = l001_json_alloc_node(L001_JSON_KIND_BOOL);
-            if (!n) { p->err = L001_JSON_ERR_OUT_OF_MEMORY; return NULL; }
+)C",
+R"C(            if (!n) { p->err = L001_JSON_ERR_OUT_OF_MEMORY; return NULL; }
             n->bool_val = 0U;
             return n;
         }
@@ -759,7 +764,8 @@ static l001_text l001_json_stringify_val(const l001_json *src, int line) {
         }
     }
     free(stack);
-    if (!ok) { free(buf); l001_json_resource_trap(line, "out of memory"); }
+)C",
+R"C(    if (!ok) { free(buf); l001_json_resource_trap(line, "out of memory"); }
     l001_text res = l001_text_from_utf8(buf, len, line);
     free(buf);
     return res;
@@ -774,6 +780,7 @@ static const l001_json_node *l001_json_find_key(const l001_json_node *obj, const
     }
     return NULL;
 }
-)C";
+)C"
+};
 
 } // namespace l001

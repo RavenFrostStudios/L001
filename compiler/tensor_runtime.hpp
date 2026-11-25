@@ -3,9 +3,12 @@
 
 #pragma once
 
+#include <array>
+
 namespace l001 {
 
-inline constexpr const char* kL001TensorRuntimeC17 = R"C(
+inline constexpr std::array<const char*, 7> kL001TensorRuntimeC17Parts = {
+R"C(
 #if defined(L001_TENSOR_BACKEND_BLAS)
 #include <cblas.h>
 #endif
@@ -280,7 +283,8 @@ static void l001_tensor_simd_matmul_grad_a_f32(size_t M, size_t K, size_t N, con
         for (size_t k = 0; k < K; ++k)
             arow[k] += l001_tensor_simd_dot_f32(N, drow, b + k * N);
     }
-}
+)C",
+R"C(}
 
 static void l001_tensor_simd_matmul_grad_b_f32(size_t M, size_t K, size_t N, const float *a, const float *dout, float *db) {
     const size_t BM = 32, BK = 32, BN = 64;
@@ -510,7 +514,8 @@ static int l001_tensor_from_f32(size_t rows, size_t cols, const float *data, siz
         return L001_TENSOR_ERR_INVALID_SHAPE;
     l001_tensor_node *node = NULL;
     int err = l001_tensor_alloc(rows, cols, L001_TENSOR_DTYPE_F32, requires_grad,
-                                L001_TOP_LEAF, NULL, NULL, 0.0, &node);
+)C",
+R"C(                                L001_TOP_LEAF, NULL, NULL, 0.0, &node);
     if (err >= 0) return err;
     memcpy(node->data_f32, data, len * sizeof(float));
     out->node = node;
@@ -703,7 +708,8 @@ static int l001_tensor_unary(const l001_tensor *a_in, uint8_t op, double scalar_
             for (size_t r = 0; r < a->rows; ++r)
                 for (size_t c = 0; c < a->cols; ++c)
                     node->data_f32[c * a->rows + r] = a->data_f32[r * a->cols + c];
-        } else if (op == L001_TOP_SOFTMAX) {
+)C",
+R"C(        } else if (op == L001_TOP_SOFTMAX) {
             size_t R = a->rows, C = a->cols;
             for (size_t r = 0; r < R; ++r) {
                 const float *src = a->data_f32 + r * C;
@@ -930,7 +936,8 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
         else root->grad_f32[0] = 1.0f;
         for (size_t idx = topo_len; idx > 0; --idx) {
             l001_tensor_node *n = topo[idx - 1];
-            l001_tensor_node *a = n->lhs;
+)C",
+R"C(            l001_tensor_node *a = n->lhs;
             l001_tensor_node *b = n->rhs;
             l001_tensor_node *aux = n->aux;
             if (n->op == L001_TOP_LEAF) continue;
@@ -1095,7 +1102,8 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
                     }
                     if (b && b->requires_grad) {
                         for (size_t r = 0; r < R; ++r)
-                            for (size_t c = 0; c < C2; ++c)
+)C",
+R"C(                            for (size_t c = 0; c < C2; ++c)
                                 b->grad_f64[r * C2 + c] += dout[r * C + C1 + c];
                     }
                 }
@@ -1261,7 +1269,8 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
                     }
                     if (b && b->requires_grad) {
                         for (size_t r = 0; r < R; ++r)
-                            for (size_t c = 0; c < C2; ++c)
+)C",
+R"C(                            for (size_t c = 0; c < C2; ++c)
                                 b->grad_f32[r * C2 + c] += dout[r * C + C1 + c];
                     }
                 }
@@ -1411,6 +1420,7 @@ static int l001_tensor_argmax_row(const l001_tensor *t, size_t row, size_t *out)
     *out = best;
     return -1;
 }
-)C";
+)C"
+};
 
 } // namespace l001
