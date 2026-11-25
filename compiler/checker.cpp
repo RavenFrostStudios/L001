@@ -1994,6 +1994,10 @@ private:
             if (expr.value == "std.env.current_dir") return Type("Result<Text,IoError>", true);
             if (expr.value == "std.path.join") return Type("Text", false, true);
             if (expr.value == "std.path.is_absolute") return Type::Bool;
+            if (expr.value == "std.fs.exists" || expr.value == "std.fs.is_file" ||
+                expr.value == "std.fs.is_dir")
+                return Type::Bool;
+            if (expr.value == "std.fs.list_dir") return Type("Result<Array<Text>,IoError>", true);
             if (expr.value == "std.fs.read_bytes" || expr.value == "std.fs.read_chunk")
                 return Type("Result<Array<U8>,IoError>", true);
             if (expr.value == "std.fs.read_text") return Type("Result<Text,IoError>", true);
@@ -2002,7 +2006,8 @@ private:
             if (expr.value == "std.fs.write_chunk")
                 return Type("Result<USize,IoError>", true);
             if (expr.value == "std.fs.write_bytes" || expr.value == "std.fs.write_text" ||
-                expr.value == "std.fs.flush" || expr.value == "std.fs.close")
+                expr.value == "std.fs.flush" || expr.value == "std.fs.close" ||
+                expr.value == "std.fs.mkdir_all")
                 return Type("Result<Unit,IoError>", true);
             if (expr.value.starts_with("std.tensor.")) {
                 std::string op = expr.value.substr(11);
@@ -2659,14 +2664,20 @@ private:
                 bool read_chunk = operation == "read_chunk";
                 bool write_chunk = operation == "write_chunk";
                 bool flush_or_close = operation == "flush" || operation == "close";
-                if (!reading && !writing && !opening && !read_chunk && !write_chunk && !flush_or_close)
+                bool stat_bool = operation == "exists" || operation == "is_file" ||
+                                 operation == "is_dir";
+                bool mkdir_all = operation == "mkdir_all";
+                bool list_dir = operation == "list_dir";
+                if (!reading && !writing && !opening && !read_chunk && !write_chunk &&
+                    !flush_or_close && !stat_bool && !mkdir_all && !list_dir)
                     throw Diagnostic(expr.span, "unknown filesystem intrinsic '" + expr.value + "'");
-                size_t arity = (reading || opening || flush_or_close) ? 1U : 2U;
+                size_t arity = (reading || opening || flush_or_close || stat_bool ||
+                                mkdir_all || list_dir) ? 1U : 2U;
                 if (expr.args.size() != arity)
                     throw Diagnostic(expr.span, "filesystem intrinsic argument count mismatch");
                 Type text_type("Text", false, true);
                 Type file_type("File", false, false, true);
-                if (reading || opening) {
+                if (reading || opening || stat_bool || mkdir_all || list_dir) {
                     expression(*expr.args[0], borrow_type(text_type, false), locals, owner);
                 } else if (writing) {
                     expression(*expr.args[0], borrow_type(text_type, false), locals, owner);
@@ -2683,8 +2694,12 @@ private:
                 } else {
                     expression(*expr.args[0], file_type, locals, owner);
                 }
-                Type result(
+                if (list_dir)
+                    semantic.register_array("Text", hir_type(text_type),
+                        {semantic.file_id(), expr.span, 0, semantic.document_hash(), std::nullopt, {}});
+                Type result = stat_bool ? Type(Type::Bool) : Type(
                     (operation == "read_bytes" || read_chunk) ? "Result<Array<U8>,IoError>" :
+                    list_dir ? "Result<Array<Text>,IoError>" :
                     operation == "read_text" ? "Result<Text,IoError>" :
                     opening ? "Result<File,IoError>" :
                     write_chunk ? "Result<USize,IoError>" :

@@ -372,24 +372,31 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
         if (call.kind != CstKind::Call || call.children.empty()) continue;
         std::string name = call_name(call_name, call.children.front());
         if (name.starts_with("std.fs.") || name == "std.env.current_dir") {
-            if (name.starts_with("std.fs."))
-                model.register_array("U8", intern_type("U8"), model.nodes_.front().origin);
-            std::string okay =
-                (name == "std.fs.read_bytes" || name == "std.fs.read_chunk") ? "Array<U8>" :
-                (name == "std.fs.read_text" || name == "std.env.current_dir") ? "Text" :
-                (name == "std.fs.open_read" || name == "std.fs.open_write") ? "File" :
-                name == "std.fs.write_chunk" ? "USize" : "Unit";
-            std::string result_name = "Result<" + okay + ",IoError>";
-            HirEnumLayout layout;
-            layout.symbol = {hash_parts({"l001-builtin-sum-v1", result_name})};
-            layout.type = intern_type(result_name);
-            layout.name = result_name;
-            layout.origin = model.nodes_.front().origin;
-            layout.builtin = true;
-            layout.requires_cleanup = true;
-            layout.variants.push_back({"Ok", {intern_type(okay)}, layout.origin});
-            layout.variants.push_back({"Err", {intern_type("IoError")}, layout.origin});
-            model.enums_.emplace(result_name, std::move(layout));
+            bool fs_bool = name == "std.fs.exists" || name == "std.fs.is_file" ||
+                           name == "std.fs.is_dir";
+            if (!fs_bool) {
+                if (name == "std.fs.list_dir")
+                    model.register_array("Text", intern_type("Text"), model.nodes_.front().origin);
+                else if (name.starts_with("std.fs."))
+                    model.register_array("U8", intern_type("U8"), model.nodes_.front().origin);
+                std::string okay =
+                    (name == "std.fs.read_bytes" || name == "std.fs.read_chunk") ? "Array<U8>" :
+                    name == "std.fs.list_dir" ? "Array<Text>" :
+                    (name == "std.fs.read_text" || name == "std.env.current_dir") ? "Text" :
+                    (name == "std.fs.open_read" || name == "std.fs.open_write") ? "File" :
+                    name == "std.fs.write_chunk" ? "USize" : "Unit";
+                std::string result_name = "Result<" + okay + ",IoError>";
+                HirEnumLayout layout;
+                layout.symbol = {hash_parts({"l001-builtin-sum-v1", result_name})};
+                layout.type = intern_type(result_name);
+                layout.name = result_name;
+                layout.origin = model.nodes_.front().origin;
+                layout.builtin = true;
+                layout.requires_cleanup = true;
+                layout.variants.push_back({"Ok", {intern_type(okay)}, layout.origin});
+                layout.variants.push_back({"Err", {intern_type("IoError")}, layout.origin});
+                model.enums_.emplace(result_name, std::move(layout));
+            }
         }
         if (name == "std.process.arg" || name == "std.env.get" ||
             name == "std.path.file_name" || name == "std.path.parent" ||
@@ -692,7 +699,8 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
                         callee == "std.array.push" || callee == "std.array.reserve" ||
                         callee == "std.env.get" || callee == "std.env.current_dir" ||
                         callee == "std.path.join" || callee == "std.path.file_name" ||
-                        callee == "std.path.parent" || callee == "std.path.extension")
+                        callee == "std.path.parent" || callee == "std.path.extension" ||
+                        callee == "std.fs.list_dir")
                         summary.local_allocates = true;
                     if (callee == "std.array.push" || callee == "std.array.reserve")
                         summary.local_mutates = true;

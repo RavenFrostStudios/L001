@@ -668,11 +668,17 @@ static void *l001_array_grow(void *data, size_t length, size_t *capacity,
     if (uses_json) out << kL001JsonRuntimeC17;
     bool uses_env = false;
     bool uses_path = false;
+    bool uses_fs_dir = false;
     for (const auto& fn : program.functions)
         for (const auto& blk : fn.blocks)
             for (const auto& op : blk.operations) {
                 if (op.kind == MirOpKind::Env) uses_env = true;
                 if (op.kind == MirOpKind::Path) uses_path = true;
+                if (op.kind == MirOpKind::Fs &&
+                    (op.arithmetic_op == "exists" || op.arithmetic_op == "is_file" ||
+                     op.arithmetic_op == "is_dir" || op.arithmetic_op == "mkdir_all" ||
+                     op.arithmetic_op == "list_dir"))
+                    uses_fs_dir = true;
             }
     if (uses_env) {
         out << R"C(
@@ -719,6 +725,196 @@ static int l001_env_current_dir(l001_text *out) {
         if (cap > (size_t)1048576) return ENAMETOOLONG;
         cap *= 2;
     }
+}
+)C";
+    }
+    if (uses_fs_dir) {
+        out << R"C(
+#ifdef _WIN32
+#include <sys/stat.h>
+#include <direct.h>
+#include <io.h>
+static int l001_fs_is_sep(char c) { return c == '/' || c == '\\'; }
+static int l001_fs_stat_kind(const char *name) {
+    struct _stat st;
+    if (_stat(name, &st) != 0) return 0;
+    if ((st.st_mode & _S_IFDIR) != 0) return 2;
+    if ((st.st_mode & _S_IFREG) != 0) return 1;
+    return 3;
+}
+static int l001_host_mkdir(const char *name) { return _mkdir(name); }
+#else
+#include <sys/stat.h>
+#include <dirent.h>
+static int l001_fs_is_sep(char c) { return c == '/'; }
+static int l001_fs_stat_kind(const char *name) {
+    struct stat st;
+    if (stat(name, &st) != 0) return 0;
+    if (S_ISDIR(st.st_mode)) return 2;
+    if (S_ISREG(st.st_mode)) return 1;
+    return 3;
+}
+static int l001_host_mkdir(const char *name) { return mkdir(name, 0777); }
+#endif
+static uint8_t l001_fs_exists(const l001_text *path) {
+    if (!path || path->length == 0) return 0;
+    char *name = NULL;
+    if (l001_fs_path(path, &name) != 0) return 0;
+    int kind = l001_fs_stat_kind(name);
+    free(name);
+    return kind != 0 ? 1 : 0;
+}
+static uint8_t l001_fs_is_file(const l001_text *path) {
+    if (!path || path->length == 0) return 0;
+    char *name = NULL;
+    if (l001_fs_path(path, &name) != 0) return 0;
+    int kind = l001_fs_stat_kind(name);
+    free(name);
+    return kind == 1 ? 1 : 0;
+}
+static uint8_t l001_fs_is_dir(const l001_text *path) {
+    if (!path || path->length == 0) return 0;
+    char *name = NULL;
+    if (l001_fs_path(path, &name) != 0) return 0;
+    int kind = l001_fs_stat_kind(name);
+    free(name);
+    return kind == 2 ? 1 : 0;
+}
+static int l001_fs_mkdir_all(const l001_text *path) {
+    if (!path || path->length == 0) return ENOENT;
+    char *name = NULL;
+    int err = l001_fs_path(path, &name);
+    if (err) return err;
+    size_t len = path->length;
+    size_t min_len = 0;
+    if (len > 0 && l001_fs_is_sep(name[0])) min_len = 1;
+#ifdef _WIN32
+    if (len >= 2 &&
+        ((name[0] >= 'A' && name[0] <= 'Z') || (name[0] >= 'a' && name[0] <= 'z')) &&
+        name[1] == ':')
+        min_len = (len >= 3 && l001_fs_is_sep(name[2])) ? 3 : 2;
+#endif
+    while (len > min_len && l001_fs_is_sep(name[len - 1])) name[--len] = '\0';
+    if (len <= min_len) {
+        int kind = l001_fs_stat_kind(name);
+        free(name);
+        return kind == 2 ? 0 : (kind ? EEXIST : ENOENT);
+    }
+    size_t i = min_len;
+    while (i < len) {
+        while (i < len && l001_fs_is_sep(name[i])) ++i;
+        if (i >= len) break;
+        size_t j = i;
+        while (j < len && !l001_fs_is_sep(name[j])) ++j;
+        char saved = name[j];
+        name[j] = '\0';
+        if (l001_host_mkdir(name) != 0) {
+            int e = errno ? errno : EIO;
+            if (e == EEXIST) {
+                if (l001_fs_stat_kind(name) != 2) {
+                    err = (j == len) ? EEXIST : ENOTDIR;
+                    name[j] = saved;
+                    break;
+                }
+            } else {
+                err = e;
+                name[j] = saved;
+                break;
+            }
+        }
+        name[j] = saved;
+        i = j;
+    }
+    free(name);
+    return err;
+}
+static int l001_fs_text_cmp(const void *a, const void *b) {
+    const l001_text *ta = (const l001_text *)a;
+    const l001_text *tb = (const l001_text *)b;
+    size_t n = ta->length < tb->length ? ta->length : tb->length;
+    int cmp = n ? memcmp(ta->data, tb->data, n) : 0;
+    if (cmp != 0) return cmp;
+    return ta->length < tb->length ? -1 : (ta->length > tb->length ? 1 : 0);
+}
+static int l001_fs_list_dir_append(l001_text **items, size_t *len, size_t *cap, const char *ename) {
+    if (ename[0] == '.' && (ename[1] == '\0' || (ename[1] == '.' && ename[2] == '\0'))) return 0;
+    size_t elen = strlen(ename);
+    if (!l001_valid_utf8((const unsigned char *)ename, elen)) return EILSEQ;
+    if (*len == *cap) {
+        size_t next = *cap ? (*cap > SIZE_MAX / 2 ? *cap + 1 : *cap * 2) : 8;
+        if (next > SIZE_MAX / sizeof(l001_text)) return EOVERFLOW;
+        l001_text *grown = (l001_text *)realloc(*items, next * sizeof(l001_text));
+        if (!grown) return ENOMEM;
+        *items = grown;
+        *cap = next;
+    }
+    l001_text item = {NULL, 0, NULL};
+    int err = l001_text_try_copy_valid((const unsigned char *)ename, elen, &item);
+    if (err) return err;
+    (*items)[(*len)++] = item;
+    return 0;
+}
+static int l001_fs_list_dir(const l001_text *path, l001_text **out_items, size_t *out_len, size_t *out_cap) {
+    *out_items = NULL;
+    *out_len = 0;
+    *out_cap = 0;
+    if (!path || path->length == 0) return ENOENT;
+    char *name = NULL;
+    int err = l001_fs_path(path, &name);
+    if (err) return err;
+    l001_text *items = NULL;
+    size_t len = 0, cap = 0;
+#ifdef _WIN32
+    int kind = l001_fs_stat_kind(name);
+    if (kind != 2) { free(name); return kind == 0 ? ENOENT : ENOTDIR; }
+    size_t nlen = strlen(name);
+    char *pattern = (char *)malloc(nlen + 3);
+    if (!pattern) { free(name); return ENOMEM; }
+    memcpy(pattern, name, nlen);
+    size_t p = nlen;
+    if (p > 0 && !l001_fs_is_sep(pattern[p - 1])) pattern[p++] = '\\';
+    pattern[p++] = '*';
+    pattern[p] = '\0';
+    free(name);
+    struct _finddata_t fd;
+    intptr_t handle = _findfirst(pattern, &fd);
+    free(pattern);
+    if (handle == -1) {
+        err = errno == ENOENT ? 0 : (errno ? errno : EIO);
+    } else {
+        do {
+            err = l001_fs_list_dir_append(&items, &len, &cap, fd.name);
+            if (err) break;
+        } while (_findnext(handle, &fd) == 0);
+        if (!err && errno != ENOENT && errno != 0) err = errno;
+        _findclose(handle);
+    }
+#else
+    DIR *dir = opendir(name);
+    if (!dir) { err = errno ? errno : EIO; free(name); return err; }
+    free(name);
+    for (;;) {
+        errno = 0;
+        struct dirent *ent = readdir(dir);
+        if (!ent) {
+            if (errno) err = errno;
+            break;
+        }
+        err = l001_fs_list_dir_append(&items, &len, &cap, ent->d_name);
+        if (err) break;
+    }
+    if (closedir(dir) != 0 && !err) err = errno ? errno : EIO;
+#endif
+    if (err) {
+        for (size_t i = 0; i < len; ++i) l001_text_release(items[i]);
+        free(items);
+        return err;
+    }
+    if (len > 1) qsort(items, len, sizeof(l001_text), l001_fs_text_cmp);
+    *out_items = items;
+    *out_len = len;
+    *out_cap = cap;
+    return 0;
 }
 )C";
     }
@@ -1944,8 +2140,32 @@ static uint64_t l001_hash_u64(uint64_t x) {
                         out << "    " << result << " = " << fn << "(" << value_name(op.inputs[0]) << ");\n";
                     }
                 } else if (op.kind == MirOpKind::Fs) {
-                    out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";
-                    if (op.arithmetic_op == "open_read" || op.arithmetic_op == "open_write") {
+                    if (op.arithmetic_op == "exists" || op.arithmetic_op == "is_file" ||
+                        op.arithmetic_op == "is_dir") {
+                        out << "    " << result << " = l001_fs_" << op.arithmetic_op << "("
+                            << value_name(op.inputs[0]) << ");\n";
+                    } else if (op.arithmetic_op == "mkdir_all") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
+                            << "    { int l001_error = l001_fs_mkdir_all(" << value_name(op.inputs[0]) << ");\n"
+                            << "      if (l001_error) { " << result << ".l001_tag = 1U; "
+                            << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_field_code = (int64_t)l001_error; }\n"
+                            << "      else { " << result << ".l001_tag = 0U; "
+                            << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = 0; }\n"
+                            << "    }\n";
+                    } else if (op.arithmetic_op == "list_dir") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
+                            << "    { l001_text *l001_items = NULL; size_t l001_len = 0, l001_cap = 0;\n"
+                            << "      int l001_error = l001_fs_list_dir(" << value_name(op.inputs[0])
+                            << ", &l001_items, &l001_len, &l001_cap);\n"
+                            << "      if (l001_error) { " << result << ".l001_tag = 1U; "
+                            << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_field_code = (int64_t)l001_error; }\n"
+                            << "      else { " << result << ".l001_tag = 0U; "
+                            << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = ("
+                            << c_type(SemanticModel::intern_type("Array<Text>"), program)
+                            << "){l001_items, l001_len, l001_cap}; }\n"
+                            << "    }\n";
+                    } else if (op.arithmetic_op == "open_read" || op.arithmetic_op == "open_write") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";
                         std::string path = value_name(op.inputs[0]);
                         int writable = op.arithmetic_op == "open_write" ? 1 : 0;
                         out << "    { l001_file l001_opened = {NULL, 1, 0};\n"
@@ -1956,6 +2176,7 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_opened; }\n"
                             << "    }\n";
                     } else if (op.arithmetic_op == "read_chunk") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";
                         std::string file = value_name(op.inputs[0]);
                         std::string max_bytes = value_name(op.inputs[1]);
                         out << "    { l001_fs_buffer l001_data = {NULL, 0, 0};\n"
@@ -1968,6 +2189,7 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << "){l001_data.data, l001_data.length, l001_data.capacity}; }\n"
                             << "    }\n";
                     } else if (op.arithmetic_op == "write_chunk") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";
                         std::string file = value_name(op.inputs[0]);
                         std::string input = value_name(op.inputs[1]);
                         out << "    { size_t l001_written = 0;\n"
@@ -1979,6 +2201,7 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_written; }\n"
                             << "    }\n";
                     } else if (op.arithmetic_op == "flush") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";
                         std::string file = value_name(op.inputs[0]);
                         out << "    { int l001_error = l001_file_flush(" << file << ");\n"
                             << "      if (l001_error) { " << result << ".l001_tag = 1U; "
@@ -1987,6 +2210,7 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = 0; }\n"
                             << "    }\n";
                     } else if (op.arithmetic_op == "close") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";
                         std::string file = value_name(op.inputs[0]);
                         out << "    { int l001_error = l001_file_close(" << file << ");\n"
                             << "      if (l001_error) { " << result << ".l001_tag = 1U; "
@@ -1995,6 +2219,7 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = 0; }\n"
                             << "    }\n";
                     } else if (op.arithmetic_op == "read_bytes" || op.arithmetic_op == "read_text") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";
                         bool bytes = op.arithmetic_op == "read_bytes";
                         std::string path = value_name(op.inputs[0]);
                         out << "    { l001_fs_buffer l001_data = {NULL, 0, 0};\n"
@@ -2023,6 +2248,7 @@ static uint64_t l001_hash_u64(uint64_t x) {
                                 << "        free(l001_data.data);\n";
                         out << "      }\n    }\n";
                     } else {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";
                         std::string path = value_name(op.inputs[0]);
                         std::string input = value_name(op.inputs[1]);
                         out << "    { int l001_error = l001_fs_write(" << path << ", "

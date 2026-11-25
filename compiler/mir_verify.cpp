@@ -750,23 +750,29 @@ void verify_mir(const MirProgram& program) {
                     bool write_chunk = op.arithmetic_op == "write_chunk";
                     bool flush = op.arithmetic_op == "flush";
                     bool close = op.arithmetic_op == "close";
+                    bool stat_bool = op.arithmetic_op == "exists" || op.arithmetic_op == "is_file" ||
+                                     op.arithmetic_op == "is_dir";
+                    bool mkdir_all = op.arithmetic_op == "mkdir_all";
+                    bool list_dir = op.arithmetic_op == "list_dir";
                     if (!read_bytes && !read_text && !write_bytes && !write_text &&
                         !open_read && !open_write && !read_chunk && !write_chunk &&
-                        !flush && !close)
+                        !flush && !close && !stat_bool && !mkdir_all && !list_dir)
                         invalid("L001-MIR-007", "invalid filesystem operation", op.origin);
-                    TypeId result = SemanticModel::intern_type(
+                    TypeId result = stat_bool ? scalar_id(ScalarType::Bool) : SemanticModel::intern_type(
                         (read_bytes || read_chunk) ? "Result<Array<U8>,IoError>" :
+                        list_dir ? "Result<Array<Text>,IoError>" :
                         read_text ? "Result<Text,IoError>" :
                         (open_read || open_write) ? "Result<File,IoError>" :
                         write_chunk ? "Result<USize,IoError>" : "Result<Unit,IoError>");
                     size_t arity = (read_bytes || read_text || open_read || open_write ||
-                                    flush || close) ? 1U : 2U;
+                                    flush || close || stat_bool || mkdir_all || list_dir) ? 1U : 2U;
                     TypeId path = SemanticModel::intern_type("&Text");
                     TypeId bytes = SemanticModel::intern_type("&Array<U8>");
                     TypeId mut_file = SemanticModel::intern_type("&mut File");
                     bool args_ok = op.inputs.size() == arity;
                     if (args_ok) {
-                        if (read_bytes || read_text || open_read || open_write)
+                        if (read_bytes || read_text || open_read || open_write ||
+                            stat_bool || mkdir_all || list_dir)
                             args_ok = available.at(op.inputs[0]) == path;
                         else if (write_bytes || write_text)
                             args_ok = available.at(op.inputs[0]) == path &&
@@ -782,8 +788,9 @@ void verify_mir(const MirProgram& program) {
                         else
                             args_ok = available.at(op.inputs[0]) == file_type();
                     }
-                    if (op.type != result || !enum_layouts.contains(result) || !args_ok ||
-                        ((read_bytes || read_chunk) && !arrays.contains(SemanticModel::intern_type("Array<U8>"))))
+                    if (op.type != result || (!stat_bool && !enum_layouts.contains(result)) || !args_ok ||
+                        ((read_bytes || read_chunk) && !arrays.contains(SemanticModel::intern_type("Array<U8>"))) ||
+                        (list_dir && !arrays.contains(SemanticModel::intern_type("Array<Text>"))))
                         invalid("L001-MIR-007", "filesystem operation type mismatch", op.origin);
                     break;
                 }

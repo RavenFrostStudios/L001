@@ -461,6 +461,7 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     name == "std.fs.read_bytes" ||
                     name == "std.fs.read_text" || name == "std.fs.open_read" ||
                     name == "std.fs.open_write" || name == "std.fs.read_chunk" ||
+                    name == "std.fs.list_dir" ||
                     (name.starts_with("std.tensor.") && name != "std.tensor.rows" &&
                      name != "std.tensor.cols" && name != "std.tensor.is_f64" &&
                      name != "std.tensor.zero_grad" && name != "std.tensor.sgd_step" &&
@@ -557,7 +558,8 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                         add(lowered, "allocation", "path_" + op.arithmetic_op, op.origin);
                     break;
                 case MirOpKind::Fs:
-                    if (op.arithmetic_op.starts_with("read_") || op.arithmetic_op.starts_with("open_"))
+                    if (op.arithmetic_op.starts_with("read_") || op.arithmetic_op.starts_with("open_") ||
+                        op.arithmetic_op == "list_dir")
                         add(lowered, "allocation", "fs_" + op.arithmetic_op, op.origin);
                     break;
                 case MirOpKind::Tensor:

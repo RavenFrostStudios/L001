@@ -1,0 +1,153 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module std_fs_dir_ops;
+
+fn probe_kind(p: &Text) -> Bool !{ io }
+{
+    let e: Bool = std.fs.exists(p);
+    let f: Bool = std.fs.is_file(p);
+    let d: Bool = std.fs.is_dir(p);
+    return e &&(f || d);
+}
+
+fn list_only(p: &Text) -> Result<Array<Text>, IoError> !{ io }
+{
+    return std.fs.list_dir(p);
+}
+
+fn run_checks(root: &Text, bad_utf8_dir: &Text) -> Result<I32, IoError> !{ io }
+{
+    let nested: Text = std.path.join(root,&"a/b/c");
+    if std.fs.exists(&nested) || std.fs.is_dir(&nested) || std.fs.is_file(&nested) {
+        return Ok(10);
+    }
+    std.fs.mkdir_all(&nested)?;
+    // Idempotent second call.
+    std.fs.mkdir_all(&nested)?;
+    if!std.fs.exists(&nested) ||!std.fs.is_dir(&nested) || std.fs.is_file(&nested) {
+        return Ok(11);
+    }
+    if!probe_kind(&nested) {
+        return Ok(12);
+    }
+    let sub: Text = std.path.join(&nested,&"sub");
+    std.fs.mkdir_all(&sub)?;
+    let f1: Text = std.path.join(&nested,&"zeta.txt");
+    let f2: Text = std.path.join(&nested,&"alpha.txt");
+    let f3: Text = std.path.join(&nested,&"caf\u{00E9}.txt");
+    std.fs.write_text(&f1,&"z")?;
+    std.fs.write_text(&f2,&"a")?;
+    std.fs.write_text(&f3,&"e")?;
+    if!std.fs.exists(&f1) ||!std.fs.is_file(&f1) || std.fs.is_dir(&f1) {
+        return Ok(13);
+    }
+    // mkdir_all colliding with a regular file or file-as-parent must fail.
+    match std.fs.mkdir_all(&f1) {
+        Ok(_) => {
+            return Ok(14);
+        },
+        Err(_) => { },
+    }
+    let under_file: Text = std.path.join(&f1,&"child");
+    match std.fs.mkdir_all(&under_file) {
+        Ok(_) => {
+            return Ok(15);
+        },
+        Err(_) => { },
+    }
+    // Empty and embedded-NUL paths fail closed.
+    let empty: Text = "";
+    let nul_path: Text = "bad\u{0000}name";
+    if std.fs.exists(&empty) || std.fs.is_file(&empty) || std.fs.is_dir(&empty) {
+        return Ok(16);
+    }
+    if std.fs.exists(&nul_path) || std.fs.is_file(&nul_path) || std.fs.is_dir(&nul_path) {
+        return Ok(17);
+    }
+    match std.fs.mkdir_all(&empty) {
+        Ok(_) => {
+            return Ok(18);
+        },
+        Err(_) => { },
+    }
+    match std.fs.mkdir_all(&nul_path) {
+        Ok(_) => {
+            return Ok(19);
+        },
+        Err(_) => { },
+    }
+    // Deterministic sorted listing (excluding "." and "..").
+    let entries: Array<Text> = list_only(&nested)?;
+    if std.array.len(&entries) != 4 {
+        return Ok(20);
+    }
+    if!std.text.equals(&entries[0],&"alpha.txt") {
+        return Ok(21);
+    }
+    if!std.text.equals(&entries[1],&"caf\u{00E9}.txt") {
+        return Ok(22);
+    }
+    if!std.text.equals(&entries[2],&"sub") {
+        return Ok(23);
+    }
+    if!std.text.equals(&entries[3],&"zeta.txt") {
+        return Ok(24);
+    }
+    // Empty directory listing.
+    let empty_entries: Array<Text> = std.fs.list_dir(&sub)?;
+    if std.array.len(&empty_entries) != 0 {
+        return Ok(25);
+    }
+    // list_dir on regular file or missing path fails.
+    match move std.fs.list_dir(&f1) {
+        Ok(_) => {
+            return Ok(26);
+        },
+        Err(_) => { },
+    }
+    let missing: Text = std.path.join(root,&"does_not_exist");
+    match move std.fs.list_dir(&missing) {
+        Ok(_) => {
+            return Ok(27);
+        },
+        Err(_) => { },
+    }
+    // list_dir on directory containing a non-UTF-8 entry fails cleanly with EILSEQ.
+    match move std.fs.list_dir(bad_utf8_dir) {
+        Ok(_) => {
+            return Ok(28);
+        },
+        Err(err) => {
+            if err.code == 0 {
+                return Ok(29);
+            }
+        },
+    }
+    return Ok(0);
+}
+
+fn main() -> I32 !{ io }
+{
+    match move std.process.arg(0) {
+        Some(root) => {
+            match move std.process.arg(1) {
+                Some(bad_dir) => {
+                    match run_checks(&root,&bad_dir) {
+                        Ok(code) => {
+                            return code;
+                        },
+                        Err(_) => {
+                            return 99;
+                        },
+                    }
+                },
+                None => {
+                    return 2;
+                },
+            }
+        },
+        None => {
+            return 1;
+        },
+    }
+}

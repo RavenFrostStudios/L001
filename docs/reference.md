@@ -238,22 +238,33 @@ allocating, and `std.path.file_name(&path)`, `std.path.parent(&path)`, and
 
 `std.fs.read_bytes/read_text(&path)` return `Result<Array<U8>, IoError>` and
 `Result<Text, IoError>`; `write_bytes(&path,&bytes)` and
-`write_text(&path,&text)` return `Result<Unit, IoError>`. Bounded streaming I/O
-uses the built-in move-only owned handle `File`: `std.fs.open_read(&path)` and
-`std.fs.open_write(&path)` return `Result<File, IoError>`;
-`std.fs.read_chunk(&mut f, max_bytes)` returns `Result<Array<U8>, IoError>`
-(empty array at EOF); `std.fs.write_chunk(&mut f, &bytes)` returns
-`Result<USize, IoError>`; `std.fs.flush(&mut f)` and `std.fs.close(move f)`
-return `Result<Unit, IoError>`. Unclosed `File` handles are flushed (if
+`write_text(&path,&text)` return `Result<Unit, IoError>`. Directory and
+metadata helpers provide `std.fs.exists(&path)`, `std.fs.is_file(&path)`, and
+`std.fs.is_dir(&path)` returning `Bool` (returning `false` for missing, empty,
+or embedded-NUL paths), `std.fs.mkdir_all(&path)` returning
+`Result<Unit, IoError>` (idempotent recursive directory creation; returns
+`EEXIST`/`ENOTDIR` when colliding with a non-directory), and
+`std.fs.list_dir(&path)` returning `Result<Array<Text>, IoError>` (entries
+excluding `.` and `..`, UTF-8 validated with `EILSEQ` on malformed names, and
+sorted deterministically in unsigned-byte lexicographical order). Bounded
+streaming I/O uses the built-in move-only owned handle `File`:
+`std.fs.open_read(&path)` and `std.fs.open_write(&path)` return
+`Result<File, IoError>`; `std.fs.read_chunk(&mut f, max_bytes)` returns
+`Result<Array<U8>, IoError>` (empty array at EOF);
+`std.fs.write_chunk(&mut f, &bytes)` returns `Result<USize, IoError>`;
+`std.fs.flush(&mut f)` and `std.fs.close(move f)` return
+`Result<Unit, IoError>`. Unclosed `File` handles are flushed (if
 writable) and closed deterministically on scope exit, early return, `?`
 propagation, or overwrite. All `std.fs.*` calls require `io`.
 `IoError.code` is host errno on this Linux target. Embedded-NUL paths return
-EINVAL; invalid UTF-8 in `read_text` returns EILSEQ. Writes preserve bytes but
+EINVAL; invalid UTF-8 in `read_text` or `list_dir` returns EILSEQ. Writes preserve bytes but
 are not atomic and can leave partial files on failure. See
 [filesystem fixture](../tests/fixtures/filesystem/roundtrip.l001),
+[filesystem dir/metadata fixture](../tests/fixtures/std_fs_dir/ops.l001),
 [native resources fixture](../tests/fixtures/native_resources/stream_fs.l001),
-[decision 0033](decisions/0033-filesystem.md), and
-[decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md).
+[decision 0033](decisions/0033-filesystem.md),
+[decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md), and
+[decision 0074](decisions/0074-std-fs-dir-and-metadata.md).
 
 `std.discard_result(value, "reason")` deliberately consumes an otherwise
 forbidden discarded Result; the reason must be a nonempty literal, and source

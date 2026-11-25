@@ -94,6 +94,7 @@
     "std_process_argv_option_text",
     "std_env_and_path",
     "std_fs_byte_text_result_io",
+    "std_fs_dir_and_metadata",
     "owned_native_file_handles_and_streaming_fs",
     "in_repo_cpu_tensor_and_reverse_mode_autodiff",
     "tensor_backend_vtable_and_simd_blas_dispatch",

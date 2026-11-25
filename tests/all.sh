@@ -49,6 +49,7 @@ required_suites=(
     tests/console_process.sh
     tests/std_env_path.sh
     tests/filesystem.sh
+    tests/std_fs_dir.sh
     tests/c_ffi.sh
     tests/native_resources.sh
     tests/tensor_autodiff.sh
