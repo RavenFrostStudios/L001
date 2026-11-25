@@ -722,6 +722,23 @@ void verify_mir(const MirProgram& program) {
                         invalid("L001-MIR-007", "path operation type mismatch", op.origin);
                     break;
                 }
+                case MirOpKind::Math: {
+                    const auto& name = op.arithmetic_op;
+                    bool unary = name == "sqrt" || name == "exp" || name == "ln" || name == "cos" ||
+                                 name == "sin" || name == "abs" || name == "floor" || name == "ceil";
+                    bool binary = name == "pow" || name == "min" || name == "max";
+                    bool pred = name == "is_finite";
+                    if (!unary && !binary && !pred)
+                        invalid("L001-MIR-007", "invalid math operation", op.origin);
+                    size_t arity = binary ? 2U : 1U;
+                    TypeId expected = pred ? bool_type() : scalar_id(ScalarType::F64);
+                    bool args_ok = op.inputs.size() == arity;
+                    for (size_t i = 0; args_ok && i < arity; ++i)
+                        args_ok = available.at(op.inputs[i]) == scalar_id(ScalarType::F64);
+                    if (op.type != expected || !args_ok)
+                        invalid("L001-MIR-007", "math operation type mismatch", op.origin);
+                    break;
+                }
                 case MirOpKind::Fs: {
                     bool read_bytes = op.arithmetic_op == "read_bytes";
                     bool read_text = op.arithmetic_op == "read_text";

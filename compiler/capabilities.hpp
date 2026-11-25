@@ -66,7 +66,7 @@ inline std::string build_capabilities_json(JsonQuoteFn&& json_string) {
         "deterministic_c17_module_units", "collision_safe_module_symbols",
         "cross_module_c_prototypes", "std_num_decimal_integer_parsing",
         "std_num_result_numeric_conversions", "std_num_numeric_text_formatting",
-        "std_num_typed_numeric_error", "manifest_cli_driver", "bounded_argv_subprocesses",
+        "std_num_typed_numeric_error", "std_math_f64_primitives", "manifest_cli_driver", "bounded_argv_subprocesses",
         "build_and_run_metadata", "native_c17_emission", "text_source_diagnostics",
         "capabilities_json", "reserved_future_commands_and_keywords"
     });

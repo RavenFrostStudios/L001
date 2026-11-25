@@ -1586,7 +1586,8 @@ int run(int argc, char** argv) {
             for (const auto& fn : mir.functions)
                 for (const auto& blk : fn.blocks)
                     for (const auto& op : blk.operations)
-                        if (op.kind == l001::MirOpKind::Tensor || op.kind == l001::MirOpKind::Json) uses_tensor = true;
+                        if (op.kind == l001::MirOpKind::Tensor || op.kind == l001::MirOpKind::Json ||
+                            op.kind == l001::MirOpKind::Math) uses_tensor = true;
             if (uses_tensor && std::find(args.begin(), args.end(), "-lm") == args.end())
                 args.push_back("-lm");
             if (tensor_backend == "blas" &&

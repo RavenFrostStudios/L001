@@ -134,6 +134,7 @@
     "std_num_result_numeric_conversions",
     "std_num_numeric_text_formatting",
     "std_num_typed_numeric_error",
+    "std_math_f64_primitives",
     "manifest_cli_driver",
     "bounded_argv_subprocesses",
     "build_and_run_metadata",

@@ -1075,7 +1075,8 @@ private:
                 return result;
             }
             if (node.name.starts_with("console_") || node.name.starts_with("process_") ||
-                node.name.starts_with("env_") || node.name.starts_with("path_")) {
+                node.name.starts_with("env_") || node.name.starts_with("path_") ||
+                node.name.starts_with("math_")) {
                 size_t held = in_flight_.size();
                 MirOperation op;
                 if (node.name.starts_with("console_")) {
@@ -1087,8 +1088,11 @@ private:
                 } else if (node.name.starts_with("env_")) {
                     op.kind = MirOpKind::Env;
                     op.arithmetic_op = node.name.substr(4);
-                } else {
+                } else if (node.name.starts_with("path_")) {
                     op.kind = MirOpKind::Path;
+                    op.arithmetic_op = node.name.substr(5);
+                } else {
+                    op.kind = MirOpKind::Math;
                     op.arithmetic_op = node.name.substr(5);
                 }
                 op.type = checked_type(node);

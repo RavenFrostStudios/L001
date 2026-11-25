@@ -640,6 +640,7 @@ std::string_view op_name(MirOpKind kind) {
     case MirOpKind::Fs: return "fs";
     case MirOpKind::Tensor: return "tensor";
     case MirOpKind::Json: return "json";
+    case MirOpKind::Math: return "math";
     case MirOpKind::NumParse: return "num_parse";
     case MirOpKind::NumConvert: return "num_convert";
     case MirOpKind::NumFormat: return "num_format";

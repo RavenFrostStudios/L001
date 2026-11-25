@@ -1,0 +1,42 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module std_math_ops;
+
+fn cosine_schedule(base_lr: F64, min_lr: F64, step: F64, total: F64) -> F64 {
+    let progress: F64 = std.math.min(std.math.max(step / total, 0.0), 1.0);
+    let factor: F64 = 0.5 *(1.0 + std.math.cos(3.141592653589793 * progress));
+    return min_lr +(base_lr - min_lr) * factor;
+}
+
+fn print_f64_row(prefix: &Text, values: &Array<F64>) -> Unit !{ io }
+{
+    let n: USize = std.array.len(values);
+    var line: Text = std.text.clone(prefix);
+    for i in 0 .. n {
+        if i > 0 {
+            line = std.text.concat(&line,&",");
+        }
+        let s: Text = std.num.format_f64(values[i]);
+        line = std.text.concat(&line,&s);
+    }
+    std.console.print_text(&line);
+    return;
+}
+
+fn main() -> I32 !{ io }
+{
+    let nan_val: F64 = std.math.sqrt(-1.0);
+    let inf_val: F64 = 1.0 / 0.0;
+    if std.math.is_finite(nan_val) {
+        return 1;
+    }
+    if std.math.is_finite(inf_val) {
+        return 2;
+    }
+    if!std.math.is_finite(42.5) {
+        return 3;
+    }
+    let vals: Array<F64> =[std.math.sqrt(2.0), std.math.exp(1.5), std.math.ln(7.38905609893065), std.math.cos(1.0471975511965976), std.math.sin(0.5235987755982988), std.math.pow(2.5, 3.0), std.math.abs(-7.25), std.math.min(3.5, -1.25), std.math.max(3.5, -1.25), std.math.min(nan_val, 9.0), std.math.max(nan_val, 9.0), std.math.floor(-2.3), std.math.ceil(-2.3), cosine_schedule(0.1, 0.01, 0.0, 10.0), cosine_schedule(0.1, 0.01, 5.0, 10.0), cosine_schedule(0.1, 0.01, 10.0, 10.0),];
+    print_f64_row(&"MATH_VALS=",&vals);
+    return 0;
+}

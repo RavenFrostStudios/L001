@@ -86,6 +86,14 @@ significant digits on this runtime. `NumericError` has `InvalidFormat`,
 `OutOfRange`, and `NonFinite` variants. Float special-value spelling is
 target-runtime-specific. See [decision 0029](decisions/0029-std-num.md).
 
+`std.math` provides pure, zero-allocation IEEE-754 `F64` operations: unary
+`sqrt`, `exp`, `ln`, `cos`, `sin`, `abs`, `floor`, `ceil`; binary `pow`,
+`min`, `max` (IEEE `fmin`/`fmax`); and `is_finite(F64) -> Bool`. None require
+`io` and the driver links `-lm` automatically on POSIX targets. See
+[std.math fixture](../tests/fixtures/std_math/ops.l001),
+[std.math suite](../tests/std_math.sh), and
+[decision 0073](decisions/0073-std-math-f64-primitives.md).
+
 ## Evaluation, ownership, and effects
 
 Operands, call arguments, array elements, record fields, and range endpoints

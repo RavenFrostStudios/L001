@@ -112,7 +112,7 @@
       "section": "types-and-numeric-semantics",
       "suite": "tests/std_num.sh",
       "example": "tests/fixtures/std_num/smoke.l001",
-      "implemented": ["std_num_decimal_integer_parsing", "std_num_result_numeric_conversions", "std_num_numeric_text_formatting", "std_num_typed_numeric_error"]
+      "implemented": ["std_num_decimal_integer_parsing", "std_num_result_numeric_conversions", "std_num_numeric_text_formatting", "std_num_typed_numeric_error", "std_math_f64_primitives"]
     }
   ],
   "unsupported": ["general_compile_time_evaluation", "implicit_numeric_conversions", "array_float_and_stable_sort", "ffi_owned_values_borrows_variadics_callbacks", "contracts", "formal_verification", "windows_target", "test_command", "verify_command", "eval_command"],

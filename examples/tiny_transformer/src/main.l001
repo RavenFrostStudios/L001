@@ -112,9 +112,15 @@ fn train_and_eval(save_path: Option<Text>) -> Result<I32, Text> !{ io }
     var v: layers.Weights = map_weights(layers.init_zero_moments(vocab, seq_len, d_model, d_ff),&"init_v_failed")?;
     var init_loss: F64 = 0.0;
     var final_loss: F64 = 0.0;
+    var step_f: F64 = 0.0;
+    let total_f: F64 = 60.0;
+    let min_lr: F64 = 0.01;
     let step_start: USize = 1;
     let step_end: USize = 61;
     for step in step_start .. step_end {
+        let progress: F64 = step_f / total_f;
+        let cur_lr: F64 = min_lr +(lr - min_lr) * 0.5 *(1.0 + std.math.cos(3.141592653589793 * progress));
+        step_f = step_f + 1.0;
         layers.zero_all_grads(&mut w);
         let logits: Tensor = map_tensor(layers.forward_logits(&w,&input_ids,&pos_ids,&causal_mask, inv_sqrt_head),&"forward_failed",)?;
         var loss: Tensor = map_tensor(std.tensor.softmax_ce_loss(&logits,&targets),&"loss_failed")?;
@@ -125,7 +131,7 @@ fn train_and_eval(save_path: Option<Text>) -> Result<I32, Text> !{ io }
         final_loss = loss_v;
         map_unit(std.tensor.backward(&mut loss),&"backward_failed")?;
         map_unit(layers.clip_all_grads(&mut w, 2.0),&"clip_failed")?;
-        map_unit(layers.step_all(&mut w,&mut m,&mut v, lr, step),&"step_failed")?;
+        map_unit(layers.step_all(&mut w,&mut m,&mut v, cur_lr, step),&"step_failed")?;
     }
     match move save_path {
         Some(raw_p) => {

@@ -1931,6 +1931,18 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << "      } else { " << result << ".l001_tag = 1U; }\n"
                             << "    }\n";
                     }
+                } else if (op.kind == MirOpKind::Math) {
+                    const auto& mop = op.arithmetic_op;
+                    if (mop == "is_finite") {
+                        out << "    " << result << " = isfinite(" << value_name(op.inputs[0]) << ") ? 1 : 0;\n";
+                    } else if (mop == "pow" || mop == "min" || mop == "max") {
+                        std::string fn = mop == "pow" ? "pow" : mop == "min" ? "fmin" : "fmax";
+                        out << "    " << result << " = " << fn << "(" << value_name(op.inputs[0])
+                            << ", " << value_name(op.inputs[1]) << ");\n";
+                    } else {
+                        std::string fn = mop == "ln" ? "log" : mop == "abs" ? "fabs" : mop;
+                        out << "    " << result << " = " << fn << "(" << value_name(op.inputs[0]) << ");\n";
+                    }
                 } else if (op.kind == MirOpKind::Fs) {
                     out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n";
                     if (op.arithmetic_op == "open_read" || op.arithmetic_op == "open_write") {

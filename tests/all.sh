@@ -41,6 +41,7 @@ required_suites=(
     tests/module_backend.sh
     tests/driver.sh
     tests/std_num.sh
+    tests/std_math.sh
     tests/std_array.sh
     tests/std_text.sh
     tests/std_text_slicing.sh

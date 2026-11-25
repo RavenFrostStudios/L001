@@ -2043,6 +2043,14 @@ private:
                 if (op == "to_array") return Type("Option<Array<Json>>", true);
                 if (op == "to_object") return Type("Option<Map<Text,Json>>", true);
             }
+            if (expr.value == "std.math.is_finite") return Type::Bool;
+            if (expr.value.starts_with("std.math.")) {
+                std::string op = expr.value.substr(9);
+                if (op == "sqrt" || op == "exp" || op == "ln" || op == "cos" || op == "sin" ||
+                    op == "abs" || op == "floor" || op == "ceil" || op == "pow" ||
+                    op == "min" || op == "max")
+                    return Type::F64;
+            }
             constexpr std::string_view numeric_prefix = "std.num.";
             if (expr.value.starts_with(numeric_prefix)) {
                 auto operation = std::string_view(expr.value).substr(numeric_prefix.size());
@@ -2845,6 +2853,26 @@ private:
                     Type("Option<Map<Text,Json>>", true);
                 require_expected(result, expected, expr.span);
                 semantic.annotate_intrinsic(expr.span, "json_" + op, hir_type(result));
+                expr.type = result;
+                return result;
+            }
+            constexpr std::string_view math_prefix = "std.math.";
+            if (expr.value.starts_with(math_prefix)) {
+                std::string op = expr.value.substr(math_prefix.size());
+                bool unary = op == "sqrt" || op == "exp" || op == "ln" || op == "cos" ||
+                             op == "sin" || op == "abs" || op == "floor" || op == "ceil";
+                bool binary = op == "pow" || op == "min" || op == "max";
+                bool pred = op == "is_finite";
+                if (!unary && !binary && !pred)
+                    throw Diagnostic(expr.span, "unknown math intrinsic '" + expr.value + "'");
+                size_t arity = binary ? 2U : 1U;
+                if (expr.args.size() != arity)
+                    throw Diagnostic(expr.span, "math intrinsic argument count mismatch");
+                for (size_t i = 0; i < arity; ++i)
+                    expression(*expr.args[i], Type(Type::F64), locals, owner);
+                Type result = pred ? Type(Type::Bool) : Type(Type::F64);
+                require_expected(result, expected, expr.span);
+                semantic.annotate_intrinsic(expr.span, "math_" + op, hir_type(result));
                 expr.type = result;
                 return result;
             }
