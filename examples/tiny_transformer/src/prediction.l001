@@ -1,0 +1,60 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module prediction;
+
+import ckpt;
+
+import layers;
+
+import tokenizer;
+
+pub record Prediction {
+    id: USize,
+    token: Text,
+}
+
+fn map_tensor(res: Result<Tensor, TensorError>, msg: &Text) -> Result<Tensor, Text> {
+    return match move res {
+        Ok(t) => Ok(move t),
+        Err(_e) => Err(std.text.clone(msg)),
+    };
+}
+
+fn map_usize(res: Result<USize, TensorError>, msg: &Text) -> Result<USize, Text> {
+    return match res {
+        Ok(x) => Ok(x),
+        Err(_e) => Err(std.text.clone(msg)),
+    };
+}
+
+pub fn predict(path: &Text, prompt: &Text) -> Result<Prediction, Text> !{ io }
+{
+    let vocab: USize = 8;
+    let seq_len: USize = 6;
+    let d_model: USize = 8;
+    let d_ff: USize = 16;
+    let inv_sqrt_head: F64 = 0.5;
+    let tok: tokenizer.Tokenizer = tokenizer.build_default();
+    let input_ids: Array<USize> = tokenizer.encode(&tok, prompt);
+    let tlen: USize = std.array.len(&input_ids);
+    if tlen == 0 {
+        return Err(std.text.clone(&"empty_prompt"));
+    }
+    if tlen > seq_len {
+        return Err(std.text.clone(&"prompt_too_long"));
+    }
+    var pos_ids: Array<USize> =[];
+    std.array.reserve(&mut pos_ids, tlen);
+    for i in 0 .. tlen {
+        std.array.push(&mut pos_ids, i);
+    }
+    let w: layers.Weights = ckpt.load_weights(path, vocab, seq_len, d_model, d_ff)?;
+    let causal_mask: Tensor = map_tensor(layers.make_causal_mask(tlen),&"mask_failed")?;
+    let logits: Tensor = map_tensor(layers.forward_logits(&w,&input_ids,&pos_ids,&causal_mask, inv_sqrt_head),&"gen_forward_failed",)?;
+    let next_id: USize = map_usize(std.tensor.argmax_row(&logits, tlen - 1),&"argmax_failed")?;
+    let next_tok: Text = tokenizer.decode_id(&tok, next_id);
+    return Ok(Prediction {
+        id: next_id,
+        token: move next_tok
+    });
+}

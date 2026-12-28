@@ -1,0 +1,39 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module main;
+
+import prediction;
+
+extern "C" fn l001_demo_reply(id: USize, message: &Array<U8>) -> Unit !{ ffi };
+
+fn main() -> I32 !{ io, ffi }
+{
+    let path_arg: Option<Text> = std.process.arg(0);
+    let prompt_arg: Option<Text> = std.process.arg(1);
+    match move path_arg {
+        Some(path) => {
+            match move prompt_arg {
+                Some(prompt) => {
+                    match move prediction.predict(&path,&prompt) {
+                        Ok(pred) => {
+                            let token: Array<U8> = std.text.to_bytes(&pred.token);
+                            l001_demo_reply(pred.id,&token);
+                            return 0;
+                        },
+                        Err(error) => {
+                            let message: Array<U8> = std.text.to_bytes(&error);
+                            l001_demo_reply(8,&message);
+                            return 1;
+                        },
+                    }
+                },
+                None => {
+                    return 2;
+                },
+            }
+        },
+        None => {
+            return 2;
+        },
+    }
+}

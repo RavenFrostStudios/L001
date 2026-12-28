@@ -6,7 +6,7 @@ import layers;
 
 import ckpt;
 
-import tokenizer;
+import prediction;
 
 fn map_tensor(res: Result<Tensor, TensorError>, msg: &Text) -> Result<Tensor, Text> {
     return match move res {
@@ -169,43 +169,13 @@ fn infer_from_ckpt(raw_path: &Text) -> Result<I32, Text> !{ io }
     return Ok(0);
 }
 
-fn map_usize(res: Result<USize, TensorError>, msg: &Text) -> Result<USize, Text> {
-    return match res {
-        Ok(x) => Ok(x),
-        Err(_e) => Err(std.text.clone(msg)),
-    };
-}
-
 fn generate_from_ckpt(raw_path: &Text, prompt: &Text) -> Result<I32, Text> !{ io }
 {
-    let vocab: USize = 8;
-    let seq_len: USize = 6;
-    let d_model: USize = 8;
-    let d_ff: USize = 16;
-    let inv_sqrt_head: F64 = 0.5;
-    let tok: tokenizer.Tokenizer = tokenizer.build_default();
-    let input_ids: Array<USize> = tokenizer.encode(&tok, prompt);
-    let tlen: USize = std.array.len(&input_ids);
-    if tlen == 0 {
-        return Err(std.text.clone(&"empty_prompt"));
-    }
-    if tlen > seq_len {
-        return Err(std.text.clone(&"prompt_too_long"));
-    }
-    var pos_ids: Array<USize> =[];
-    std.array.reserve(&mut pos_ids, tlen);
-    for i in 0 .. tlen {
-        std.array.push(&mut pos_ids, i);
-    }
     let resolved: Text = resolve_ckpt_path(raw_path);
-    let w: layers.Weights = ckpt.load_weights(&resolved, vocab, seq_len, d_model, d_ff)?;
-    let causal_mask: Tensor = map_tensor(layers.make_causal_mask(tlen),&"mask_failed")?;
-    let logits: Tensor = map_tensor(layers.forward_logits(&w,&input_ids,&pos_ids,&causal_mask, inv_sqrt_head),&"gen_forward_failed",)?;
-    let next_id: USize = map_usize(std.tensor.argmax_row(&logits, tlen - 1),&"argmax_failed")?;
-    let next_tok: Text = tokenizer.decode_id(&tok, next_id);
-    let id_s: Text = std.num.format_usize(next_id);
+    let pred: prediction.Prediction = prediction.predict(&resolved, prompt)?;
+    let id_s: Text = std.num.format_usize(pred.id);
     let l1: Text = std.text.concat(&"NEXT_ID=",&id_s);
-    let l2: Text = std.text.concat(&"NEXT_TOKEN=",&next_tok);
+    let l2: Text = std.text.concat(&"NEXT_TOKEN=",&pred.token);
     std.console.print_text(&l1);
     std.console.print_text(&l2);
     return Ok(0);

@@ -54,8 +54,15 @@ done
 # Reject empty prompt cleanly
 status=0
 "$tmp/tr-cpu" generate "$tmp/ckpt-cpu.json" "   " >"$tmp/badp.out" 2>"$tmp/badp.err" || status=$?
-[[ "$status" -eq 1 ]] && rg -Fq "empty_prompt" "$tmp/badp.err"
+[[ "$status" -eq 1 ]]
+rg -Fq "empty_prompt" "$tmp/badp.err"
 count=$((count + 1))
+
+# The Android adapter shares this model and uses the same frozen CPU checkpoint.
+bridge_cases="$(bash "$root/examples/android_token_demo/host-test.sh" \
+    "$tmp/l001c" "$tmp/tr-cpu" "$tmp/ckpt-cpu.json" "$tmp/android-bridge")"
+[[ "$bridge_cases" =~ ^BRIDGE_CASES=([1-9][0-9]*)$ ]]
+count=$((count + BASH_REMATCH[1]))
 
 # 3. Inspect cost classification: grad_norm zero-alloc/zero-mutation; clip_grad_norm mutation/zero-alloc.
 "$tmp/l001c" inspect cost grad_clip.cost_grad_norm_only \
@@ -99,7 +106,9 @@ fi
 "$tmp/l001c" fmt "$root/examples/tiny_transformer/src/tokenizer.l001" --check
 "$tmp/l001c" fmt "$root/examples/tiny_transformer/src/layers.l001" --check
 "$tmp/l001c" fmt "$root/examples/tiny_transformer/src/main.l001" --check
-count=$((count + 4))
+"$tmp/l001c" fmt "$root/examples/tiny_transformer/src/prediction.l001" --check
+"$tmp/l001c" fmt "$root/examples/android_token_demo/model/main.l001" --check
+count=$((count + 6))
 
 echo 'M10 grad_norm/clip_grad_norm, pure-L001 text tokenizer, context-dependent prompt generation (cpu & simd), cost, sanitizer, and formatter checks passed'
 echo "L001_CASES=$count"

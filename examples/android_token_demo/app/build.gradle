@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+    id 'org.jetbrains.kotlin.android' version '2.0.21'
+}
+
+def modelInput = file(providers.gradleProperty('l001ModelInput')
+    .orElse('../build/model-input').get())
+def abi = providers.gradleProperty('l001Abi').orElse('arm64-v8a').get()
+if (!(abi in ['arm64-v8a', 'x86_64'])) throw new GradleException("Unsupported demo ABI: ${abi}")
+
+android {
+    namespace 'com.ravenfroststudios.l001demo'
+    compileSdk 35
+    ndkVersion '27.0.12077973'
+
+    defaultConfig {
+        applicationId 'com.ravenfroststudios.l001demo'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        ndk { abiFilters abi }
+        externalNativeBuild {
+            cmake { arguments "-DL001_MODEL_INPUT=${modelInput.absolutePath}" }
+        }
+    }
+
+    sourceSets.main.assets.srcDir(new File(modelInput, 'assets'))
+    externalNativeBuild {
+        cmake {
+            path '../native/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+
+dependencies {
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+}
