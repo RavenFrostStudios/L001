@@ -20,9 +20,14 @@ for profile in debug release; do
     count=$((count + 1))
 done
 
+"$tmp/l001c" emit "$root/tests/fixtures/std_json/ops.l001" --kind c >"$tmp/ops.c"
+"$cc" -std=c17 -O2 -I"$tmp" "$root/tests/fixtures/std_json/cleanup_oom.c" -lm -o "$tmp/cleanup-oom"
+oom_result="$("$tmp/cleanup-oom")"
+[[ "$oom_result" =~ ^JSON_OOM_CASES=([1-9][0-9]*)$ ]]
+count=$((count + BASH_REMATCH[1]))
+
 # ASan/UBSan leak and UB verification at -O0 and -O2.
 if "$cc" -std=c17 -fsanitize=address,undefined -x c - -o "$tmp/asan_probe" <<<'int main(void){return 0;}' 2>/dev/null; then
-    "$tmp/l001c" emit "$root/tests/fixtures/std_json/ops.l001" --kind c >"$tmp/ops.c"
     for opt in -O0 -O2; do
         "$cc" -std=c17 "$opt" -g -fsanitize=address,undefined "$tmp/ops.c" -lm -o "$tmp/ops-asan$opt"
         ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 "$tmp/ops-asan$opt"

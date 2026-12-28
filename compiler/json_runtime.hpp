@@ -48,7 +48,10 @@ struct l001_json_node {
     uint32_t kind;
     uint8_t bool_val;
     uint8_t has_i64;
-    int64_t i64_val;
+    union {
+        int64_t i64_val;
+        l001_json_node *release_next; /* Only used after exclusive ownership ends. */
+    };
     double f64_val;
     unsigned char *str_data;
     size_t str_len;
@@ -75,53 +78,30 @@ static l001_json_node *l001_json_alloc_node(uint32_t kind) {
 }
 
 static void l001_json_release_node(l001_json_node *root) {
-    if (!root) return;
-    size_t cap = 32;
-    size_t sp = 0;
-    l001_json_node **stack = (l001_json_node **)malloc(cap * sizeof(l001_json_node *));
-    if (!stack) {
-        /* Fallback direct free for single leaf if OOM during teardown */
-        free(root->str_data);
-        free(root->items);
-        free(root->entries);
-        free(root);
-        return;
-    }
-    stack[sp++] = root;
-    while (sp > 0) {
-        l001_json_node *cur = stack[--sp];
-        if (!cur) continue;
-        if (cur->kind == L001_JSON_KIND_STRING) {
-            free(cur->str_data);
-        } else if (cur->kind == L001_JSON_KIND_ARRAY) {
-            for (size_t i = 0; i < cur->len; ++i) {
-                if (sp == cap) {
-                    size_t next = cap * 2;
-                    l001_json_node **ns = (l001_json_node **)realloc(stack, next * sizeof(l001_json_node *));
-                    if (!ns) break;
-                    stack = ns;
-                    cap = next;
-                }
-                stack[sp++] = cur->items[i];
-            }
-            free(cur->items);
-        } else if (cur->kind == L001_JSON_KIND_OBJECT) {
-            for (size_t i = 0; i < cur->len; ++i) {
+    /* The owned tree itself supplies the worklist, even during partial construction. */
+    l001_json_node *pending = root;
+    if (root) root->release_next = NULL;
+    while (pending) {
+        l001_json_node *cur = pending;
+        pending = cur->release_next;
+        for (size_t i = 0; i < cur->len; ++i) {
+            l001_json_node *child;
+            if (cur->kind == L001_JSON_KIND_OBJECT) {
                 free(cur->entries[i].key);
-                if (sp == cap) {
-                    size_t next = cap * 2;
-                    l001_json_node **ns = (l001_json_node **)realloc(stack, next * sizeof(l001_json_node *));
-                    if (!ns) break;
-                    stack = ns;
-                    cap = next;
-                }
-                stack[sp++] = cur->entries[i].val;
+                child = cur->entries[i].val;
+            } else {
+                child = cur->items[i];
             }
-            free(cur->entries);
+            if (child) {
+                child->release_next = pending;
+                pending = child;
+            }
         }
+        free(cur->str_data);
+        free(cur->items);
+        free(cur->entries);
         free(cur);
     }
-    free(stack);
 }
 
 static l001_json_node *l001_json_clone_node(const l001_json_node *src, int line) {
@@ -478,7 +458,7 @@ static l001_json_node *l001_json_parse_number(l001_json_parser *p) {
             } else {
                 node->i64_val = (int64_t)acc;
             }
-            node->f64_val = (double)node->i64_val;
+            node->f64_val = (neg && acc == 0) ? -0.0 : (double)node->i64_val;
             return node;
         }
     }
@@ -691,7 +671,7 @@ static l001_text l001_json_stringify_val(const l001_json *src, int line) {
             sp--;
         } else if (n->kind == L001_JSON_KIND_NUMBER) {
             char nbuf[64];
-            int w = n->has_i64
+            int w = n->has_i64 && !(n->i64_val == 0 && signbit(n->f64_val))
                 ? snprintf(nbuf, sizeof(nbuf), "%" PRId64, n->i64_val)
                 : snprintf(nbuf, sizeof(nbuf), "%.17g", n->f64_val);
             if (w < 0 || (size_t)w >= sizeof(nbuf)) ok = 0;

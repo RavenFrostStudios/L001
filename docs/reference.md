@@ -208,7 +208,9 @@ values (`JsonKind` classifies `Null`, `Boolean`, `Number`, `String`, `List`, and
 `std.json.parse(&Text)` returns `Result<Json, JsonError>` with bounded nesting
 depth (64), exact `I64` integer preservation, UTF-16 surrogate pair decoding,
 and deterministic key insertion order; `std.json.stringify(&Json)` produces
-compact UTF-8 JSON `Text`. Constructors (`null`, `from_bool`, `from_i64`,
+compact UTF-8 JSON `Text`. Floating negative zero round-trips as `-0`.
+Reading that token with `as_f64` preserves its sign, while `as_i64`
+returns integer zero. Constructors (`null`, `from_bool`, `from_i64`,
 `from_f64`, `from_text`, `from_array`, `from_object`, `clone`) and extractors
 (`kind`, `len`, `as_bool`, `as_i64`, `as_f64`, `as_text`, `get_index`,
 `get_key`, `keys`, `to_array`, `to_object`) bridge directly with `Array<Json>`
@@ -280,7 +282,16 @@ with reverse-mode automatic differentiation (`TensorError` reports
 `softmax_ce_loss`, `backward`, `zero_grad`, `grad_norm`, `clip_grad_norm`,
 `sgd_step`, `adamw_step`,
 `rows`, `cols`, `is_f64`, `to_f64/to_f32`, `grad_f64/grad_f32`,
-`item_f64/item_f32`, and `argmax_row`. Intermediate autograd nodes are released
+`item_f64/item_f32`, and `argmax_row`. Leaf gradients accumulate across
+`backward` calls until cleared with `zero_grad`. Calling `backward` on a
+scalar leaf directly adds one to its gradient. F32 layer normalization computes
+row statistics in double precision for both the forward and backward passes.
+Backward on a graph that retained an operand updated by SGD or AdamW returns
+`TensorError.InvalidOperation` before changing gradients. This includes AdamW
+moment buffers used in a forward operation. Build a fresh graph after the
+optimizer step. Gradient clipping also returns `InvalidOperation` without
+modifying gradients if the pre-clip norm is nonfinite or exceeds the F64 range.
+Intermediate autograd nodes are released
 deterministically when owning handles drop. `l001c build/run` accepts opt-in
 `--tensor-backend <cpu|simd|blas>` (default `cpu`, the scalar reference oracle;
 `simd` selects cache-blocked in-repo SIMD kernels; `blas` dispatches to CBLAS

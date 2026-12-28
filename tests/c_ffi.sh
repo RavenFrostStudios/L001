@@ -68,8 +68,8 @@ printf 'module invalid;\nextern "C" fn native(value: I64) -> I64 !{ffi};\nfn mai
 status=0
 "$tmp/l001c" build "$tmp/missing-effect.l001" -o "$tmp/missing-effect" --cc "${L001_TEST_CC:-gcc}" \
     >"$tmp/out" 2>"$tmp/err" || status=$?
-[[ "$status" -eq 1 && ! -e "$tmp/missing-effect.c" ]] &&
-    rg -Fq "must declare 'ffi'" "$tmp/err"
+[[ "$status" -eq 1 && ! -e "$tmp/missing-effect.c" ]]
+rg -Fq "must declare 'ffi'" "$tmp/err"
 count=$((count + 1))
 
 mkdir -p "$tmp/argv-project/src"
@@ -79,7 +79,8 @@ status=0
 "$tmp/l001c" build "$tmp/argv-project" -o "$tmp/argv-probe" --cc "${L001_TEST_CC:-gcc}" \
     >"$tmp/out" 2>"$tmp/err" || status=$?
 [[ "$status" -ne 0 && ! -e "$tmp/argv-project/PWNED" && ! -e "$tmp/PWNED" &&
-   ! -e "$tmp/argv-probe" ]] && rg -q 'native|missing' "$tmp/err"
+   ! -e "$tmp/argv-probe" ]]
+rg -q 'native|missing' "$tmp/err"
 count=$((count + 1))
 
 echo 'extern C scalar/record bridge, effect propagation, and unsafe-boundary rejections passed'

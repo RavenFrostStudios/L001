@@ -263,6 +263,24 @@ fn check_adversarial_inputs() -> I32 {
     return 0;
 }
 
+fn check_negative_zero() -> Result<Bool, JsonError> {
+    let number: Json = std.json.from_f64(-0.0)?;
+    let parsed: Json = std.json.parse(&std.json.stringify(&number))?;
+    let cloned: Json = std.json.clone(&parsed);
+    let again: Json = std.json.parse(&std.json.stringify(&cloned))?;
+    let f: F64 = match std.json.as_f64(&again) {
+        Some(n) => n,
+        None => 1.0,
+    };
+    let raw: Json = std.json.parse(&"-0")?;
+    let exact_integer: Bool = match std.json.as_i64(&raw) {
+        Some(n) => n == 0,
+        None => false,
+    };
+    let positive: Json = std.json.from_i64(0);
+    return Ok(f == 0.0 && 1.0 / f < 0.0 && exact_integer && std.text.equals(&std.json.stringify(&positive),&"0"));
+}
+
 fn main() -> I32 {
     let r1: I32 = match check_parse_and_extract() {
         Ok(c) => c,
@@ -277,6 +295,13 @@ fn main() -> I32 {
     };
     if r2 != 0 {
         return r2;
+    }
+    let signed_ok: Bool = match check_negative_zero() {
+        Ok(b) => b,
+        Err(_e) => false,
+    };
+    if!signed_ok {
+        return 93;
     }
     return check_adversarial_inputs();
 }

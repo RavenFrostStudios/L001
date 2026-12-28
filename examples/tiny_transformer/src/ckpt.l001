@@ -126,6 +126,14 @@ pub fn load_weights(path: &Text, vocab: USize, seq_len: USize, d_model: USize, d
     if!fmt_ok {
         return Err(std.text.clone(&"bad_format"));
     }
+    let heads: Json = map_json_opt(std.json.get_key(&doc,&"n_heads"),&"missing_n_heads")?;
+    let compatible: Bool = match std.json.as_i64(&heads) {
+        Some(n) => n == 2,
+        None => false,
+    };
+    if!compatible {
+        return Err(std.text.clone(&"incompatible_n_heads"));
+    }
     return Ok(layers.Weights {
         tok_emb: decode_tensor(&doc,&"tok_emb", vocab, d_model)?,
         pos_emb: decode_tensor(&doc,&"pos_emb", seq_len, d_model)?,

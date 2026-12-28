@@ -114,7 +114,8 @@ count=$((count + 1))
 status=0
 "$tmp/l001c" build "$root/tests/fixtures/tensor_m07a/matmul_diff.l001" \
     -o "$tmp/bad-backend" --cc "$cc" --tensor-backend bogus >"$tmp/bad.out" 2>"$tmp/bad.err" || status=$?
-[[ "$status" -eq 2 ]] && rg -Fq -- "--tensor-backend requires cpu, simd, or blas" "$tmp/bad.err"
+[[ "$status" -eq 2 ]]
+rg -Fq -- "--tensor-backend requires cpu, simd, or blas" "$tmp/bad.err"
 count=$((count + 1))
 
 # 8. Formatter check on fixture.

@@ -49,7 +49,8 @@ count=$((count + 1))
 "$tmp/l001c" build "$fixtures/trap/src/main.l001" -o "$tmp/trap" --cc "${L001_TEST_CC:-gcc}"
 status=0
 "$tmp/trap" >"$tmp/out" 2>"$tmp/err" || status=$?
-[[ "$status" -eq 101 ]] && rg -q '^L001 runtime trap at source line 4$' "$tmp/err"
+[[ "$status" -eq 101 ]]
+rg -q '^L001 runtime trap at source line 4$' "$tmp/err"
 count=$((count + 1))
 
 for profile in debug release; do
@@ -59,7 +60,8 @@ for profile in debug release; do
         --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     status=0
     "$tmp/order-$profile" >"$tmp/out" 2>"$tmp/err" || status=$?
-    [[ "$status" -eq 101 ]] && rg -q '^L001 runtime trap at source line 4$' "$tmp/err"
+    [[ "$status" -eq 101 ]]
+    rg -q '^L001 runtime trap at source line 4$' "$tmp/err"
     count=$((count + 1))
 done
 
@@ -77,7 +79,8 @@ status=0
 "$tmp/l001c" build "$fixtures/injection/src/main.l001" -o "$tmp/injected" --cc "${L001_TEST_CC:-gcc}" \
     >"$tmp/out" 2>"$tmp/err" || status=$?
 [[ "$status" -eq 1 && ! -e "$tmp/injected.c" && ! -e "$tmp/injected.units" &&
-   ! -e "$tmp/PWNED" ]] && rg -q 'L001-SYN' "$tmp/err"
+   ! -e "$tmp/PWNED" ]]
+rg -q 'L001-SYN' "$tmp/err"
 count=$((count + 1))
 
 for compiler in "$tmp/no-such-compiler" /bin/false; do

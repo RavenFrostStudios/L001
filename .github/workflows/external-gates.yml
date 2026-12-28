@@ -185,27 +185,40 @@ jobs:
           if sysctl -n kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - name: Run full GCC vs Clang/LLD parity gate
+      - name: Prepare Clang/LLD evidence inventory
+        id: parity
         run: |
           mkdir -p build/clang-parity
           python3 tests/external/clang_parity.py prepare --source-root "$PWD" --workspace "$PWD/build/clang-parity"
-          python3 - <<'PY'
+          python3 - <<'PYTHON'
+          import json, os
+          from pathlib import Path
+          root = Path("build/clang-parity")
+          plan = json.loads((root / "plan.json").read_text())
+          paths = ["plan.json", "source/source-snapshot-v1.json", "source/snapshot-origin.json", *plan["artifacts"]]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("paths<<EOF", *(root / name for name in paths), "EOF", sep="\n", file=output)
+          PYTHON
+      - name: Run full GCC vs Clang/LLD parity gate
+        run: |
+          python3 - <<'PYTHON'
           import json, subprocess
-          plan = json.load(open("build/clang-parity/plan.json", encoding="utf-8"))
-          subprocess.run(plan["commands"][0]["argv"], check=True)
-          PY
+          from pathlib import Path
+          root = Path("build/clang-parity")
+          plan = json.loads((root / "plan.json").read_text())
+          for command in plan["commands"]:
+              subprocess.run(command["argv"], timeout=command["timeoutSeconds"], check=True)
+          for name in plan["artifacts"]:
+              if not (root / name).is_file():
+                  raise SystemExit(f"Missing parity evidence: {name}")
+          PYTHON
       - name: Retain Clang/LLD parity artifacts
-        if: ${{ always() }}
+        if: ${{ always() && steps.parity.outcome == 'success' }}
         uses: actions/upload-artifact@v7
         with:
           name: l001-clang-parity
-          path: |
-            build/clang-parity/summary.json
-            build/clang-parity/observations.json
-            build/clang-parity/diagnostics.json
-            build/clang-parity/source-privacy.json
-            build/clang-parity/doctor.log
-          if-no-files-found: warn
+          path: ${{ steps.parity.outputs.paths }}
+          if-no-files-found: error
           retention-days: 7
 
   linux-openblas-probe:

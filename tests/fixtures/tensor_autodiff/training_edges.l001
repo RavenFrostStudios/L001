@@ -1,0 +1,172 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module training_edges;
+
+fn verify_ce() -> Result<Bool, TensorError> {
+    let y: Tensor = std.tensor.from_f64(1, 2,&[1.0, 0.0], true)?;
+    let x: Tensor = std.tensor.from_f64(1, 2,&[1e20, 1e20], true)?;
+    var ce: Tensor = std.tensor.softmax_ce_loss(&x,&y)?;
+    std.tensor.backward(&mut ce)?;
+    let loss: F64 = std.tensor.item_f64(&ce)?;
+    let gx: Array<F64> = std.tensor.grad_f64(&x)?;
+    let gy: Array<F64> = std.tensor.grad_f64(&y)?;
+    let lo: F64 = 0.69314718055994;
+    let hi: F64 = 0.69314718055996;
+    if!(loss > lo && loss < hi && gx[0] == - 0.5 && gx[1] == 0.5 && gy[0] > lo && gy[0] < hi && gy[1] > lo && gy[1] < hi) {
+        return Ok(false);
+    }
+    let y32: Tensor = std.tensor.from_f32(1, 2,&[1.0, 0.0], false)?;
+    let x32: Tensor = std.tensor.from_f32(1, 2,&[-1e20, -1e20], true)?;
+    var ce32: Tensor = std.tensor.softmax_ce_loss(&x32,&y32)?;
+    std.tensor.backward(&mut ce32)?;
+    let loss32: F32 = std.tensor.item_f32(&ce32)?;
+    let g32: Array<F32> = std.tensor.grad_f32(&x32)?;
+    return Ok(loss32 > 0.693146 && loss32 < 0.693148 && g32[0] == - 0.5 && g32[1] == 0.5);
+}
+
+fn stale(graph: &mut Tensor) -> Bool {
+    return match std.tensor.backward(graph) {
+        Ok(_u) => false,
+        Err(e) => match e {
+            TensorError.InvalidOperation => true,
+            _ => false,
+        },
+    };
+}
+
+fn verify_versions() -> Result<Bool, TensorError> {
+    var p: Tensor = std.tensor.from_f64(1, 1,&[3.0], true)?;
+    let sq: Tensor = std.tensor.mul(&p,&p)?;
+    var old_loss: Tensor = std.tensor.sum(&sq)?;
+    var other_loss: Tensor = std.tensor.sum(&p)?;
+    std.tensor.backward(&mut other_loss)?;
+    std.tensor.sgd_step(&mut p, 1.0)?;
+    if!stale(&mut old_loss) {
+        return Ok(false);
+    }
+    let unchanged: Array<F64> = std.tensor.grad_f64(&p)?;
+    if unchanged[0] != 1.0 {
+        return Ok(false);
+    }
+    var fresh: Tensor = std.tensor.mul(&p,&p)?;
+    std.tensor.zero_grad(&mut p);
+    std.tensor.backward(&mut fresh)?;
+    let current: Array<F64> = std.tensor.grad_f64(&p)?;
+    if current[0] != 4.0 {
+        return Ok(false);
+    }
+    var m: Tensor = std.tensor.from_f64(1, 1,&[0.0], false)?;
+    var v: Tensor = std.tensor.from_f64(1, 1,&[0.0], false)?;
+    let independent: Tensor = std.tensor.from_f64(1, 1,&[1.0], true)?;
+    var read_m: Tensor = std.tensor.mul(&independent,&m)?;
+    var read_v: Tensor = std.tensor.mul(&independent,&v)?;
+    std.tensor.adamw_step(&mut p,&mut m,&mut v, 0.01, 0.9, 0.999, 1e-8, 0.0, 1)?;
+    return Ok(stale(&mut fresh) && stale(&mut read_m) && stale(&mut read_v));
+}
+
+fn verify_clip(weight: F64, limit: F64) -> Result<Bool, TensorError> {
+    var x: Tensor = std.tensor.from_f64(1, 1,&[1.0], true)?;
+    let w: Tensor = std.tensor.from_f64(1, 1,&[weight], false)?;
+    var product: Tensor = std.tensor.mul(&x,&w)?;
+    std.tensor.backward(&mut product)?;
+    let before: F64 = std.tensor.clip_grad_norm(&mut x, limit)?;
+    let after: F64 = std.tensor.grad_norm(&x)?;
+    return Ok(before == weight && after / limit > 0.999999999999 && after / limit < 1.000000000001);
+}
+
+fn verify_subnormal_vector() -> Result<Bool, TensorError> {
+    let tiny: F64 = 1e-300 * 5e-24;
+    var x: Tensor = std.tensor.from_f64(1, 4,&[1.0, 1.0, 1.0, 1.0], true)?;
+    var loss: Tensor = std.tensor.sum(&std.tensor.scale(&x, tiny)?)?;
+    std.tensor.backward(&mut loss)?;
+    return Ok(tiny > 0.0 && std.tensor.grad_norm(&x)? == 2.0 * tiny);
+}
+
+fn verify_nonfinite() -> Result<Bool, TensorError> {
+    var x: Tensor = std.tensor.from_f64(1, 1,&[1.0], true)?;
+    let w: Tensor = std.tensor.from_f64(1, 1,&[1.0 / 0.0], false)?;
+    var product: Tensor = std.tensor.mul(&x,&w)?;
+    std.tensor.backward(&mut product)?;
+    let rejected: Bool = match std.tensor.clip_grad_norm(&mut x, 1.0) {
+        Ok(_f) => false,
+        Err(e) => match e {
+            TensorError.InvalidOperation => true,
+            _ => false,
+        },
+    };
+    return Ok(rejected && std.tensor.grad_norm(&x)? == 1.0 / 0.0);
+}
+
+fn verify_leaf_gradients() -> Result<Bool, TensorError> {
+    var x: Tensor = std.tensor.from_f64(1, 1,&[3.0], true)?;
+    var square: Tensor = std.tensor.mul(&x,&x)?;
+    std.tensor.backward(&mut square)?;
+    std.tensor.backward(&mut x)?;
+    let g: Array<F64> = std.tensor.grad_f64(&x)?;
+    var y: Tensor = std.tensor.from_f32(1, 1,&[2.0], true)?;
+    std.tensor.backward(&mut y)?;
+    std.tensor.backward(&mut y)?;
+    let h: Array<F32> = std.tensor.grad_f32(&y)?;
+    std.tensor.zero_grad(&mut y);
+    std.tensor.backward(&mut y)?;
+    let reset: Array<F32> = std.tensor.grad_f32(&y)?;
+    return Ok(g[0] == 7.0 && h[0] == 2.0 && reset[0] == 1.0);
+}
+
+fn near(actual: F32, expected: F32) -> Bool {
+    return actual > expected - 0.000001 && actual < expected + 0.000001;
+}
+
+fn verify_shifted_layer_norm() -> Result<Bool, TensorError> {
+    let x: Tensor = std.tensor.from_f32(1, 2,&[100000000.0, 100000008.0], true)?;
+    let gamma: Tensor = std.tensor.from_f32(1, 2,&[1.0, 1.0], true)?;
+    let beta: Tensor = std.tensor.from_f32(1, 2,&[0.0, 0.0], true)?;
+    // Mean 100000004 and variance 16. With epsilon 16, normalized values are +/-1/sqrt(2).
+    let y: Tensor = std.tensor.layer_norm(&x,&gamma,&beta, 16.0)?;
+    let out: Array<F32> = std.tensor.to_f32(&y)?;
+    let upstream: Tensor = std.tensor.from_f32(1, 2,&[1.0, -1.0], false)?;
+    var loss: Tensor = std.tensor.sum(&std.tensor.mul(&y,&upstream)?)?;
+    std.tensor.backward(&mut loss)?;
+    let dx: Array<F32> = std.tensor.grad_f32(&x)?;
+    let dg: Array<F32> = std.tensor.grad_f32(&gamma)?;
+    let db: Array<F32> = std.tensor.grad_f32(&beta)?;
+    return Ok(near(out[0], -0.70710678) && near(out[1], 0.70710678) && near(dx[0], 0.08838835) && near(dx[1], -0.08838835) && near(dg[0], -0.70710678) && near(dg[1], -0.70710678) && db[0] == 1.0 && db[1] == - 1.0);
+}
+
+fn run() -> Result<I32, TensorError> {
+    if!verify_ce()? {
+        return Ok(1);
+    }
+    if!verify_versions()? {
+        return Ok(2);
+    }
+    if!verify_clip(1e200, 1.0)? {
+        return Ok(3);
+    }
+    if!verify_clip(1e-200, 1e-201)? {
+        return Ok(4);
+    }
+    if!verify_clip(1e200, 1e-200)? {
+        return Ok(5);
+    }
+    if!verify_nonfinite()? {
+        return Ok(6);
+    }
+    if!verify_subnormal_vector()? {
+        return Ok(7);
+    }
+    if!verify_leaf_gradients()? {
+        return Ok(8);
+    }
+    if!verify_shifted_layer_norm()? {
+        return Ok(9);
+    }
+    return Ok(0);
+}
+
+fn main() -> I32 {
+    return match run() {
+        Ok(rc) => rc,
+        Err(_e) => 99,
+    };
+}

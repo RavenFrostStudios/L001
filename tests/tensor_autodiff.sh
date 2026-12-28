@@ -22,6 +22,11 @@ for profile in debug release; do
     oracle_out="$(python3 "$root/tests/tensor_autodiff.py" <"$tmp/out-$profile")"
     [[ "$oracle_out" =~ ^ORACLE_CASES=([1-9][0-9]*)$ ]] || { echo "$oracle_out" >&2; exit 1; }
     count=$((count + BASH_REMATCH[1]))
+
+    "$tmp/l001c" build "$root/tests/fixtures/tensor_autodiff/training_edges.l001" \
+        -o "$tmp/edges-$profile" --cc "$cc" "${flags[@]}"
+    "$tmp/edges-$profile"
+    count=$((count + 9))
 done
 
 # 2. ASan/UBSan leak and UB verification at -O0 and -O2.

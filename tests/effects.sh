@@ -36,7 +36,8 @@ for profile in debug release; do
         --cc "${L001_TEST_CC:-gcc}" "${flags[@]}"
     status=0
     "$tmp/trap-$profile" >"$tmp/out" 2>"$tmp/err" || status=$?
-    [[ "$status" -eq 101 ]] && rg -q 'L001 runtime trap' "$tmp/err"
+    [[ "$status" -eq 101 ]]
+    rg -q 'L001 runtime trap' "$tmp/err"
     count=$((count + 1))
 done
 
@@ -76,10 +77,10 @@ expect_error io_primitive L001-EFFECT-002 "must declare 'io'"
 status=0
 "$tmp/l001c" build "$fixtures/multi_missing/src/main.l001" \
     -o "$tmp/rejected-multi" --cc "${L001_TEST_CC:-gcc}" >"$tmp/out" 2>"$tmp/err" || status=$?
-[[ "$status" -eq 1 && ! -e "$tmp/rejected-multi" && ! -e "$tmp/rejected-multi.c" ]] &&
-    rg -Fq 'L001-EFFECT-002' "$tmp/err" &&
-    rg -Fq "must declare 'io'" "$tmp/err" &&
-    rg -q 'main.l001:[1-9][0-9]*:[1-9][0-9]*: error' "$tmp/err"
+[[ "$status" -eq 1 && ! -e "$tmp/rejected-multi" && ! -e "$tmp/rejected-multi.c" ]]
+rg -Fq 'L001-EFFECT-002' "$tmp/err"
+rg -Fq "must declare 'io'" "$tmp/err"
+rg -q 'main.l001:[1-9][0-9]*:[1-9][0-9]*: error' "$tmp/err"
 count=$((count + 1))
 
 hir_cases="$("$tmp/hir-effects")"

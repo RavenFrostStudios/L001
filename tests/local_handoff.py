@@ -119,6 +119,12 @@ def main():
     require("clang_parity.py" in commands["linux-clang-lld-parity"] and
             ("ld.lld" in commands["linux-clang-lld-parity"] or "lld" in commands["linux-clang-lld-parity"]),
             "Clang parity job must invoke clang_parity.py with LLD installed")
+    parity_steps = jobs["linux-clang-lld-parity"]["steps"]
+    parity_upload = next(s["with"] for s in parity_steps if s.get("uses") == "actions/upload-artifact@v7")
+    require(parity_upload["path"] == "${{ steps.parity.outputs.paths }}" and
+            parity_upload["if-no-files-found"] == "error" and
+            '*plan["artifacts"]' in next(s["run"] for s in parity_steps if s.get("id") == "parity"),
+            "parity upload must follow the complete worker artifact inventory")
     require("libopenblas-dev" in commands["linux-openblas-probe"] and
             "--tensor-backend blas" in commands["linux-openblas-probe"],
             "OpenBLAS probe must install libopenblas-dev and exercise --tensor-backend blas")

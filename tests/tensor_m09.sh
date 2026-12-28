@@ -76,11 +76,36 @@ PY
 count=$((count + 3))
 
 # 3. Corrupt / truncated JSON checkpoint rejected cleanly (non-zero exit).
-printf '{"format":"l001-transformer-v1","tok_emb":[1.0]}' >"$ckpt_dir/bad.json"
+printf '{"format":"l001-transformer-v1","n_heads":2,"tok_emb":[1.0]}' >"$ckpt_dir/bad.json"
 status=0
 "$tmp/tr-cpu" infer "$ckpt_dir/bad.json" >"$tmp/bad.out" 2>"$tmp/bad.err" || status=$?
-[[ "$status" -eq 1 ]] && rg -Fq "weight_length_mismatch" "$tmp/bad.err"
+[[ "$status" -eq 1 ]]
+rg -Fq "weight_length_mismatch" "$tmp/bad.err"
 count=$((count + 1))
+
+# Change only the architecture metadata of a complete, usable checkpoint.
+python3 - "$ckpt_dir" <<'PYTHON'
+import json
+import sys
+from pathlib import Path
+
+directory = Path(sys.argv[1])
+weights = json.loads((directory / "from_cpu.json").read_text())
+for name, heads in (("wrong", 1), ("text", "2"), ("missing", None)):
+    doc = dict(weights, n_heads=heads)
+    if heads is None:
+        del doc["n_heads"]
+    (directory / (name + ".json")).write_text(json.dumps(doc))
+PYTHON
+for variant in wrong text missing; do
+    status=0
+    "$tmp/tr-cpu" infer "$ckpt_dir/$variant.json" >"$tmp/bad.out" 2>"$tmp/bad.err" || status=$?
+    [[ "$status" -eq 1 ]]
+    expected=incompatible_n_heads
+    if [[ "$variant" == missing ]]; then expected=missing_n_heads; fi
+    rg -Fxq "$expected" "$tmp/bad.err"
+    count=$((count + 1))
+done
 
 # 4. ASan/UBSan leak and UB checks at -O0 and -O2 on shape_ops_and_grad and tiny_transformer train+infer.
 if "$cc" -std=c17 -fsanitize=address,undefined -x c - -o "$tmp/asan_probe" <<<'int main(void){return 0;}' 2>/dev/null; then

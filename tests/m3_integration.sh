@@ -38,7 +38,8 @@ for profile in debug release; do
     "$tmp/l001c" build "$fixture" --cc "${L001_TEST_CC:-gcc}" -o "$binary" "${flags[@]}"
     [[ -x "$binary" && -f "$binary.c" && -f "$binary.units/l001_modules.h" ]]
     count=$((count + 1))
-    [[ -f "$tmp/l001.lock" ]] && rg -q 'name = "seed"' "$tmp/l001.lock"
+    [[ -f "$tmp/l001.lock" ]]
+    rg -q 'name = "seed"' "$tmp/l001.lock"
     count=$((count + 1))
 
     target="$tmp/data-$profile-é with space.bin"
@@ -156,8 +157,8 @@ status=0
 "$tmp/l001c" build "$tmp/missing-symbol" -o "$tmp/rejected-symbol" --cc "${L001_TEST_CC:-gcc}" \
     >"$tmp/out" 2>"$tmp/err" || status=$?
 [[ "$status" -eq 3 && ! -e "$tmp/rejected-symbol" &&
-   -f "$tmp/rejected-symbol.c" && -f "$tmp/rejected-symbol.units/l001_modules.h" ]] &&
-    rg -Fq 'l001_integration_twice' "$tmp/err"
+   -f "$tmp/rejected-symbol.c" && -f "$tmp/rejected-symbol.units/l001_modules.h" ]]
+rg -Fq 'l001_integration_twice' "$tmp/err"
 count=$((count + 1))
 
 echo 'M3 multi-module std, effects, manifest, I/O errors, and C bridge checks passed'

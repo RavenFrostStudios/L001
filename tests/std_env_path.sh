@@ -29,7 +29,8 @@ done
 # 2. Pure function calling std.env.* without !{io} must be rejected with L001-EFFECT-002.
 status=0
 "$tmp/l001c" check "$root/tests/fixtures/env_path/pure_reject_env.l001" >"$tmp/eff.out" 2>"$tmp/eff.err" || status=$?
-[[ "$status" -eq 1 ]] && rg -Fq "L001-EFFECT-002" "$tmp/eff.err"
+[[ "$status" -eq 1 ]]
+rg -Fq "L001-EFFECT-002" "$tmp/eff.err"
 count=$((count + 1))
 
 # 3. Inspect cost classification: std.path.is_absolute is zero-alloc; std.env.get allocates.

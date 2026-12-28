@@ -54,6 +54,9 @@ enum {
 typedef struct l001_tensor_node l001_tensor_node;
 struct l001_tensor_node {
     uint64_t refs;
+    /* Optimizers mutate leaf data. Each forward edge records the version it read. */
+    uint64_t data_version;
+    uint64_t lhs_version, rhs_version, aux_version;
     uint8_t dtype;
     uint8_t requires_grad;
     uint8_t op;
@@ -463,9 +466,9 @@ static int l001_tensor_alloc3(size_t rows, size_t cols, uint8_t dtype, uint8_t r
         if (!node->data_f32) { free(node); return L001_TENSOR_ERR_OOM; }
     }
     if (node->requires_grad) {
-        if (lhs) { l001_tensor_retain(lhs); node->lhs = lhs; }
-        if (rhs) { l001_tensor_retain(rhs); node->rhs = rhs; }
-        if (aux) { l001_tensor_retain(aux); node->aux = aux; }
+        if (lhs) { l001_tensor_retain(lhs); node->lhs = lhs; node->lhs_version = lhs->data_version; }
+        if (rhs) { l001_tensor_retain(rhs); node->rhs = rhs; node->rhs_version = rhs->data_version; }
+        if (aux) { l001_tensor_retain(aux); node->aux = aux; node->aux_version = aux->data_version; }
     }
     *out = node;
     return -1;
@@ -604,8 +607,10 @@ static int l001_tensor_binary(const l001_tensor *a_in, const l001_tensor *b_in,
                 for (size_t c = 1; c < C; ++c) if (row[c] > mx) mx = row[c];
                 double sum_exp = 0.0;
                 for (size_t c = 0; c < C; ++c) sum_exp += exp(row[c] - mx);
-                double log_z = mx + log(sum_exp);
-                for (size_t c = 0; c < C; ++c) total -= tgt[c] * (row[c] - log_z);
+                double log_shifted_sum = log(sum_exp);
+                for (size_t c = 0; c < C; ++c) {
+                    if (tgt[c] != 0) total -= tgt[c] * ((row[c] - mx) - log_shifted_sum);
+                }
             }
             node->data_f64[0] = total / (double)B;
         } else {
@@ -617,8 +622,10 @@ static int l001_tensor_binary(const l001_tensor *a_in, const l001_tensor *b_in,
                 for (size_t c = 1; c < C; ++c) if (row[c] > mx) mx = row[c];
                 float sum_exp = 0.0f;
                 for (size_t c = 0; c < C; ++c) sum_exp += expf(row[c] - mx);
-                float log_z = mx + logf(sum_exp);
-                for (size_t c = 0; c < C; ++c) total -= tgt[c] * (row[c] - log_z);
+                float log_shifted_sum = logf(sum_exp);
+                for (size_t c = 0; c < C; ++c) {
+                    if (tgt[c] != 0) total -= tgt[c] * ((row[c] - mx) - log_shifted_sum);
+                }
             }
             node->data_f32[0] = total / (float)B;
         }
@@ -734,6 +741,22 @@ R"C(        } else if (op == L001_TOP_SOFTMAX) {
     return -1;
 }
 
+/* Keep F32 row statistics in F64 throughout forward and backward. A mean
+   halfway between adjacent F32 values must remain representable. */
+typedef struct { double mean, inv_std; } l001_f32_row_stats;
+
+static l001_f32_row_stats l001_layer_norm_stats_f32(const float *row, size_t cols, double eps) {
+    double sum = 0.0;
+    for (size_t c = 0; c < cols; ++c) sum += (double)row[c];
+    double mean = sum / (double)cols;
+    double squared = 0.0;
+    for (size_t c = 0; c < cols; ++c) {
+        double centered = (double)row[c] - mean;
+        squared += centered * centered;
+    }
+    return (l001_f32_row_stats){mean, 1.0 / sqrt(squared / (double)cols + eps)};
+}
+
 static int l001_tensor_layer_norm(const l001_tensor *x_in, const l001_tensor *g_in,
                                   const l001_tensor *b_in, double eps, l001_tensor *out) {
     out->node = NULL;
@@ -768,20 +791,13 @@ static int l001_tensor_layer_norm(const l001_tensor *x_in, const l001_tensor *g_
             }
         }
     } else {
-        float feps = (float)eps;
         for (size_t r = 0; r < R; ++r) {
             const float *row = x->data_f32 + r * C;
             float *dst = node->data_f32 + r * C;
-            float mean = 0.0f;
-            for (size_t c = 0; c < C; ++c) mean += row[c];
-            mean /= (float)C;
-            float var = 0.0f;
-            for (size_t c = 0; c < C; ++c) { float d = row[c] - mean; var += d * d; }
-            var /= (float)C;
-            float inv_std = 1.0f / sqrtf(var + feps);
+            l001_f32_row_stats stats = l001_layer_norm_stats_f32(row, C, eps);
             for (size_t c = 0; c < C; ++c) {
-                float xh = (row[c] - mean) * inv_std;
-                dst[c] = xh * g->data_f32[c] + b->data_f32[c];
+                double xh = ((double)row[c] - stats.mean) * stats.inv_std;
+                dst[c] = (float)(xh * g->data_f32[c] + b->data_f32[c]);
             }
         }
     }
@@ -897,6 +913,15 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
             topo[topo_len++] = cur.node;
             continue;
         }
+        /* Validate every saved operand, including optimizer state without gradients.
+           Graph discovery completes before any existing gradient is changed. */
+        l001_tensor_node *n = cur.node;
+        if ((n->lhs && n->lhs->data_version != n->lhs_version) ||
+            (n->rhs && n->rhs->data_version != n->rhs_version) ||
+            (n->aux && n->aux->data_version != n->aux_version)) {
+            status = L001_TENSOR_ERR_INVALID_OP;
+            break;
+        }
         int seen = 0;
         for (size_t i = 0; i < vis_len; ++i) {
             if (visited[i] == cur.node) { seen = 1; break; }
@@ -932,8 +957,8 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
         }
     }
     if (status < 0) {
-        if (root->dtype == L001_TENSOR_DTYPE_F64) root->grad_f64[0] = 1.0;
-        else root->grad_f32[0] = 1.0f;
+        if (root->dtype == L001_TENSOR_DTYPE_F64) root->grad_f64[0] += 1.0;
+        else root->grad_f32[0] += 1.0f;
         for (size_t idx = topo_len; idx > 0; --idx) {
             l001_tensor_node *n = topo[idx - 1];
 )C",
@@ -1002,9 +1027,9 @@ R"C(            l001_tensor_node *a = n->lhs;
                         for (size_t c = 1; c < C; ++c) if (row[c] > mx) mx = row[c];
                         double sum_exp = 0.0, tgt_sum = 0.0;
                         for (size_t c = 0; c < C; ++c) { sum_exp += exp(row[c] - mx); tgt_sum += tgt[c]; }
-                        double log_z = mx + log(sum_exp);
+                        double log_shifted_sum = log(sum_exp);
                         for (size_t c = 0; c < C; ++c) {
-                            double log_p = row[c] - log_z;
+                            double log_p = (row[c] - mx) - log_shifted_sum;
                             double p = exp(log_p);
                             if (a && a->requires_grad) a->grad_f64[r * C + c] += inv_b * (p * tgt_sum - tgt[c]);
                             if (b && b->requires_grad) b->grad_f64[r * C + c] += -inv_b * log_p;
@@ -1169,9 +1194,9 @@ R"C(                            for (size_t c = 0; c < C2; ++c)
                         for (size_t c = 1; c < C; ++c) if (row[c] > mx) mx = row[c];
                         float sum_exp = 0.0f, tgt_sum = 0.0f;
                         for (size_t c = 0; c < C; ++c) { sum_exp += expf(row[c] - mx); tgt_sum += tgt[c]; }
-                        float log_z = mx + logf(sum_exp);
+                        float log_shifted_sum = logf(sum_exp);
                         for (size_t c = 0; c < C; ++c) {
-                            float log_p = row[c] - log_z;
+                            float log_p = (row[c] - mx) - log_shifted_sum;
                             float p = expf(log_p);
                             if (a && a->requires_grad) a->grad_f32[r * C + c] += inv_b * (p * tgt_sum - tgt[c]);
                             if (b && b->requires_grad) b->grad_f32[r * C + c] += -inv_b * log_p;
@@ -1211,32 +1236,25 @@ R"C(                            for (size_t c = 0; c < C2; ++c)
                     }
                 } else if (n->op == L001_TOP_LAYER_NORM) {
                     size_t R = a->rows, C = a->cols;
-                    float feps = (float)n->scalar_arg;
                     for (size_t r = 0; r < R; ++r) {
                         const float *row = a->data_f32 + r * C;
                         const float *dr = dout + r * C;
-                        float mean = 0.0f;
-                        for (size_t c = 0; c < C; ++c) mean += row[c];
-                        mean /= (float)C;
-                        float var = 0.0f;
-                        for (size_t c = 0; c < C; ++c) { float d = row[c] - mean; var += d * d; }
-                        var /= (float)C;
-                        float inv_std = 1.0f / sqrtf(var + feps);
-                        float sum_dxhat = 0.0f, sum_dxhat_xhat = 0.0f;
+                        l001_f32_row_stats stats = l001_layer_norm_stats_f32(row, C, n->scalar_arg);
+                        double sum_dxhat = 0.0, sum_dxhat_xhat = 0.0;
                         for (size_t c = 0; c < C; ++c) {
-                            float xh = (row[c] - mean) * inv_std;
-                            float dxh = dr[c] * b->data_f32[c];
+                            double xh = ((double)row[c] - stats.mean) * stats.inv_std;
+                            double dxh = (double)dr[c] * b->data_f32[c];
                             sum_dxhat += dxh;
                             sum_dxhat_xhat += dxh * xh;
-                            if (b && b->requires_grad) b->grad_f32[c] += dr[c] * xh;
+                            if (b && b->requires_grad) b->grad_f32[c] += (float)((double)dr[c] * xh);
                             if (aux && aux->requires_grad) aux->grad_f32[c] += dr[c];
                         }
                         if (a && a->requires_grad) {
-                            float coeff = inv_std / (float)C;
+                            double coeff = stats.inv_std / (double)C;
                             for (size_t c = 0; c < C; ++c) {
-                                float xh = (row[c] - mean) * inv_std;
-                                float dxh = dr[c] * b->data_f32[c];
-                                a->grad_f32[r * C + c] += coeff * ((float)C * dxh - sum_dxhat - xh * sum_dxhat_xhat);
+                                double xh = ((double)row[c] - stats.mean) * stats.inv_std;
+                                double dxh = (double)dr[c] * b->data_f32[c];
+                                a->grad_f32[r * C + c] += (float)(coeff * ((double)C * dxh - sum_dxhat - xh * sum_dxhat_xhat));
                             }
                         }
                     }
@@ -1292,12 +1310,13 @@ static void l001_tensor_zero_grad(l001_tensor *t) {
 static int l001_tensor_sgd_step(l001_tensor *t, double lr) {
     if (!t || !t->node || t->node->op != L001_TOP_LEAF || !t->node->requires_grad)
         return L001_TENSOR_ERR_INVALID_OP;
+    if (!t->node->grad_f64 && !t->node->grad_f32) return -1;
+    if (t->node->data_version == UINT64_MAX) return L001_TENSOR_ERR_INVALID_OP;
+    ++t->node->data_version;
     if (t->node->dtype == L001_TENSOR_DTYPE_F64) {
-        if (!t->node->grad_f64) return -1;
         for (size_t i = 0; i < t->node->count; ++i)
             t->node->data_f64[i] -= lr * t->node->grad_f64[i];
     } else {
-        if (!t->node->grad_f32) return -1;
         float flr = (float)lr;
         for (size_t i = 0; i < t->node->count; ++i)
             t->node->data_f32[i] -= flr * t->node->grad_f32[i];
@@ -1330,6 +1349,11 @@ static int l001_tensor_adamw_step(l001_tensor *p_in, l001_tensor *m_in, l001_ten
     double bc2 = 1.0 - pow(beta2, (double)step);
     if (!(isfinite(bc1) && bc1 > 0.0 && isfinite(bc2) && bc2 > 0.0))
         return L001_TENSOR_ERR_INVALID_OP;
+    if (p->data_version == UINT64_MAX || mn->data_version == UINT64_MAX || vn->data_version == UINT64_MAX)
+        return L001_TENSOR_ERR_INVALID_OP;
+    ++p->data_version;
+    ++mn->data_version;
+    ++vn->data_version;
     double decay = 1.0 - lr * weight_decay;
     if (p->dtype == L001_TENSOR_DTYPE_F64) {
         for (size_t i = 0; i < p->count; ++i) {
@@ -1361,23 +1385,23 @@ static int l001_tensor_grad_norm(const l001_tensor *t, double *out) {
     *out = 0.0;
     if (!t || !t->node || !t->node->requires_grad) return L001_TENSOR_ERR_NO_GRAD;
     l001_tensor_node *n = t->node;
-    double sum_sq = 0.0;
-    if (n->dtype == L001_TENSOR_DTYPE_F64) {
-        if (n->grad_f64) {
-            for (size_t i = 0; i < n->count; ++i) {
-                double g = n->grad_f64[i];
-                sum_sq += g * g;
-            }
-        }
-    } else {
-        if (n->grad_f32) {
-            for (size_t i = 0; i < n->count; ++i) {
-                double g = (double)n->grad_f32[i];
-                sum_sq += g * g;
-            }
+    if (!n->grad_f64 && !n->grad_f32) return -1;
+    /* Accumulate sum((g/scale)^2) and round into the input magnitude only
+       once. This also preserves norms of vectors of subnormal components. */
+    double scale = 0.0, sum_squares = 1.0;
+    for (size_t i = 0; i < n->count; ++i) {
+        double value = fabs(n->grad_f64 ? n->grad_f64[i] : (double)n->grad_f32[i]);
+        if (!isfinite(value)) { *out = value; return -1; }
+        if (value > scale) {
+            double ratio = scale / value;
+            sum_squares = 1.0 + sum_squares * ratio * ratio;
+            scale = value;
+        } else if (value > 0.0) {
+            double ratio = value / scale;
+            sum_squares += ratio * ratio;
         }
     }
-    *out = sqrt(sum_sq);
+    *out = scale * sqrt(sum_squares);
     return -1;
 }
 
@@ -1388,18 +1412,21 @@ static int l001_tensor_clip_grad_norm(l001_tensor *t, double max_norm, double *o
     double norm = 0.0;
     int err = l001_tensor_grad_norm(t, &norm);
     if (err >= 0) return err;
+    if (!isfinite(norm)) return L001_TENSOR_ERR_INVALID_OP;
     *out = norm;
-    if (isfinite(norm) && norm > max_norm) {
-        double scale = max_norm / norm;
+    if (norm > max_norm) {
+        /* Separate the exponent so max_norm/norm cannot underflow before
+           scaling a large component, even for a subnormal clipping limit. */
+        int max_exp, norm_exp;
+        double ratio = frexp(max_norm, &max_exp) / frexp(norm, &norm_exp);
         l001_tensor_node *n = t->node;
-        if (n->dtype == L001_TENSOR_DTYPE_F64) {
-            if (n->grad_f64) {
-                for (size_t i = 0; i < n->count; ++i) n->grad_f64[i] *= scale;
-            }
-        } else {
-            if (n->grad_f32) {
-                for (size_t i = 0; i < n->count; ++i) n->grad_f32[i] = (float)((double)n->grad_f32[i] * scale);
-            }
+        for (size_t i = 0; i < n->count; ++i) {
+            double g = n->grad_f64 ? n->grad_f64[i] : (double)n->grad_f32[i];
+            int g_exp;
+            double fraction = frexp(g, &g_exp);
+            double clipped = scalbn(fraction * ratio, g_exp + max_exp - norm_exp);
+            if (n->grad_f64) n->grad_f64[i] = clipped;
+            else n->grad_f32[i] = (float)clipped;
         }
     }
     return -1;

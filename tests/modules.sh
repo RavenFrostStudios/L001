@@ -25,11 +25,11 @@ for profile in debug release; do
 done
 
 "$tmp/l001c" check "$fixtures/basic/src/main.l001" --dump-interfaces >"$tmp/basic-interfaces"
-[[ "$(wc -l <"$tmp/basic-interfaces")" -eq 4 ]] &&
-    rg -q '^module app interface=[0-9a-f]{16}$' "$tmp/basic-interfaces" &&
-    rg -q '^module app.calc interface=[0-9a-f]{16}$' "$tmp/basic-interfaces" &&
-    rg -q '^module app.math interface=[0-9a-f]{16}$' "$tmp/basic-interfaces" &&
-    rg -q '^module app.model interface=[0-9a-f]{16}$' "$tmp/basic-interfaces"
+[[ "$(wc -l <"$tmp/basic-interfaces")" -eq 4 ]]
+rg -q '^module app interface=[0-9a-f]{16}$' "$tmp/basic-interfaces"
+rg -q '^module app.calc interface=[0-9a-f]{16}$' "$tmp/basic-interfaces"
+rg -q '^module app.math interface=[0-9a-f]{16}$' "$tmp/basic-interfaces"
+rg -q '^module app.model interface=[0-9a-f]{16}$' "$tmp/basic-interfaces"
 count=$((count + 1))
 
 "$tmp/l001c" check "$fixtures/hash_a/src/main.l001" --dump-interfaces >"$tmp/hash-a"
