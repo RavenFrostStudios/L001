@@ -205,7 +205,8 @@ class ParityTests(unittest.TestCase):
         for name in ('compiler', 'tests', 'examples', 'schemas', 'benchmarks', 'docs', '.github',
                      'experiments/seed-compiler'):
             (root / name).mkdir(parents=True, exist_ok=True)
-        for name in ('CMakeLists.txt', 'CMakePresets.json', '.gitignore', 'NOTICE', 'README.md',
+        for name in ('CMakeLists.txt', 'CMakePresets.json', '.gitignore', 'LICENSE-APACHE',
+                     'LICENSE-MIT', 'NOTICE', 'README.md',
                      'RFS_AI_Language_Codex_Astra_Design_v0_1.md'):
             (root / name).write_text('fixture\n')
         pin = source_privacy.seal(root, source_privacy.inventory(root), {'kind': 'reviewed-publication'})

@@ -2,9 +2,14 @@ L001
 Created by RavenFrostStudios.
 Copyright (c) 2026 RavenFrostStudios.
 
+This project is dual-licensed under the Apache License, Version 2.0
+(LICENSE-APACHE) or the MIT License (LICENSE-MIT), at your option.
+
 This attribution covers original L001 project code, runtime support,
 examples, test fixtures, and benchmark programs, including files without
-individual headers. Third-party components retain their own attribution.
+individual headers. Third-party components retain their own attribution
+and licenses (see docs/DEPENDENCIES.md).
 
 Generated output identifies the L001 compiler project; that identification
-does not claim ownership of a user's program or grant a software license.
+does not claim ownership of or impose license restrictions on a user's
+program or compiled binaries.

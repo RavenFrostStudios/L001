@@ -16,9 +16,12 @@ Linux x86-64/POSIX. No third-party source library is vendored in this tree.
 | [GitHub Actions checkout v7](https://github.com/actions/checkout) (MIT) and hosted runners | Manual clean-checkout and platform probes | Remote CI configuration; historical runs do not verify a changed revision |
 | Native manifest libraries | Explicit user-supplied C sources/includes/libraries | Not bundled, downloaded, or trusted by the compiler |
 
+| [UCI Iris dataset](https://doi.org/10.24432/C56C76) (`examples/iris_classifier/data/iris.csv`, CC BY 4.0) | Unmodified `bezdekIris.data` fixture for the Iris classifier example | Bundled example data with attribution in `examples/iris_classifier/README.md` |
+| [Gradle Wrapper](https://gradle.org/) (`examples/android_token_demo/gradle/wrapper/gradle-wrapper.jar`, Apache-2.0) | Pinned Gradle 8.9 wrapper for optional Android APK builds | Optional Android example build tool |
+
 The Python benchmark harnesses use the standard library except for the
 test-only workflow YAML parser above. The local fake adapters are not model or
 benchmark dependencies. No network package resolution is performed by the
-compiler. A project license has not yet been selected by the owner; these
-notices are not a substitute for a license or for notices attached to any
-future vendored dependency.
+compiler. Original L001 code is dual-licensed under Apache-2.0 or MIT (see
+`LICENSE-APACHE` and `LICENSE-MIT`); bundled third-party data and tools retain
+their own licenses noted above.

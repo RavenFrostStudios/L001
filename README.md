@@ -1,20 +1,38 @@
 # L001
 
-Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.
+Created by RavenFrostStudios. Copyright (c) 2026 RavenFrostStudios.  
+Dual-licensed under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
 
-L001 is an experimental statically typed language implemented in C++20. Its
-compiler emits C17 and uses an external native compiler and linker. The
-implemented subset includes checked scalars, records and enums, owned Text
-and Copy-element arrays, restricted borrows, modules, effects, I/O, and
-compiler-aware inspection and editing. It is not a complete M0-M5 baseline,
-a formal verifier, or a verified Windows toolchain.
+**L001** is a statically typed, memory-safe systems and machine-learning language implemented in C++20 that compiles to inspectable, portable **C17** via an external C compiler and linker (`gcc`, `clang` + `lld`, Windows MSVC, or Android NDK).
+
+L001 is designed for explicit, deterministic code that both humans and AI coding agents can write, audit, and verify cleanly:
+
+- **Explicit ownership without lifetimes:** Move-only owned resources (`Text`, `Array<T>`, `Map<K, V>`, `Json`, `File`, `Tensor`) with `&T` / `&mut T` scoped borrows, explicit `move`, no garbage collector, no hidden copies, and no lifetime annotations.
+- **Explicit effects & errors:** Side effects are declared in function signatures (`!{ io, ffi }`), arithmetic traps on overflow, and fallible operations return explicit `Result<T, E>` / `Option<T>` with `?` propagation.
+- **Built-in differentiable `Tensor` & autodiff:** In-repo C17 CPU `Tensor` handle (`F64`/`F32`) with reverse-mode automatic differentiation, AdamW/SGD optimizers, gradient norm/clipping, selectable `--tensor-backend <cpu|simd|blas>`, and standalone zero-Python inference binaries.
+- **Agent- & tool-friendly compiler:** Canonical formatter (`fmt`), structured JSON diagnostics (`--diagnostics json`), machine-readable capability snapshot (`capabilities --json`), static allocation/mutation inspection (`inspect cost`), checked edits (`edit`), and incremental per-module interface caching.
+
+## Quick Taste
+
+```l001
+module main;
+
+fn forward(xs: &Tensor, w: &Tensor, b: &Tensor) -> Result<Tensor, TensorError> {
+    let prod: Tensor = std.tensor.matmul(xs, w)?;
+    return std.tensor.add_bias(&prod, b);
+}
+
+fn main() -> I32 !{ io } {
+    std.console.print_text(&"Hello from L001");
+    return 0;
+}
+```
+
+For full syntax and rules, see the [language reference](docs/reference.md), [LLM quick reference](docs/llm-quick-reference.md), [grammar](docs/grammar.ebnf), [feature map](docs/feature-map.json), and [capability snapshot](schemas/capabilities-v1.json).
 
 ## Build and Test
 
-Linux x86-64 prerequisites: a C++20 compiler, GCC with C17 support, Bash,
-Python 3, PyYAML, ripgrep, and Bubblewrap with working unprivileged namespaces.
-CMake 3.20+ and Ninja support preset builds. Isolated benchmark tests fail
-closed when their sandbox is unavailable; they never fall back to host execution.
+Linux x86-64 prerequisites: a C++20 compiler, GCC (or Clang + LLD) with C17 support, Bash, Python 3, PyYAML, `ripgrep`, and `bubblewrap` with working unprivileged namespaces. CMake 3.20+ and Ninja support preset builds.
 
 ```sh
 cmake --preset debug
@@ -29,10 +47,7 @@ mkdir -p build
 bash tests/build_compiler.sh build/l001c
 ```
 
-The complete aggregate defaults to GCC, requires every registered suite to
-report a positive case count, and rejects missing or failed suites. With
-Clang and LLD installed, `L001_TEST_CC=clang bash tests/all.sh` selects that
-backend. See [setup and reproduction](docs/local-handoff.md).
+The full aggregate runs 102 registered test suites (defaulting to GCC; `L001_TEST_CC=clang bash tests/all.sh` selects Clang/LLD). Isolated benchmark tests fail closed when their sandbox is unavailable and never fall back to host execution. See [setup and reproduction](docs/local-handoff.md).
 
 ## Run a Program
 
@@ -42,51 +57,33 @@ build/l001c build examples/m0_exit.l001 --cc gcc -o build/m0_exit
 build/m0_exit
 ```
 
-This example exits with status 43. `check` and `build` do not execute source
-programs; `run` does. Generated C remains inspectable beside build artifacts.
-The [language reference](docs/reference.md), [grammar](docs/grammar.ebnf),
-[feature map](docs/feature-map.json), and [capability snapshot](schemas/capabilities-v1.json)
-describe the supported subset. Parsing alone does not enable semantics.
+`examples/m0_exit.l001` exits with status `43`. `check` and `build` never execute source programs; `run` does. Generated C remains inspectable beside build artifacts.
 
-The current update adds local-package source linking, explicit `--library`
-analysis, opt-in v2 constant metadata/inspection, and checked constant edits.
-See the [technical update](docs/technical-update.md) for commands and limits.
+## Examples
 
-## Evidence and Limits
+- [Iris Softmax Classifier](examples/iris_classifier/README.md) — Pure-L001 classifier on UCI `bezdekIris.data`: validates rows, trains 400 F64 SGD steps, saves/reloads JSON checkpoints, predicts without Python, and cross-checks against CPython and central finite differences.
+- [Tiny Transformer](examples/tiny_transformer/src/main.l001) — Pure-L001 2-head causal self-attention model with AdamW, gradient clipping, JSON checkpointing, and next-token prompt generation across `cpu`, `simd`, and `blas` backends.
+- [Android Token Lab](examples/android_token_demo/README.md) — Offline Android demo compiling the Tiny Transformer's generated C17 into a JNI native library (`arm64-v8a` / `x86_64`) via Android NDK.
+- [MLP XOR](examples/mlp_xor/README.md) — 2-layer MLP with SHA-256 binary checkpoints (`L001CKPT`) and zero-Python deployment verification.
+- [JSONL Metrics CLI](examples/jsonl_metrics/src/main.l001) — Standalone JSONL log metrics analyzer built with `std.fs`, `std.json`, and `Map<K, V>`.
+- [Minimal Exit Example](examples/m0_exit.l001) — Smallest build/run smoke program.
 
-External results apply only to their recorded sources, target, tools and flags.
-Historical [GCC CI](docs/evidence/clean-ci.md) and
-[Windows](docs/evidence/windows-scope.md) evidence does not automatically verify
-this updated revision. Windows remains required in the intended baseline; the
-current capability report stays unsupported pending scoped verification and
-resolution of the Windows MSVC versus Clang/LLD baseline toolchain question.
-This update makes no new clean-checkout CI or Windows acceptance claim.
+## Scope, Evidence, and Limits
 
-The agent harness includes local mock and isolation checks. Retained real-provider
-experiments are separate from a new checkout; neither the draft study configuration
-nor a mock run proves an AI-authoring advantage. Aggregate tests do not invoke paid
-providers. Runtime measurements remain raw observations, not universal speed or
-memory claims.
+L001 is an active, intentionally scoped experimental compiler — not a drop-in C++/Rust replacement, formal verifier, or GPU runtime yet (`test`, `verify`, `eval`, contracts, general compile-time evaluation, and GPU execution — proposed in [ADR 0075](docs/decisions/0075-m07b-gpu-tensor-backend-contract.md) — remain unimplemented).
 
-The portable [evidence index](docs/evidence/gates-v1.json) starts unrun for a
-fresh checkout. Private raw records and workstation artifacts are not bundled;
-run the documented gates to produce evidence for your own revision and host.
-External capability fields say `consult_snapshot_evidence`, not an unqualified
-pass. Legacy milestone, pending and local-GCC labels describe local verification
-slices, not live external gate outcomes. Compilation and tests do not confer proof.
-See [limitations](docs/limitations.md) and [evidence scope](docs/evidence/README.md).
+Verification claims are always bound to their recorded revision, target, tools, and flags:
 
-The [technical baseline excerpt](RFS_AI_Language_Codex_Astra_Design_v0_1.md)
-retains normative examples without private execution or delivery briefs.
-[Conformance](docs/conformance.md), [differential testing](docs/differential-fuzz.md),
-and the [technical decision log](docs/decisions/0001-m0.md) document the checks.
-[Agent](benchmarks/agent/README.md) and [runtime](benchmarks/runtime/README.md)
-harnesses have local mock tests separate from real evaluation.
+- Manual GitHub Actions workflows (`.github/workflows/external-gates.yml`) exercise clean-checkout Linux GCC, Clang/LLD compiler & full 102-suite parity, ASan/UBSan compiler instrumentation, live OpenBLAS (`--tensor-backend blas`), and Windows Server 2022 MSVC compilation probes.
+- The portable [evidence index](docs/evidence/gates-v1.json) starts unrun on a fresh checkout; historical snapshots do not automatically verify modified revisions.
+- See [limitations](docs/limitations.md), [evidence scope](docs/evidence/README.md), [conformance](docs/conformance.md), [differential fuzzing](docs/differential-fuzz.md), and the [technical decision log](docs/decisions/0001-m0.md).
+- [Agent](benchmarks/agent/README.md) and [runtime](benchmarks/runtime/README.md) benchmark harnesses run local mock/isolation checks in CI and never invoke paid providers.
 
-## Attribution and Dependencies
+## License and Attribution
 
-[NOTICE](NOTICE) preserves project attribution, including source files,
-fixtures, and generated-compiler identification. Third-party attribution is
-listed in [dependency notices](docs/DEPENDENCIES.md). No open-source license
-has been selected; attribution does not grant a license. `test`, `verify`,
-`eval`, contracts, and general compile-time evaluation remain unsupported.
+Original L001 code, runtime support, examples, and tests are dual-licensed under either:
+
+- [Apache License, Version 2.0](LICENSE-APACHE)
+- [MIT License](LICENSE-MIT)
+
+at your option. L001 makes no ownership or license claims over user programs or binaries compiled with `l001c`. See [NOTICE](NOTICE) for project attribution and [dependency notices](docs/DEPENDENCIES.md) for third-party data/tool attributions.

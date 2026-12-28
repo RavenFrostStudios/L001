@@ -27,7 +27,8 @@ LOCAL_GATES = {"l001-cmake-gcc", "l001-clang-lld", "l001-m2-sanitizers",
 HISTORICAL_GATES = {"l001-clean-ci", "l001-windows-scope", "l001-agent-evaluation"}
 PRODUCTION = ("compiler", "schemas", "CMakeLists.txt", "CMakePresets.json")
 CLANG_INPUTS = ("compiler", "tests", "examples", "schemas", "benchmarks", "docs", ".github",
-                "CMakeLists.txt", "CMakePresets.json", ".gitignore", "NOTICE", "README.md",
+                "CMakeLists.txt", "CMakePresets.json", ".gitignore", "LICENSE-APACHE",
+                "LICENSE-MIT", "NOTICE", "README.md",
                 "RFS_AI_Language_Codex_Astra_Design_v0_1.md", "experiments/seed-compiler")
 SELECTED_INPUTS = {
     "l001-cmake-gcc": (),

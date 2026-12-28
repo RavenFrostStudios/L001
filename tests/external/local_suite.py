@@ -30,7 +30,8 @@ ROOT = Path(__file__).resolve().parents[2]
 EXCLUDED = {"build", "__pycache__", ".l001-cache", ".git"}
 INPUT_DIRS = ("compiler", "tests", "schemas", "benchmarks", "examples", "docs", ".github",
               "experiments/seed-compiler")
-INPUT_FILES = ("README.md", "RFS_AI_Language_Codex_Astra_Design_v0_1.md", "NOTICE", ".gitignore")
+INPUT_FILES = ("README.md", "RFS_AI_Language_Codex_Astra_Design_v0_1.md", "LICENSE-APACHE",
+               "LICENSE-MIT", "NOTICE", ".gitignore")
 TOOLS = ("bash", "gcc", "c++", "python3")
 COMMAND = ["bash", "tests/all.sh"]
 ENVIRONMENT = {"L001_TEST_CC": "gcc", "LC_ALL": "C"}

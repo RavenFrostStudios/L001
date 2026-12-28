@@ -46,7 +46,8 @@ def input_files(root):
                 require(not path.is_symlink(), "source input is a symlink")
                 if path.is_file():
                     paths.add(path)
-    for name in ("CMakeLists.txt", "CMakePresets.json", "README.md", "NOTICE", ".gitignore",
+    for name in ("CMakeLists.txt", "CMakePresets.json", "README.md", "LICENSE-APACHE",
+                 "LICENSE-MIT", "NOTICE", ".gitignore",
                  "RFS_AI_Language_Codex_Astra_Design_v0_1.md", "doc-support-inputs-v1.json",
                  "source-snapshot-v1.json"):
         path = root / name

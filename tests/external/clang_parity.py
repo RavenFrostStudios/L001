@@ -306,8 +306,8 @@ def prepare(root, workspace):
                         ignore=shutil.ignore_patterns('__pycache__', 'build'))
     shutil.copytree(root / 'experiments/seed-compiler', snapshot / 'experiments/seed-compiler',
                     ignore=shutil.ignore_patterns('__pycache__', 'build'))
-    files = ['CMakeLists.txt', 'CMakePresets.json', '.gitignore', 'NOTICE', 'README.md',
-             'RFS_AI_Language_Codex_Astra_Design_v0_1.md']
+    files = ['CMakeLists.txt', 'CMakePresets.json', '.gitignore', 'LICENSE-APACHE', 'LICENSE-MIT',
+             'NOTICE', 'README.md', 'RFS_AI_Language_Codex_Astra_Design_v0_1.md']
     for name in files:
         shutil.copyfile(root / name, snapshot / name)
     doc_support.stage(root, snapshot)

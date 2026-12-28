@@ -27,7 +27,7 @@ class ImpactTests(unittest.TestCase):
                      *reconcile.SELECTED_INPUTS["l001-m2-sanitizers"],
                      *reconcile.SELECTED_INPUTS["l001-runtime-measurements"]):
             path = self.root / name
-            if path.suffix or path.name in ("NOTICE", ".gitignore", "compiler", "tests", "schemas"):
+            if path.suffix or path.name in ("LICENSE-APACHE", "LICENSE-MIT", "NOTICE", ".gitignore", "compiler", "tests", "schemas"):
                 if name in ("compiler", "tests", "schemas"):
                     path.mkdir(parents=True, exist_ok=True)
                 else:
