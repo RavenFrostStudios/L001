@@ -1,0 +1,184 @@
+// L001 - Created by RavenFrostStudios.
+module data;
+
+pub record Rows {
+    train_x: Array<F64>,
+    train_y: Array<USize>,
+    test_x: Array<F64>,
+    test_y: Array<USize>,
+}
+
+pub record Scale {
+    mean: Array<F64>,
+    spread: Array<F64>,
+}
+
+pub fn read_small(path: &Text) -> Result<Text, Text> !{ io }
+{
+    let file_out: Result<File,
+    Text> = match move std.fs.open_read(path) {
+        Ok(handle) => Ok(move handle),
+        Err(_e) => Err(std.text.clone(&"open_failed")),
+    };
+    var file: File = file_out?;
+    let bytes_out: Result<Array<U8>,
+    Text> = match move std.fs.read_chunk(&mut file, 8193) {
+        Ok(buffer) => Ok(move buffer),
+        Err(_e) => Err(std.text.clone(&"read_failed")),
+    };
+    let bytes: Array<U8> = bytes_out?;
+    if std.array.len(&bytes) > 8192 {
+        return Err(std.text.clone(&"file_too_large"));
+    }
+    return match move std.text.from_utf8(&bytes) {
+        Ok(value) => Ok(move value),
+        Err(_e) => Err(std.text.clone(&"invalid_utf8")),
+    };
+}
+
+pub fn measurement(field: &Text) -> Result<F64, Text> {
+    // The released CSV uses one digit on each side of the decimal point.
+    if std.text.byte_len(field) != 3 {
+        return Err(std.text.clone(&"invalid_measurement"));
+    }
+    let number_out: Result<Json,
+    Text> = match move std.json.parse(field) {
+        Ok(value) => Ok(move value),
+        Err(_e) => Err(std.text.clone(&"invalid_measurement")),
+    };
+    let number: Json = number_out?;
+    match std.json.as_f64(&number) {
+        Some(v) => {
+            if v > 0.0 && v < 10.0 {
+                let dot: Option<U8> = std.text.byte_at(field, 1);
+                match dot {
+                    Some(b) => {
+                        if b == 46 {
+                            return Ok(v);
+                        }
+                    },
+                    None => { },
+                }
+            }
+        },
+        None => { },
+    }
+    return Err(std.text.clone(&"invalid_measurement"));
+}
+
+fn species(field: &Text) -> Result<USize, Text> {
+    if std.text.equals(field,&"Iris-setosa") {
+        return Ok(0);
+    }
+    if std.text.equals(field,&"Iris-versicolor") {
+        return Ok(1);
+    }
+    if std.text.equals(field,&"Iris-virginica") {
+        return Ok(2);
+    }
+    return Err(std.text.clone(&"unknown_species"));
+}
+
+pub fn load(path: &Text) -> Result<Rows, Text> !{ io }
+{
+    let raw: Text = read_small(path)?;
+    let trimmed: Text = std.text.trim(&raw);
+    let lines: Array<Text> = std.text.split(&trimmed,&"\n");
+    if std.array.len(&lines) != 150 {
+        return Err(std.text.clone(&"expected_150_rows"));
+    }
+    var counts: Array<USize> =[0, 0, 0];
+    var train_x: Array<F64> =[];
+    var test_x: Array<F64> =[];
+    var train_y: Array<USize> =[];
+    var test_y: Array<USize> =[];
+    for i in 0 .. std.array.len(&lines) {
+        let line: Text = std.text.trim(&lines[i]);
+        let fields: Array<Text> = std.text.split(&line,&",");
+        if std.array.len(&fields) != 5 {
+            return Err(std.text.clone(&"expected_five_columns"));
+        }
+        let label: USize = species(&fields[4])?;
+        let ordinal: USize = counts[label];
+        counts[label] = ordinal + 1;
+        let holdout: Bool = ordinal % 5 == 4;
+        let columns: USize = 4;
+        for col in 0 .. columns {
+            let value: F64 = measurement(&fields[col])?;
+            if holdout {
+                std.array.push(&mut test_x, value);
+            } else {
+                std.array.push(&mut train_x, value);
+            }
+        }
+        if holdout {
+            std.array.push(&mut test_y, label);
+        } else {
+            std.array.push(&mut train_y, label);
+        }
+    }
+    if counts[0] != 50 || counts[1] != 50 || counts[2] != 50 {
+        return Err(std.text.clone(&"expected_50_per_species"));
+    }
+    return Ok(Rows {
+        train_x: move train_x,
+        train_y: move train_y,
+        test_x: move test_x,
+        test_y: move test_y,
+    });
+}
+
+pub fn fit_scale(xs: &Array<F64>) -> Result<Scale, Text> {
+    let row_count: USize = 120;
+    var means: Array<F64> =[];
+    var spreads: Array<F64> =[];
+    let columns: USize = 4;
+    for col in 0 .. columns {
+        var sum: F64 = 0.0;
+        for row in 0 .. row_count {
+            sum = sum + xs[row * 4 + col];
+        }
+        let mean: F64 = sum / 120.0;
+        var squares: F64 = 0.0;
+        for row in 0 .. row_count {
+            let centered: F64 = xs[row * 4 + col] - mean;
+            squares = squares + centered * centered;
+        }
+        let spread: F64 = std.math.sqrt(squares / 120.0);
+        if spread <= 0.0 {
+            return Err(std.text.clone(&"constant_feature"));
+        }
+        std.array.push(&mut means, mean);
+        std.array.push(&mut spreads, spread);
+    }
+    return Ok(Scale {
+        mean: move means,
+        spread: move spreads
+    });
+}
+
+pub fn normalize(xs: &Array<F64>, scale: &Scale) -> Array<F64> {
+    var out: Array<F64> =[];
+    let n: USize = std.array.len(xs);
+    std.array.reserve(&mut out, n);
+    for i in 0 .. n {
+        let col: USize = i % 4;
+        std.array.push(&mut out,(xs[i] - scale.mean[col]) / scale.spread[col]);
+    }
+    return move out;
+}
+
+pub fn one_hot(labels: &Array<USize>) -> Array<F64> {
+    var out: Array<F64> =[];
+    let classes: USize = 3;
+    for i in 0 .. std.array.len(labels) {
+        for col in 0 .. classes {
+            if labels[i] == col {
+                std.array.push(&mut out, 1.0);
+            } else {
+                std.array.push(&mut out, 0.0);
+            }
+        }
+    }
+    return move out;
+}

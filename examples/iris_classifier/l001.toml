@@ -1,0 +1,4 @@
+[project]
+name = "iris_classifier"
+language = "0.1"
+entry = "src/main.l001"

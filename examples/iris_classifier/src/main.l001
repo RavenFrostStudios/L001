@@ -1,0 +1,140 @@
+// L001 - Created by RavenFrostStudios.
+module main;
+
+import data;
+
+import model;
+
+import checkpoint;
+
+fn arg(index: USize) -> Result<Text, Text> !{ io }
+{
+    return match move std.process.arg(index) {
+        Some(v) => Ok(move v),
+        None => Err(std.text.clone(&"missing_argument")),
+    };
+}
+
+fn print_f64(key: &Text, value: F64) -> Unit !{ io }
+{
+    std.console.print_text(&std.text.concat(key,&std.num.format_f64(value)));
+    return;
+}
+
+fn print_vector(key: &Text, values: &Array<F64>) -> Unit !{ io }
+{
+    var text: Text = std.text.clone(key);
+    for i in 0 .. std.array.len(values) {
+        if i != 0 {
+            text = std.text.concat(&text,&",");
+        }
+        text = std.text.concat(&text,&std.num.format_f64(values[i]));
+    }
+    std.console.print_text(&text);
+    return;
+}
+
+fn print_evaluation(rows: &data.Rows, weights: &model.Weights, scale: &data.Scale) -> Result<Unit, Text> !{ io }
+{
+    let xt: Array<F64> = data.normalize(&rows.test_x, scale);
+    let yt: Array<F64> = data.one_hot(&rows.test_y);
+    let scored_out: Result<model.Evaluation,
+    Text> = match move model.evaluate(&xt,&rows.test_y,&yt, weights) {
+        Ok(v) => Ok(move v),
+        Err(_e) => Err(std.text.clone(&"eval_failed")),
+    };
+    let scored: model.Evaluation = scored_out?;
+    var labels: Text = "PREDICTIONS=";
+    for i in 0 .. std.array.len(&scored.predictions) {
+        if i != 0 {
+            labels = std.text.concat(&labels,&",");
+        }
+        labels = std.text.concat(&labels,&std.num.format_usize(scored.predictions[i]));
+    }
+    print_f64(&"TEST_LOSS=", scored.loss);
+    std.console.print_text(&std.text.concat(&"TEST_CORRECT=",&std.num.format_usize(scored.correct)));
+    std.console.print_text(&"TEST_ROWS=30");
+    std.console.print_text(&labels);
+    return Ok(());
+}
+
+fn train() -> Result<Unit, Text> !{ io }
+{
+    let rows: data.Rows = data.load(&arg(1)?)?;
+    let path: Text = arg(2)?;
+    let scale: data.Scale = data.fit_scale(&rows.train_x)?;
+    let xs: Array<F64> = data.normalize(&rows.train_x,&scale);
+    let ys: Array<F64> = data.one_hot(&rows.train_y);
+    let trained_out: Result<model.Training,
+    Text> = match move model.train(&xs,&ys) {
+        Ok(v) => Ok(move v),
+        Err(_e) => Err(std.text.clone(&"training_failed")),
+    };
+    let trained: model.Training = trained_out?;
+    checkpoint.save(&path,&trained.weights,&scale)?;
+    print_f64(&"INITIAL_LOSS=", trained.initial_loss);
+    print_f64(&"FINAL_LOSS=", trained.final_loss);
+    print_vector(&"WEIGHT_GRAD=",&trained.initial_w_grad);
+    print_vector(&"BIAS_GRAD=",&trained.initial_b_grad);
+    return print_evaluation(&rows,&trained.weights,&scale);
+}
+
+fn evaluate() -> Result<Unit, Text> !{ io }
+{
+    let rows: data.Rows = data.load(&arg(1)?)?;
+    let saved: checkpoint.Model = checkpoint.load(&arg(2)?)?;
+    return print_evaluation(&rows,&saved.weights,&saved.scale);
+}
+
+fn predict() -> Result<Unit, Text> !{ io }
+{
+    let saved: checkpoint.Model = checkpoint.load(&arg(1)?)?;
+    var xs: Array<F64> =[];
+    let end: USize = 6;
+    for i in 2 .. end {
+        std.array.push(&mut xs, data.measurement(&arg(i)?)?);
+    }
+    let scaled: Array<F64> = data.normalize(&xs,&saved.scale);
+    let id_out: Result<USize,
+    Text> = match model.predict(&scaled,&saved.weights) {
+        Ok(v) => Ok(v),
+        Err(_e) => Err(std.text.clone(&"prediction_failed")),
+    };
+    let id: USize = id_out?;
+    let name: Text = match id {
+        0 => std.text.clone(&"Iris-setosa"),
+        1 => std.text.clone(&"Iris-versicolor"),
+        _ => std.text.clone(&"Iris-virginica"),
+    };
+    std.console.print_text(&name);
+    return Ok(());
+}
+
+fn run() -> Result<Unit, Text> !{ io }
+{
+    let command: Text = arg(0)?;
+    let count: USize = std.process.arg_count();
+    if count == 3 && std.text.equals(&command,&"train") {
+        return train();
+    }
+    if count == 3 && std.text.equals(&command,&"eval") {
+        return evaluate();
+    }
+    if count == 6 && std.text.equals(&command,&"predict") {
+        return predict();
+    }
+    return Err(std.text.clone(&"usage: iris train|eval <csv> <checkpoint> | iris predict <checkpoint> <four measurements>"));
+}
+
+fn main() -> I32 !{ io }
+{
+    match move run() {
+        Ok(_unit) => {
+            return 0;
+        },
+        Err(msg) => {
+            std.console.eprint_text(&msg);
+            return 1;
+        },
+    }
+}

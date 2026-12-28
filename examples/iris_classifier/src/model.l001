@@ -1,0 +1,89 @@
+// L001 - Created by RavenFrostStudios.
+module model;
+
+pub record Weights {
+    w: Tensor,
+    b: Tensor,
+}
+
+pub record Training {
+    weights: Weights,
+    initial_loss: F64,
+    final_loss: F64,
+    initial_w_grad: Array<F64>,
+    initial_b_grad: Array<F64>,
+}
+
+pub fn forward(xs: &Tensor, weights: &Weights) -> Result<Tensor, TensorError> {
+    let product: Tensor = std.tensor.matmul(xs,&weights.w)?;
+    return std.tensor.add_bias(&product,&weights.b);
+}
+
+pub fn train(xs: &Array<F64>, ys: &Array<F64>) -> Result<Training, TensorError> {
+    let x: Tensor = std.tensor.from_f64(120, 4, xs, false)?;
+    let y: Tensor = std.tensor.from_f64(120, 3, ys, false)?;
+    var weights: Weights = Weights {
+        w: std.tensor.from_f64(4, 3,&[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], true)?,
+        b: std.tensor.from_f64(1, 3,&[0.0, 0.0, 0.0], true)?,
+    };
+    var initial_loss: F64 = 0.0;
+    var wg: Array<F64> =[];
+    var bg: Array<F64> =[];
+    for epoch in 0 .. 400 {
+        std.tensor.zero_grad(&mut weights.w);
+        std.tensor.zero_grad(&mut weights.b);
+        let logits: Tensor = forward(&x,&weights)?;
+        var loss: Tensor = std.tensor.softmax_ce_loss(&logits,&y)?;
+        std.tensor.backward(&mut loss)?;
+        if epoch == 0 {
+            initial_loss = std.tensor.item_f64(&loss)?;
+            wg = std.tensor.grad_f64(&weights.w)?;
+            bg = std.tensor.grad_f64(&weights.b)?;
+        }
+        std.tensor.sgd_step(&mut weights.w, 0.2)?;
+        std.tensor.sgd_step(&mut weights.b, 0.2)?;
+    }
+    let logits: Tensor = forward(&x,&weights)?;
+    let loss: Tensor = std.tensor.softmax_ce_loss(&logits,&y)?;
+    let final_loss: F64 = std.tensor.item_f64(&loss)?;
+    return Ok(Training {
+        weights: move weights,
+        initial_loss: initial_loss,
+        final_loss: final_loss,
+        initial_w_grad: move wg,
+        initial_b_grad: move bg,
+    });
+}
+
+pub record Evaluation {
+    loss: F64,
+    correct: USize,
+    predictions: Array<USize>,
+}
+
+pub fn evaluate(xs: &Array<F64>, ys: &Array<USize>, targets: &Array<F64>, weights: &Weights) -> Result<Evaluation, TensorError> {
+    let x: Tensor = std.tensor.from_f64(30, 4, xs, false)?;
+    let y: Tensor = std.tensor.from_f64(30, 3, targets, false)?;
+    let logits: Tensor = forward(&x, weights)?;
+    let loss: Tensor = std.tensor.softmax_ce_loss(&logits,&y)?;
+    var predictions: Array<USize> =[];
+    var correct: USize = 0;
+    for row in 0 .. std.array.len(ys) {
+        let index: USize = std.tensor.argmax_row(&logits, row)?;
+        std.array.push(&mut predictions, index);
+        if index == ys[row] {
+            correct = correct + 1;
+        }
+    }
+    return Ok(Evaluation {
+        loss: std.tensor.item_f64(&loss)?,
+        correct: correct,
+        predictions: move predictions
+    });
+}
+
+pub fn predict(xs: &Array<F64>, weights: &Weights) -> Result<USize, TensorError> {
+    let x: Tensor = std.tensor.from_f64(1, 4, xs, false)?;
+    let logits: Tensor = forward(&x, weights)?;
+    return std.tensor.argmax_row(&logits, 0);
+}

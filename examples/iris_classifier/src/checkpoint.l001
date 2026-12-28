@@ -1,0 +1,138 @@
+// L001 - Created by RavenFrostStudios.
+module checkpoint;
+
+import data;
+
+import model;
+
+pub record Model {
+    weights: model.Weights,
+    scale: data.Scale,
+}
+
+fn encode(values: &Array<F64>) -> Result<Json, Text> {
+    var items: Array<Json> =[];
+    for i in 0 .. std.array.len(values) {
+        let item_out: Result<Json,
+        Text> = match move std.json.from_f64(values[i]) {
+            Ok(v) => Ok(move v),
+            Err(_e) => Err(std.text.clone(&"nonfinite_checkpoint_value")),
+        };
+        let item: Json = item_out?;
+        std.array.push(&mut items, move item);
+    }
+    return Ok(std.json.from_array(move items));
+}
+
+pub fn save(path: &Text, weights: &model.Weights, scale: &data.Scale) -> Result<Unit, Text> !{ io }
+{
+    let w_out: Result<Array<F64>,
+    Text> = match move std.tensor.to_f64(&weights.w) {
+        Ok(v) => Ok(move v),
+        Err(_e) => Err(std.text.clone(&"tensor_read_failed")),
+    };
+    let w: Array<F64> = w_out?;
+    let b_out: Result<Array<F64>,
+    Text> = match move std.tensor.to_f64(&weights.b) {
+        Ok(v) => Ok(move v),
+        Err(_e) => Err(std.text.clone(&"tensor_read_failed")),
+    };
+    let b: Array<F64> = b_out?;
+    var fields: Map<Text,
+    Json> = std.map.new();
+    let _version: Option<Json> = std.map.insert(&mut fields, std.text.clone(&"format"), std.json.from_text(&"l001-iris-softmax-v1"));
+    let _w: Option<Json> = std.map.insert(&mut fields, std.text.clone(&"weights"), encode(&w)?);
+    let _b: Option<Json> = std.map.insert(&mut fields, std.text.clone(&"bias"), encode(&b)?);
+    let _mean: Option<Json> = std.map.insert(&mut fields, std.text.clone(&"mean"), encode(&scale.mean)?);
+    let _spread: Option<Json> = std.map.insert(&mut fields, std.text.clone(&"spread"), encode(&scale.spread)?);
+    if std.fs.exists(path) {
+        return Err(std.text.clone(&"checkpoint_exists"));
+    }
+    let text: Text = std.json.stringify(&std.json.from_object(move fields));
+    return match std.fs.write_text(path,&text) {
+        Ok(_unit) => Ok(()),
+        Err(_e) => Err(std.text.clone(&"checkpoint_write_failed")),
+    };
+}
+
+fn field(root: &Json, name: &Text) -> Result<Json, Text> {
+    return match move std.json.get_key(root, name) {
+        Some(v) => Ok(move v),
+        None => Err(std.text.clone(&"checkpoint_missing_field")),
+    };
+}
+
+fn vector(root: &Json, name: &Text, count: USize) -> Result<Array<F64>, Text> {
+    let entry: Json = field(root, name)?;
+    if std.json.len(&entry) != count {
+        return Err(std.text.clone(&"checkpoint_shape"));
+    }
+    var values: Array<F64> =[];
+    for i in 0 .. count {
+        let item_out: Result<Json,
+        Text> = match move std.json.get_index(&entry, i) {
+            Some(v) => Ok(move v),
+            None => Err(std.text.clone(&"checkpoint_shape")),
+        };
+        let item: Json = item_out?;
+        match std.json.as_f64(&item) {
+            Some(v) => {
+                if!std.math.is_finite(v) || std.math.abs(v) > 1000.0 {
+                    return Err(std.text.clone(&"checkpoint_number"));
+                }
+                std.array.push(&mut values, v);
+            },
+            None => {
+                return Err(std.text.clone(&"checkpoint_number"));
+            },
+        }
+    }
+    return Ok(move values);
+}
+
+fn tensor(rows: USize, cols: USize, xs: &Array<F64>) -> Result<Tensor, Text> {
+    return match move std.tensor.from_f64(rows, cols, xs, false) {
+        Ok(v) => Ok(move v),
+        Err(_e) => Err(std.text.clone(&"checkpoint_tensor")),
+    };
+}
+
+pub fn load(path: &Text) -> Result<Model, Text> !{ io }
+{
+    let text: Text = data.read_small(path)?;
+    let root_out: Result<Json,
+    Text> = match move std.json.parse(&text) {
+        Ok(v) => Ok(move v),
+        Err(_e) => Err(std.text.clone(&"checkpoint_json")),
+    };
+    let root: Json = root_out?;
+    let version: Json = field(&root,&"format")?;
+    let name_out: Result<Text,
+    Text> = match move std.json.as_text(&version) {
+        Some(v) => Ok(move v),
+        None => Err(std.text.clone(&"checkpoint_format")),
+    };
+    let name: Text = name_out?;
+    if!std.text.equals(&name,&"l001-iris-softmax-v1") {
+        return Err(std.text.clone(&"checkpoint_format"));
+    }
+    let mean: Array<F64> = vector(&root,&"mean", 4)?;
+    let spread: Array<F64> = vector(&root,&"spread", 4)?;
+    for i in 0 .. std.array.len(&spread) {
+        if spread[i] < 0.0001 || spread[i] > 10.0 {
+            return Err(std.text.clone(&"checkpoint_scale"));
+        }
+    }
+    let w: Tensor = tensor(4, 3,&vector(&root,&"weights", 12)?)?;
+    let b: Tensor = tensor(1, 3,&vector(&root,&"bias", 3)?)?;
+    return Ok(Model {
+        weights: model.Weights {
+            w: move w,
+            b: move b
+        },
+        scale: data.Scale {
+            mean: move mean,
+            spread: move spread
+        },
+    });
+}
