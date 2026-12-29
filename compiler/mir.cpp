@@ -3,6 +3,7 @@
 
 #include "mir_internal.hpp"
 #include "tensor_runtime.hpp"
+#include "tensor_gpu_runtime.hpp"
 #include "json_runtime.hpp"
 #include "io_mock_runtime.hpp"
 
@@ -718,8 +719,10 @@ static void *l001_array_grow(void *data, size_t length, size_t *capacity,
             for (const auto& op : blk.operations)
                 if (op.kind == MirOpKind::Tensor || op.type == tensor_type()) uses_tensor = true;
     }
-    if (uses_tensor)
+    if (uses_tensor) {
         for (const char* part : kL001TensorRuntimeC17Parts) out << part;
+        for (const char* part : kL001TensorGpuRuntimeC17Parts) out << part;
+    }
     bool uses_json = false;
     for (const auto& record : program.records)
         for (const auto& f : record.fields) if (f.type == json_type()) uses_json = true;
@@ -2430,6 +2433,21 @@ static uint64_t l001_hash_u64(uint64_t x) {
                     } else if (top == "is_f64") {
                         out << "    " << result << " = (" << value_name(op.inputs[0]) << "->node && "
                             << value_name(op.inputs[0]) << "->node->dtype == L001_TENSOR_DTYPE_F64) ? 1 : 0;\n";
+                    } else if (top == "is_gpu") {
+                        out << "    " << result << " = (" << value_name(op.inputs[0]) << "->node && "
+                            << value_name(op.inputs[0]) << "->node->device_kind == L001_TENSOR_DEV_GPU) ? 1 : 0;\n";
+                    } else if (top == "gpu_available") {
+                        out << "    " << result << " = l001_tensor_gpu_available();\n";
+                    } else if (top == "to_gpu" || top == "to_cpu") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
+                            << "    { l001_tensor l001_t = {NULL};\n"
+                            << "      int l001_terr = l001_tensor_" << top << "("
+                            << value_name(op.inputs[0]) << ", &l001_t);\n"
+                            << "      if (l001_terr >= 0) { " << result << ".l001_tag = 1U; "
+                            << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = (uint32_t)l001_terr; }\n"
+                            << "      else { " << result << ".l001_tag = 0U; "
+                            << result << ".l001_payload.l001_variant_Ok.l001_slot_0 = l001_t; }\n"
+                            << "    }\n";
                     } else if (top == "zero_grad") {
                         out << "    l001_tensor_zero_grad(" << value_name(op.inputs[0]) << ");\n"
                             << "    " << result << " = 0;\n";
@@ -2568,6 +2586,8 @@ static uint64_t l001_hash_u64(uint64_t x) {
                             << "    if (!" << src << "->node || " << src << "->node->rows != 1 || "
                             << src << "->node->cols != 1) { " << result << ".l001_tag = 1U; "
                             << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = L001_TENSOR_ERR_INVALID_OP; }\n"
+                            << "    else if (" << src << "->node->device_kind != L001_TENSOR_DEV_CPU) { " << result << ".l001_tag = 1U; "
+                            << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = L001_TENSOR_ERR_DEVICE_MISMATCH; }\n"
                             << "    else if (" << src << "->node->dtype != "
                             << (is_f64 ? "L001_TENSOR_DTYPE_F64" : "L001_TENSOR_DTYPE_F32")
                             << ") { " << result << ".l001_tag = 1U; "
@@ -2586,6 +2606,8 @@ static uint64_t l001_hash_u64(uint64_t x) {
                         out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
                             << "    if (!" << src << "->node) { " << result << ".l001_tag = 1U; "
                             << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = L001_TENSOR_ERR_INVALID_OP; }\n"
+                            << "    else if (" << src << "->node->device_kind != L001_TENSOR_DEV_CPU) { " << result << ".l001_tag = 1U; "
+                            << result << ".l001_payload.l001_variant_Err.l001_slot_0.l001_tag = L001_TENSOR_ERR_DEVICE_MISMATCH; }\n"
                             << "    else if (" << src << "->node->dtype != "
                             << (is_f64 ? "L001_TENSOR_DTYPE_F64" : "L001_TENSOR_DTYPE_F32")
                             << ") { " << result << ".l001_tag = 1U; "

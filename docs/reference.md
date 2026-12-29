@@ -290,15 +290,17 @@ forbidden discarded Result; the reason must be a nonempty literal, and source
 should explain the decision at the call site. See
 [Result fixture](../tests/fixtures/question_mark/discard.l001).
 
-`Tensor` is a built-in move-only owned handle for 2D CPU `F64`/`F32` tensors
+`Tensor` is a built-in move-only owned handle for 2D `F64`/`F32` tensors
 with reverse-mode automatic differentiation (`TensorError` reports
 `ShapeMismatch`, `DtypeMismatch`, `InvalidShape`, `InvalidOperation`,
-`OutOfMemory`, and `NoGradient`). Operations include `std.tensor.from_f64/from_f32`,
+`OutOfMemory`, `NoGradient`, `DeviceUnavailable`, `DeviceMismatch`, and
+`DeviceExecutionFailed`). Operations include `std.tensor.from_f64/from_f32`,
 `add`, `sub`, `mul`, `matmul`, `add_bias`, `scale`, `tanh`, `relu`, `gelu`, `transpose`, `softmax`, `layer_norm`, `embedding`,
 `reshape`, `slice_cols`, `concat_cols`, `sum`, `mean`, `mse_loss`,
 `softmax_ce_loss`, `backward`, `zero_grad`, `grad_norm`, `clip_grad_norm`,
 `sgd_step`, `adamw_step`,
-`rows`, `cols`, `is_f64`, `to_f64/to_f32`, `grad_f64/grad_f32`,
+`rows`, `cols`, `is_f64`, `gpu_available`, `is_gpu`, `to_gpu`, `to_cpu`,
+`to_f64/to_f32`, `grad_f64/grad_f32`,
 `item_f64/item_f32`, and `argmax_row`. Leaf gradients accumulate across
 `backward` calls until cleared with `zero_grad`. Calling `backward` on a
 scalar leaf directly adds one to its gradient. F32 layer normalization computes
@@ -309,13 +311,17 @@ moment buffers used in a forward operation. Build a fresh graph after the
 optimizer step. Gradient clipping also returns `InvalidOperation` without
 modifying gradients if the pre-clip norm is nonfinite or exceeds the F64 range.
 Intermediate autograd nodes are released
-deterministically when owning handles drop. `l001c build/run` accepts opt-in
-`--tensor-backend <cpu|simd|blas>` (default `cpu`, the scalar reference oracle;
+deterministically when owning handles drop. `l001c build/run/test` accepts opt-in
+`--tensor-backend <cpu|simd|blas|cuda>` (default `cpu`, the scalar reference oracle;
 `simd` selects cache-blocked in-repo SIMD kernels; `blas` dispatches to CBLAS
-when installed, failing closed if absent) and records `"tensor_backend"` in
-`*.build.json` and incremental cache keys. GPU/distributed execution remains
-unsupported (opt-in M07b GPU backend design contract is specified in
-[decision 0075](decisions/0075-m07b-gpu-tensor-backend-contract.md)). See
+when installed, failing closed if absent; `cuda` loads the NVIDIA CUDA Driver
+API + embedded `sm_50` PTX kernels with explicit `to_gpu`/`to_cpu` transfers,
+strict `DeviceMismatch` checks, deterministic device buffer cleanup on drop,
+and build-time fail-closed rejection on hosts without a CUDA driver) and records
+`"tensor_backend"` in `*.build.json` and incremental cache keys. Distributed
+multi-GPU execution, Vulkan, and Metal backends remain unimplemented (see
+[decision 0075](decisions/0075-m07b-gpu-tensor-backend-contract.md) and
+[M07b GPU suite](../tests/tensor_gpu.sh)). See
 [tensor autodiff fixture](../tests/fixtures/tensor_autodiff/ops_and_grad.l001),
 [M07a backend suite](../tests/tensor_m07a.sh),
 [M08 transformer suite](../tests/tensor_m08.sh),

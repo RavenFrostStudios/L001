@@ -465,6 +465,7 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     name == "std.fs.list_dir" || name.starts_with("std.io.") ||
                     (name.starts_with("std.tensor.") && name != "std.tensor.rows" &&
                      name != "std.tensor.cols" && name != "std.tensor.is_f64" &&
+                     name != "std.tensor.is_gpu" && name != "std.tensor.gpu_available" &&
                      name != "std.tensor.zero_grad" && name != "std.tensor.sgd_step" &&
                      name != "std.tensor.adamw_step" && name != "std.tensor.grad_norm" &&
                      name != "std.tensor.clip_grad_norm" &&
@@ -577,7 +578,8 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                         op.arithmetic_op == "clip_grad_norm")
                         add(lowered, "mutation", "tensor_" + op.arithmetic_op, op.origin);
                     if (op.arithmetic_op != "rows" && op.arithmetic_op != "cols" &&
-                        op.arithmetic_op != "is_f64" && op.arithmetic_op != "zero_grad" &&
+                        op.arithmetic_op != "is_f64" && op.arithmetic_op != "is_gpu" &&
+                        op.arithmetic_op != "gpu_available" && op.arithmetic_op != "zero_grad" &&
                         op.arithmetic_op != "sgd_step" && op.arithmetic_op != "adamw_step" &&
                         op.arithmetic_op != "grad_norm" && op.arithmetic_op != "clip_grad_norm" &&
                         op.arithmetic_op != "item_f64" && op.arithmetic_op != "item_f32" &&

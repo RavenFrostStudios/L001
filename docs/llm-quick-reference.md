@@ -90,7 +90,7 @@ fn demo(path: &Text) -> Result<I32, IoError> !{io} {
   `Tensor` (move-only 2D CPU `F64`/`F32` autodiff handle).
 - **Built-in sums & errors:** `Option<T>` (`Some`/`None`), `Result<T, E>` (`Ok`/`Err`),
   `IoError { code: I64 }`, `NumericError.{InvalidFormat,OutOfRange,NonFinite}`,
-  `Utf8Error.InvalidEncoding`, `TensorError.{ShapeMismatch,DtypeMismatch,InvalidShape,InvalidOperation,OutOfMemory,NoGradient}`,
+  `Utf8Error.InvalidEncoding`, `TensorError.{ShapeMismatch,DtypeMismatch,InvalidShape,InvalidOperation,OutOfMemory,NoGradient,DeviceUnavailable,DeviceMismatch,DeviceExecutionFailed}`,
   `JsonKind.{Null,Boolean,Number,String,List,Object}`,
   `JsonError.{InvalidSyntax,UnexpectedEof,InvalidNumber,InvalidEscape,DepthLimitExceeded,TrailingTokens,OutOfMemory}`.
 - **`std.text`:** `byte_len`, `clone`, `equals`, `concat`, `from_utf8`, `to_bytes`,
@@ -114,8 +114,11 @@ fn demo(path: &Text) -> Result<I32, IoError> !{io} {
 - **`std.process` (`!{io}`):** `arg_count()`, `arg(USize) -> Option<Text>`.
 - **`std.tensor`:** `from_f64/from_f32`, `add`, `sub`, `mul`, `matmul`, `add_bias`,
   `scale`, `tanh`, `relu`, `sum`, `mean`, `mse_loss`, `softmax_ce_loss`, `backward`,
-  `zero_grad`, `sgd_step`, `rows`, `cols`, `is_f64`, `to_f64/to_f32`,
-  `grad_f64/grad_f32`, `item_f64/item_f32`, `argmax_row`.
+  `zero_grad`, `sgd_step`, `adamw_step`, `grad_norm`, `clip_grad_norm`, `rows`,
+  `cols`, `is_f64`, `gpu_available`, `is_gpu`, `to_gpu`, `to_cpu`,
+  `to_f64/to_f32`, `grad_f64/grad_f32`, `item_f64/item_f32`, `argmax_row`.
+  Use `--tensor-backend <cpu|simd|blas|cuda>` (`cuda` uses explicit `to_gpu`/`to_cpu`
+  transfers with zero hidden host/device copies and fails closed on CPU-only hosts).
 - **`extern "C"` (`!{ffi}`):** accepts scalars, `Unit` return, nonempty plain
   scalar records, and scoped `&Array<S>` / `&mut Array<S>` views
   (`l001_slice_const_<s>` / `l001_slice_mut_<s>` `{ data, length }` without capacity).

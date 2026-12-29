@@ -60,6 +60,7 @@ required_suites=(
     tests/tensor_m08.sh
     tests/tensor_m09.sh
     tests/tensor_m10.sh
+    tests/tensor_gpu.sh
     tests/model_cpu.sh
     tests/jsonl_metrics.sh
     tests/m3_integration.sh

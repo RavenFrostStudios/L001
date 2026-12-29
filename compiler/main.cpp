@@ -1327,9 +1327,10 @@ int run(int argc, char** argv) {
             if (i + 1 >= argc ||
                 (std::string_view(argv[i + 1]) != "cpu" &&
                  std::string_view(argv[i + 1]) != "simd" &&
-                 std::string_view(argv[i + 1]) != "blas")) {
-                add_record("configuration", "--tensor-backend requires cpu, simd, or blas", "L001-CLI-001");
-                if (!json_diagnostics) std::cerr << "l001c: --tensor-backend requires cpu, simd, or blas\n";
+                 std::string_view(argv[i + 1]) != "blas" &&
+                 std::string_view(argv[i + 1]) != "cuda")) {
+                add_record("configuration", "--tensor-backend requires cpu, simd, blas, or cuda", "L001-CLI-001");
+                if (!json_diagnostics) std::cerr << "l001c: --tensor-backend requires cpu, simd, blas, or cuda\n";
                 return 2;
             }
             tensor_backend = argv[++i];
@@ -1688,6 +1689,26 @@ int run(int argc, char** argv) {
                     t_args.push_back(msvc ? "/DL001_TENSOR_BACKEND_SIMD" : "-DL001_TENSOR_BACKEND_SIMD");
                 else if (tensor_backend == "blas")
                     t_args.push_back(msvc ? "/DL001_TENSOR_BACKEND_BLAS" : "-DL001_TENSOR_BACKEND_BLAS");
+                else if (tensor_backend == "cuda") {
+                    bool cuda_ok = false;
+#ifdef _WIN32
+                    cuda_ok = std::filesystem::exists("C:\\Windows\\System32\\nvcuda.dll");
+#else
+                    for (const char* cand : {"/usr/lib/wsl/lib/libcuda.so.1",
+                                             "/usr/lib/x86_64-linux-gnu/libcuda.so.1",
+                                             "/usr/lib/aarch64-linux-gnu/libcuda.so.1",
+                                             "/usr/lib64/libcuda.so.1",
+                                             "/usr/lib/libcuda.so.1",
+                                             "/usr/local/cuda/lib64/libcuda.so.1"})
+                        if (std::filesystem::exists(cand)) { cuda_ok = true; break; }
+#endif
+                    if (!cuda_ok) {
+                        add_record("configuration", "--tensor-backend cuda unavailable on this host (CUDA driver library not found)", "L001-CLI-001");
+                        if (!json_diagnostics) std::cerr << "l001c: --tensor-backend cuda unavailable on this host (CUDA driver library not found)\n";
+                        return 2;
+                    }
+                    t_args.push_back(msvc ? "/DL001_TENSOR_BACKEND_CUDA" : "-DL001_TENSOR_BACKEND_CUDA");
+                }
                 if (module_bundle) {
                     if (msvc) t_args.push_back("/I" + runner_bin.string() + ".units");
                     else { t_args.push_back("-I"); t_args.push_back(runner_bin.string() + ".units"); }
@@ -1726,6 +1747,9 @@ int run(int argc, char** argv) {
                         std::find(t_args.begin(), t_args.end(), "-lopenblas") == t_args.end() &&
                         std::find(t_args.begin(), t_args.end(), "-lblas") == t_args.end())
                         t_args.push_back("-lopenblas");
+                    if (tensor_backend == "cuda" &&
+                        std::find(t_args.begin(), t_args.end(), "-ldl") == t_args.end())
+                        t_args.push_back("-ldl");
                     t_args.push_back("-o");
                     t_args.push_back(runner_bin.string());
                     if (std::filesystem::path(cc).filename().string().find("clang") != std::string::npos)
@@ -1862,6 +1886,26 @@ int run(int argc, char** argv) {
             args.push_back(msvc ? "/DL001_TENSOR_BACKEND_SIMD" : "-DL001_TENSOR_BACKEND_SIMD");
         else if (tensor_backend == "blas")
             args.push_back(msvc ? "/DL001_TENSOR_BACKEND_BLAS" : "-DL001_TENSOR_BACKEND_BLAS");
+        else if (tensor_backend == "cuda") {
+            bool cuda_ok = false;
+#ifdef _WIN32
+            cuda_ok = std::filesystem::exists("C:\\Windows\\System32\\nvcuda.dll");
+#else
+            for (const char* cand : {"/usr/lib/wsl/lib/libcuda.so.1",
+                                     "/usr/lib/x86_64-linux-gnu/libcuda.so.1",
+                                     "/usr/lib/aarch64-linux-gnu/libcuda.so.1",
+                                     "/usr/lib64/libcuda.so.1",
+                                     "/usr/lib/libcuda.so.1",
+                                     "/usr/local/cuda/lib64/libcuda.so.1"})
+                if (std::filesystem::exists(cand)) { cuda_ok = true; break; }
+#endif
+            if (!cuda_ok) {
+                add_record("configuration", "--tensor-backend cuda unavailable on this host (CUDA driver library not found)", "L001-CLI-001");
+                if (!json_diagnostics) std::cerr << "l001c: --tensor-backend cuda unavailable on this host (CUDA driver library not found)\n";
+                return 2;
+            }
+            args.push_back(msvc ? "/DL001_TENSOR_BACKEND_CUDA" : "-DL001_TENSOR_BACKEND_CUDA");
+        }
         if (module_bundle) {
             if (msvc) args.push_back("/I" + output.string() + ".units");
             else { args.push_back("-I"); args.push_back(output.string() + ".units"); }
@@ -1928,6 +1972,9 @@ int run(int argc, char** argv) {
                     std::find(args.begin(), args.end(), "-lopenblas") == args.end() &&
                     std::find(args.begin(), args.end(), "-lblas") == args.end())
                     args.push_back("-lopenblas");
+                if (tensor_backend == "cuda" &&
+                    std::find(args.begin(), args.end(), "-ldl") == args.end())
+                    args.push_back("-ldl");
                 args.push_back("-o");
                 args.push_back(partial.string());
             }

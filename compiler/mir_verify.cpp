@@ -851,7 +851,8 @@ void verify_mir(const MirProgram& program) {
                                   name == "mse_loss" || name == "softmax_ce_loss" ||
                                   name == "concat_cols";
                     bool unary = name == "tanh" || name == "relu" || name == "sum" || name == "mean" ||
-                                 name == "transpose" || name == "softmax" || name == "gelu";
+                                 name == "transpose" || name == "softmax" || name == "gelu" ||
+                                 name == "to_gpu" || name == "to_cpu";
                     bool scale_op = name == "scale";
                     bool shape2_op = name == "reshape" || name == "slice_cols";
                     bool layer_norm_op = name == "layer_norm";
@@ -861,7 +862,8 @@ void verify_mir(const MirProgram& program) {
                     bool sgd_op = name == "sgd_step";
                     bool adamw_op = name == "adamw_step";
                     bool meta_usize = name == "rows" || name == "cols";
-                    bool meta_bool = name == "is_f64";
+                    bool meta_bool = name == "is_f64" || name == "is_gpu";
+                    bool gpu_avail_op = name == "gpu_available";
                     bool extract_f64 = name == "to_f64" || name == "grad_f64";
                     bool extract_f32 = name == "to_f32" || name == "grad_f32";
                     bool item_f64 = name == "item_f64" || name == "grad_norm";
@@ -870,8 +872,8 @@ void verify_mir(const MirProgram& program) {
                     bool argmax_op = name == "argmax_row";
                     if (!ctor_f64 && !ctor_f32 && !binary && !unary && !scale_op && !shape2_op &&
                         !layer_norm_op && !embedding_op && !backward_op && !zero_grad_op &&
-                        !sgd_op && !adamw_op && !meta_usize && !meta_bool && !extract_f64 &&
-                        !extract_f32 && !item_f64 && !clip_grad_op && !item_f32 && !argmax_op)
+                        !sgd_op && !adamw_op && !meta_usize && !meta_bool && !gpu_avail_op &&
+                        !extract_f64 && !extract_f32 && !item_f64 && !clip_grad_op && !item_f32 && !argmax_op)
                         invalid("L001-MIR-007", "invalid tensor operation", op.origin);
                     TypeId ref_t = SemanticModel::intern_type("&Tensor");
                     TypeId mut_t = SemanticModel::intern_type("&mut Tensor");
@@ -881,7 +883,8 @@ void verify_mir(const MirProgram& program) {
                     size_t arity = adamw_op ? 9U :
                                    (ctor_f64 || ctor_f32 || layer_norm_op) ? 4U :
                                    shape2_op ? 3U :
-                                   (binary || scale_op || embedding_op || sgd_op || clip_grad_op || argmax_op) ? 2U : 1U;
+                                   (binary || scale_op || embedding_op || sgd_op || clip_grad_op || argmax_op) ? 2U :
+                                   gpu_avail_op ? 0U : 1U;
                     bool args_ok = op.inputs.size() == arity;
                     if (args_ok) {
                         if (ctor_f64 || ctor_f32)
@@ -925,7 +928,7 @@ void verify_mir(const MirProgram& program) {
                         else if (argmax_op)
                             args_ok = available.at(op.inputs[0]) == ref_t &&
                                       available.at(op.inputs[1]) == scalar_id(ScalarType::USize);
-                        else
+                        else if (!gpu_avail_op)
                             args_ok = available.at(op.inputs[0]) == ref_t;
                     }
                     TypeId expected =
@@ -939,7 +942,7 @@ void verify_mir(const MirProgram& program) {
                         (backward_op || sgd_op || adamw_op) ? SemanticModel::intern_type("Result<Unit,TensorError>") :
                         zero_grad_op ? scalar_id(ScalarType::Unit) :
                         meta_usize ? scalar_id(ScalarType::USize) : bool_type();
-                    bool needs_enum = !zero_grad_op && !meta_usize && !meta_bool;
+                    bool needs_enum = !zero_grad_op && !meta_usize && !meta_bool && !gpu_avail_op;
                     if (op.type != expected || !args_ok || (needs_enum && !enum_layouts.contains(expected)))
                         invalid("L001-MIR-007", "tensor operation type mismatch", op.origin);
                     break;

@@ -5,11 +5,18 @@ Copyright (c) 2026 RavenFrostStudios.
 
 ## Status
 
-**Proposed — Design Contract Only (Not Implemented).**
-GPU execution remains unsupported in `l001c` and unverified on CPU-only hosts.
-This ADR specifies the exact ABI, ownership, error-handling, vtable, CLI, and
-differential verification contract that any future M07b implementation MUST
-satisfy before GPU capabilities can be advertised.
+**Implemented (CUDA Driver API + Embedded PTX Backend); Vulkan/Metal Deferred.**
+Implemented in `compiler/tensor_gpu_runtime.hpp` and `compiler/tensor_runtime.hpp`
+(`--tensor-backend cuda`, `std.tensor.{gpu_available,is_gpu,to_gpu,to_cpu}`, and
+`TensorError.{DeviceUnavailable,DeviceMismatch,DeviceExecutionFailed}`), and
+verified live on an NVIDIA GeForce RTX 3080 (WSL2 `libcuda.so.1`, CUDA driver
+13.5) across all 20 forward/backward ops (`F64` and `F32`), AdamW/SGD, gradient
+clipping, `DeviceMismatch` / `DeviceExecutionFailed` fault paths, and exact
+`device_alloc == device_free` byte balance (`tests/tensor_gpu.sh`, Suite 106).
+CPU-only hosts and CI runners fail closed at build time for
+`--tensor-backend cuda` and honestly report `GPU_HARDWARE_GATE=unrun_missing_gpu`.
+Vulkan Compute and Metal backends remain future opt-in targets behind the same
+`l001_tensor_device_ops` vtable.
 
 ## Context
 

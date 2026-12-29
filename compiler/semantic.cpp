@@ -329,7 +329,8 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
     tensor_error.builtin = true;
     tensor_error.copy = true;
     for (std::string_view err_name : {"ShapeMismatch", "DtypeMismatch", "InvalidShape",
-                                      "InvalidOperation", "OutOfMemory", "NoGradient"})
+                                      "InvalidOperation", "OutOfMemory", "NoGradient",
+                                      "DeviceUnavailable", "DeviceMismatch", "DeviceExecutionFailed"})
         tensor_error.variants.push_back({std::string(err_name), {}, tensor_error.origin});
     model.enums_.emplace("TensorError", std::move(tensor_error));
 
@@ -498,7 +499,8 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
                 op == "tanh" || op == "relu" || op == "sum" || op == "mean" ||
                 op == "mse_loss" || op == "softmax_ce_loss" || op == "transpose" ||
                 op == "softmax" || op == "gelu" || op == "layer_norm" || op == "embedding" ||
-                op == "reshape" || op == "slice_cols" || op == "concat_cols")
+                op == "reshape" || op == "slice_cols" || op == "concat_cols" ||
+                op == "to_gpu" || op == "to_cpu")
                 okay = "Tensor";
             else if (op == "to_f64" || op == "grad_f64") okay = "Array<F64>";
             else if (op == "to_f32" || op == "grad_f32") okay = "Array<F32>";

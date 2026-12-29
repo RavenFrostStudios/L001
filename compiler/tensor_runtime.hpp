@@ -7,7 +7,7 @@
 
 namespace l001 {
 
-inline constexpr std::array<const char*, 7> kL001TensorRuntimeC17Parts = {
+inline constexpr auto kL001TensorRuntimeC17Parts = std::to_array<const char*>({
 R"C(
 #if defined(L001_TENSOR_BACKEND_BLAS)
 #include <cblas.h>
@@ -20,12 +20,19 @@ enum {
     L001_TENSOR_DTYPE_F32 = 1
 };
 enum {
+    L001_TENSOR_DEV_CPU = 0,
+    L001_TENSOR_DEV_GPU = 1
+};
+enum {
     L001_TENSOR_ERR_SHAPE_MISMATCH = 0,
     L001_TENSOR_ERR_DTYPE_MISMATCH = 1,
     L001_TENSOR_ERR_INVALID_SHAPE = 2,
     L001_TENSOR_ERR_INVALID_OP = 3,
     L001_TENSOR_ERR_OOM = 4,
-    L001_TENSOR_ERR_NO_GRAD = 5
+    L001_TENSOR_ERR_NO_GRAD = 5,
+    L001_TENSOR_ERR_DEVICE_UNAVAILABLE = 6,
+    L001_TENSOR_ERR_DEVICE_MISMATCH = 7,
+    L001_TENSOR_ERR_DEVICE_EXEC_FAILED = 8
 };
 enum {
     L001_TOP_LEAF = 0,
@@ -60,6 +67,8 @@ struct l001_tensor_node {
     uint8_t dtype;
     uint8_t requires_grad;
     uint8_t op;
+    uint8_t device_kind;
+    uint32_t device_index;
     size_t rows;
     size_t cols;
     size_t count;
@@ -67,6 +76,9 @@ struct l001_tensor_node {
     double *grad_f64;
     float *data_f32;
     float *grad_f32;
+    uint64_t device_data;
+    uint64_t device_grad;
+    uint64_t device_indices;
     l001_tensor_node *lhs;
     l001_tensor_node *rhs;
     l001_tensor_node *aux;
@@ -383,6 +395,26 @@ static const l001_tensor_ops *l001_tensor_backend_ops(void) {
     return &ops;
 }
 
+#if defined(L001_TENSOR_BACKEND_CUDA)
+static void l001_cuda_free_buffer(uint64_t ptr, size_t bytes);
+static int l001_cuda_zero_buffer(uint64_t ptr, size_t bytes);
+static int l001_tensor_gpu_ensure_grad(l001_tensor_node *node);
+static int l001_tensor_gpu_binary(l001_tensor_node *a, l001_tensor_node *b, uint8_t op, l001_tensor *out);
+static int l001_tensor_gpu_unary(l001_tensor_node *a, uint8_t op, double scalar_arg, l001_tensor *out);
+static int l001_tensor_gpu_layer_norm(l001_tensor_node *x, l001_tensor_node *g, l001_tensor_node *b, double eps, l001_tensor *out);
+static int l001_tensor_gpu_embedding(l001_tensor_node *table, const size_t *ids, size_t len, l001_tensor *out);
+static int l001_tensor_gpu_reshape(l001_tensor_node *a, size_t rows, size_t cols, l001_tensor *out);
+static int l001_tensor_gpu_slice_cols(l001_tensor_node *a, size_t start_col, size_t width, l001_tensor *out);
+static int l001_tensor_gpu_backward_node(l001_tensor_node *n);
+static int l001_tensor_gpu_seed_root_grad(l001_tensor_node *root);
+static int l001_tensor_gpu_sgd_step(l001_tensor_node *n, double lr);
+static int l001_tensor_gpu_adamw_step(l001_tensor_node *p, l001_tensor_node *mn, l001_tensor_node *vn,
+                                      double lr, double b1, double b2, double bc1, double bc2,
+                                      double eps, double decay);
+static int l001_tensor_gpu_grad_norm(l001_tensor_node *n, double *out);
+static int l001_tensor_gpu_scale_grad(l001_tensor_node *n, double ratio);
+#endif
+
 static void l001_tensor_retain(l001_tensor_node *node) {
     if (!node) return;
     if (node->refs == UINT64_MAX) l001_trap(0);
@@ -409,6 +441,14 @@ static void l001_tensor_release(l001_tensor_node *root) {
         free(n->data_f32);
         free(n->grad_f32);
         free(n->indices);
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        if (n->device_kind == L001_TENSOR_DEV_GPU) {
+            size_t elem_size = n->dtype == L001_TENSOR_DTYPE_F64 ? sizeof(double) : sizeof(float);
+            if (n->device_data) l001_cuda_free_buffer(n->device_data, n->count * elem_size);
+            if (n->device_grad) l001_cuda_free_buffer(n->device_grad, n->count * elem_size);
+            if (n->device_indices) l001_cuda_free_buffer(n->device_indices, n->rows * sizeof(size_t));
+        }
+#endif
 #ifdef L001_TEST_RESOURCE_TRACE
         fprintf(stderr, "resource_drop:tensor\n");
 #endif
@@ -436,7 +476,8 @@ static void l001_tensor_release(l001_tensor_node *root) {
     }
     if (stack != inline_stack) free(stack);
 }
-
+)C",
+R"C(
 static int l001_tensor_alloc3(size_t rows, size_t cols, uint8_t dtype, uint8_t requires_grad,
                               uint8_t op, l001_tensor_node *lhs, l001_tensor_node *rhs,
                               l001_tensor_node *aux, double scalar_arg, l001_tensor_node **out) {
@@ -531,7 +572,15 @@ static int l001_tensor_binary(const l001_tensor *a_in, const l001_tensor *b_in,
     l001_tensor_node *a = a_in->node;
     l001_tensor_node *b = b_in->node;
     if (!a || !b) return L001_TENSOR_ERR_INVALID_OP;
+    if (a->device_kind != b->device_kind) return L001_TENSOR_ERR_DEVICE_MISMATCH;
     if (a->dtype != b->dtype) return L001_TENSOR_ERR_DTYPE_MISMATCH;
+    if (a->device_kind == L001_TENSOR_DEV_GPU) {
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        return l001_tensor_gpu_binary(a, b, op, out);
+#else
+        return L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
+    }
     uint8_t req = (a->requires_grad || b->requires_grad) ? 1 : 0;
     l001_tensor_node *node = NULL;
     if (op == L001_TOP_ADD || op == L001_TOP_SUB || op == L001_TOP_MUL) {
@@ -657,6 +706,13 @@ static int l001_tensor_unary(const l001_tensor *a_in, uint8_t op, double scalar_
     out->node = NULL;
     l001_tensor_node *a = a_in->node;
     if (!a) return L001_TENSOR_ERR_INVALID_OP;
+    if (a->device_kind == L001_TENSOR_DEV_GPU) {
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        return l001_tensor_gpu_unary(a, op, scalar_arg, out);
+#else
+        return L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
+    }
     size_t rows = (op == L001_TOP_SUM || op == L001_TOP_MEAN) ? 1U :
                   (op == L001_TOP_TRANSPOSE) ? a->cols : a->rows;
     size_t cols = (op == L001_TOP_SUM || op == L001_TOP_MEAN) ? 1U :
@@ -765,9 +821,18 @@ static int l001_tensor_layer_norm(const l001_tensor *x_in, const l001_tensor *g_
     l001_tensor_node *b = b_in->node;
     if (!x || !g || !b) return L001_TENSOR_ERR_INVALID_OP;
     if (!(isfinite(eps) && eps > 0.0)) return L001_TENSOR_ERR_INVALID_OP;
+    if (x->device_kind != g->device_kind || x->device_kind != b->device_kind)
+        return L001_TENSOR_ERR_DEVICE_MISMATCH;
     if (x->dtype != g->dtype || x->dtype != b->dtype) return L001_TENSOR_ERR_DTYPE_MISMATCH;
     if (g->rows != 1 || g->cols != x->cols || b->rows != 1 || b->cols != x->cols)
         return L001_TENSOR_ERR_SHAPE_MISMATCH;
+    if (x->device_kind == L001_TENSOR_DEV_GPU) {
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        return l001_tensor_gpu_layer_norm(x, g, b, eps, out);
+#else
+        return L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
+    }
     uint8_t req = (x->requires_grad || g->requires_grad || b->requires_grad) ? 1 : 0;
     l001_tensor_node *node = NULL;
     int err = l001_tensor_alloc3(x->rows, x->cols, x->dtype, req,
@@ -804,7 +869,8 @@ static int l001_tensor_layer_norm(const l001_tensor *x_in, const l001_tensor *g_
     out->node = node;
     return -1;
 }
-
+)C",
+R"C(
 static int l001_tensor_embedding(const l001_tensor *table_in, const size_t *ids, size_t len,
                                  l001_tensor *out) {
     out->node = NULL;
@@ -813,6 +879,13 @@ static int l001_tensor_embedding(const l001_tensor *table_in, const size_t *ids,
     if (len == 0) return L001_TENSOR_ERR_INVALID_SHAPE;
     for (size_t t = 0; t < len; ++t) {
         if (ids[t] >= table->rows) return L001_TENSOR_ERR_INVALID_SHAPE;
+    }
+    if (table->device_kind == L001_TENSOR_DEV_GPU) {
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        return l001_tensor_gpu_embedding(table, ids, len, out);
+#else
+        return L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
     }
     l001_tensor_node *node = NULL;
     int err = l001_tensor_alloc3(len, table->cols, table->dtype, table->requires_grad,
@@ -844,6 +917,13 @@ static int l001_tensor_reshape(const l001_tensor *a_in, size_t rows, size_t cols
     if (!a) return L001_TENSOR_ERR_INVALID_OP;
     if (rows == 0 || cols == 0 || rows > SIZE_MAX / cols || rows * cols != a->count)
         return L001_TENSOR_ERR_INVALID_SHAPE;
+    if (a->device_kind == L001_TENSOR_DEV_GPU) {
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        return l001_tensor_gpu_reshape(a, rows, cols, out);
+#else
+        return L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
+    }
     l001_tensor_node *node = NULL;
     int err = l001_tensor_alloc(rows, cols, a->dtype, a->requires_grad,
                                 L001_TOP_RESHAPE, a, NULL, 0.0, &node);
@@ -863,6 +943,13 @@ static int l001_tensor_slice_cols(const l001_tensor *a_in, size_t start_col, siz
     if (!a) return L001_TENSOR_ERR_INVALID_OP;
     if (width == 0 || start_col > a->cols || width > a->cols - start_col)
         return L001_TENSOR_ERR_INVALID_SHAPE;
+    if (a->device_kind == L001_TENSOR_DEV_GPU) {
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        return l001_tensor_gpu_slice_cols(a, start_col, width, out);
+#else
+        return L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
+    }
     l001_tensor_node *node = NULL;
     int err = l001_tensor_alloc(a->rows, width, a->dtype, a->requires_grad,
                                 L001_TOP_SLICE_COLS, a, NULL, 0.0, &node);
@@ -944,6 +1031,30 @@ static int l001_tensor_backward(l001_tensor *loss_in) {
         if (cur.node->aux && cur.node->aux->requires_grad) dfs[dfs_len++] = (l001_dfs_frame){cur.node->aux, 0};
         if (cur.node->rhs && cur.node->rhs->requires_grad) dfs[dfs_len++] = (l001_dfs_frame){cur.node->rhs, 0};
         if (cur.node->lhs && cur.node->lhs->requires_grad) dfs[dfs_len++] = (l001_dfs_frame){cur.node->lhs, 0};
+    }
+    if (status < 0 && root->device_kind == L001_TENSOR_DEV_GPU) {
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        for (size_t i = 0; i < topo_len; ++i) {
+            l001_tensor_node *n = topo[i];
+            int err = l001_tensor_gpu_ensure_grad(n);
+            if (err >= 0) { status = err; break; }
+            if (n->op != L001_TOP_LEAF) {
+                size_t es = n->dtype == L001_TENSOR_DTYPE_F64 ? sizeof(double) : sizeof(float);
+                err = l001_cuda_zero_buffer(n->device_grad, n->count * es);
+                if (err >= 0) { status = err; break; }
+            }
+        }
+        if (status < 0) status = l001_tensor_gpu_seed_root_grad(root);
+        for (size_t idx = topo_len; status < 0 && idx > 0; --idx) {
+            status = l001_tensor_gpu_backward_node(topo[idx - 1]);
+        }
+#else
+        status = L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
+        free(dfs);
+        free(visited);
+        free(topo);
+        return status;
     }
     if (status < 0) {
         for (size_t i = 0; i < topo_len; ++i) {
@@ -1303,6 +1414,15 @@ R"C(                            for (size_t c = 0; c < C2; ++c)
 
 static void l001_tensor_zero_grad(l001_tensor *t) {
     if (!t || !t->node) return;
+#if defined(L001_TENSOR_BACKEND_CUDA)
+    if (t->node->device_kind == L001_TENSOR_DEV_GPU) {
+        if (t->node->device_grad) {
+            size_t es = t->node->dtype == L001_TENSOR_DTYPE_F64 ? sizeof(double) : sizeof(float);
+            (void)l001_cuda_zero_buffer(t->node->device_grad, t->node->count * es);
+        }
+        return;
+    }
+#endif
     if (t->node->grad_f64) memset(t->node->grad_f64, 0, t->node->count * sizeof(double));
     if (t->node->grad_f32) memset(t->node->grad_f32, 0, t->node->count * sizeof(float));
 }
@@ -1310,6 +1430,16 @@ static void l001_tensor_zero_grad(l001_tensor *t) {
 static int l001_tensor_sgd_step(l001_tensor *t, double lr) {
     if (!t || !t->node || t->node->op != L001_TOP_LEAF || !t->node->requires_grad)
         return L001_TENSOR_ERR_INVALID_OP;
+    if (t->node->device_kind == L001_TENSOR_DEV_GPU) {
+        if (!t->node->device_grad) return -1;
+        if (t->node->data_version == UINT64_MAX) return L001_TENSOR_ERR_INVALID_OP;
+        ++t->node->data_version;
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        return l001_tensor_gpu_sgd_step(t->node, lr);
+#else
+        return L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
+    }
     if (!t->node->grad_f64 && !t->node->grad_f32) return -1;
     if (t->node->data_version == UINT64_MAX) return L001_TENSOR_ERR_INVALID_OP;
     ++t->node->data_version;
@@ -1336,6 +1466,8 @@ static int l001_tensor_adamw_step(l001_tensor *p_in, l001_tensor *m_in, l001_ten
         mn->op != L001_TOP_LEAF || vn->op != L001_TOP_LEAF)
         return L001_TENSOR_ERR_INVALID_OP;
     if (p == mn || p == vn || mn == vn) return L001_TENSOR_ERR_INVALID_OP;
+    if (p->device_kind != mn->device_kind || p->device_kind != vn->device_kind)
+        return L001_TENSOR_ERR_DEVICE_MISMATCH;
     if (p->dtype != mn->dtype || p->dtype != vn->dtype) return L001_TENSOR_ERR_DTYPE_MISMATCH;
     if (p->rows != mn->rows || p->cols != mn->cols || p->rows != vn->rows || p->cols != vn->cols)
         return L001_TENSOR_ERR_SHAPE_MISMATCH;
@@ -1355,6 +1487,13 @@ static int l001_tensor_adamw_step(l001_tensor *p_in, l001_tensor *m_in, l001_ten
     ++mn->data_version;
     ++vn->data_version;
     double decay = 1.0 - lr * weight_decay;
+    if (p->device_kind == L001_TENSOR_DEV_GPU) {
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        return l001_tensor_gpu_adamw_step(p, mn, vn, lr, beta1, beta2, bc1, bc2, eps, decay);
+#else
+        return L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
+    }
     if (p->dtype == L001_TENSOR_DTYPE_F64) {
         for (size_t i = 0; i < p->count; ++i) {
             double g = p->grad_f64 ? p->grad_f64[i] : 0.0;
@@ -1385,6 +1524,13 @@ static int l001_tensor_grad_norm(const l001_tensor *t, double *out) {
     *out = 0.0;
     if (!t || !t->node || !t->node->requires_grad) return L001_TENSOR_ERR_NO_GRAD;
     l001_tensor_node *n = t->node;
+    if (n->device_kind == L001_TENSOR_DEV_GPU) {
+#if defined(L001_TENSOR_BACKEND_CUDA)
+        return l001_tensor_gpu_grad_norm(n, out);
+#else
+        return L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
+    }
     if (!n->grad_f64 && !n->grad_f32) return -1;
     /* Accumulate sum((g/scale)^2) and round into the input magnitude only
        once. This also preserves norms of vectors of subnormal components. */
@@ -1415,11 +1561,18 @@ static int l001_tensor_clip_grad_norm(l001_tensor *t, double max_norm, double *o
     if (!isfinite(norm)) return L001_TENSOR_ERR_INVALID_OP;
     *out = norm;
     if (norm > max_norm) {
+        l001_tensor_node *n = t->node;
+        if (n->device_kind == L001_TENSOR_DEV_GPU) {
+#if defined(L001_TENSOR_BACKEND_CUDA)
+            return l001_tensor_gpu_scale_grad(n, max_norm / norm);
+#else
+            return L001_TENSOR_ERR_DEVICE_UNAVAILABLE;
+#endif
+        }
         /* Separate the exponent so max_norm/norm cannot underflow before
            scaling a large component, even for a subnormal clipping limit. */
         int max_exp, norm_exp;
         double ratio = frexp(max_norm, &max_exp) / frexp(norm, &norm_exp);
-        l001_tensor_node *n = t->node;
         for (size_t i = 0; i < n->count; ++i) {
             double g = n->grad_f64 ? n->grad_f64[i] : (double)n->grad_f32[i];
             int g_exp;
@@ -1435,6 +1588,7 @@ static int l001_tensor_clip_grad_norm(l001_tensor *t, double max_norm, double *o
 static int l001_tensor_argmax_row(const l001_tensor *t, size_t row, size_t *out) {
     *out = 0;
     if (!t || !t->node || row >= t->node->rows) return L001_TENSOR_ERR_INVALID_SHAPE;
+    if (t->node->device_kind != L001_TENSOR_DEV_CPU) return L001_TENSOR_ERR_DEVICE_MISMATCH;
     size_t C = t->node->cols;
     size_t best = 0;
     if (t->node->dtype == L001_TENSOR_DTYPE_F64) {
@@ -1448,6 +1602,6 @@ static int l001_tensor_argmax_row(const l001_tensor *t, size_t row, size_t *out)
     return -1;
 }
 )C"
-};
+});
 
 } // namespace l001

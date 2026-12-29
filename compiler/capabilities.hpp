@@ -48,6 +48,7 @@ inline std::string build_capabilities_json(JsonQuoteFn&& json_string) {
         "in_repo_cpu_tensor_and_reverse_mode_autodiff", "tensor_backend_vtable_and_simd_blas_dispatch",
         "tensor_transformer_primitives_and_adamw", "tensor_shape_partition_and_multihead_ops",
         "tensor_grad_norm_and_clipping",
+        "tensor_gpu_cuda_ptx_backend",
         "hir_source_identity", "verified_mir",
         "target_specific_mir_aggregate_layouts", "qualified_modules_and_imports",
         "module_private_public_visibility", "deterministic_module_discovery",

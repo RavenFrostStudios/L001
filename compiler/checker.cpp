@@ -2100,7 +2100,8 @@ private:
                     op == "tanh" || op == "relu" || op == "sum" || op == "mean" ||
                     op == "mse_loss" || op == "softmax_ce_loss" || op == "transpose" ||
                     op == "softmax" || op == "gelu" || op == "layer_norm" || op == "embedding" ||
-                    op == "reshape" || op == "slice_cols" || op == "concat_cols")
+                    op == "reshape" || op == "slice_cols" || op == "concat_cols" ||
+                    op == "to_gpu" || op == "to_cpu")
                     return Type("Result<Tensor,TensorError>", true);
                 if (op == "to_f64" || op == "grad_f64") return Type("Result<Array<F64>,TensorError>", true);
                 if (op == "to_f32" || op == "grad_f32") return Type("Result<Array<F32>,TensorError>", true);
@@ -2112,7 +2113,7 @@ private:
                     return Type("Result<Unit,TensorError>", true);
                 if (op == "zero_grad") return Type::Unit;
                 if (op == "rows" || op == "cols") return Type::USize;
-                if (op == "is_f64") return Type::Bool;
+                if (op == "is_f64" || op == "is_gpu" || op == "gpu_available") return Type::Bool;
             }
             if (expr.value.starts_with("std.json.")) {
                 std::string op = expr.value.substr(9);
@@ -2869,7 +2870,8 @@ private:
                               op == "add_bias" || op == "mse_loss" || op == "softmax_ce_loss" ||
                               op == "concat_cols";
                 bool unary = op == "tanh" || op == "relu" || op == "sum" || op == "mean" ||
-                             op == "transpose" || op == "softmax" || op == "gelu";
+                             op == "transpose" || op == "softmax" || op == "gelu" ||
+                             op == "to_gpu" || op == "to_cpu";
                 bool scale_op = op == "scale";
                 bool shape2_op = op == "reshape" || op == "slice_cols";
                 bool layer_norm_op = op == "layer_norm";
@@ -2879,7 +2881,8 @@ private:
                 bool sgd_op = op == "sgd_step";
                 bool adamw_op = op == "adamw_step";
                 bool meta_usize = op == "rows" || op == "cols";
-                bool meta_bool = op == "is_f64";
+                bool meta_bool = op == "is_f64" || op == "is_gpu";
+                bool gpu_avail_op = op == "gpu_available";
                 bool extract_f64 = op == "to_f64" || op == "grad_f64";
                 bool extract_f32 = op == "to_f32" || op == "grad_f32";
                 bool item_f64 = op == "item_f64" || op == "grad_norm";
@@ -2888,13 +2891,14 @@ private:
                 bool argmax_op = op == "argmax_row";
                 if (!ctor_f64 && !ctor_f32 && !binary && !unary && !scale_op && !shape2_op &&
                     !layer_norm_op && !embedding_op && !backward_op && !zero_grad_op &&
-                    !sgd_op && !adamw_op && !meta_usize && !meta_bool && !extract_f64 &&
-                    !extract_f32 && !item_f64 && !clip_grad_op && !item_f32 && !argmax_op)
+                    !sgd_op && !adamw_op && !meta_usize && !meta_bool && !gpu_avail_op &&
+                    !extract_f64 && !extract_f32 && !item_f64 && !clip_grad_op && !item_f32 && !argmax_op)
                     throw Diagnostic(expr.span, "unknown tensor intrinsic '" + expr.value + "'");
                 size_t arity = adamw_op ? 9U :
                                (ctor_f64 || ctor_f32 || layer_norm_op) ? 4U :
                                shape2_op ? 3U :
-                               (binary || scale_op || embedding_op || sgd_op || clip_grad_op || argmax_op) ? 2U : 1U;
+                               (binary || scale_op || embedding_op || sgd_op || clip_grad_op || argmax_op) ? 2U :
+                               gpu_avail_op ? 0U : 1U;
                 if (expr.args.size() != arity)
                     throw Diagnostic(expr.span, "tensor intrinsic argument count mismatch");
                 if (ctor_f64 || ctor_f32) {
@@ -2939,7 +2943,7 @@ private:
                 } else if (argmax_op) {
                     expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
                     expression(*expr.args[1], Type(Type::USize), locals, owner);
-                } else {
+                } else if (!gpu_avail_op) {
                     expression(*expr.args[0], borrow_type(tensor_t, false), locals, owner);
                 }
                 Type result =

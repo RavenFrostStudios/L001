@@ -60,6 +60,18 @@ fn expect_err_tensor(res: Result<Tensor, TensorError>, expected: TensorError) ->
                 TensorError.NoGradient => true,
                 _ => false,
             },
+            TensorError.DeviceUnavailable => match expected {
+                TensorError.DeviceUnavailable => true,
+                _ => false,
+            },
+            TensorError.DeviceMismatch => match expected {
+                TensorError.DeviceMismatch => true,
+                _ => false,
+            },
+            TensorError.DeviceExecutionFailed => match expected {
+                TensorError.DeviceExecutionFailed => true,
+                _ => false,
+            },
         },
     };
 }
@@ -90,6 +102,18 @@ fn expect_err_unit(res: Result<Unit, TensorError>, expected: TensorError) -> Boo
             },
             TensorError.NoGradient => match expected {
                 TensorError.NoGradient => true,
+                _ => false,
+            },
+            TensorError.DeviceUnavailable => match expected {
+                TensorError.DeviceUnavailable => true,
+                _ => false,
+            },
+            TensorError.DeviceMismatch => match expected {
+                TensorError.DeviceMismatch => true,
+                _ => false,
+            },
+            TensorError.DeviceExecutionFailed => match expected {
+                TensorError.DeviceExecutionFailed => true,
                 _ => false,
             },
         },
