@@ -215,7 +215,8 @@ L001_WRAP_UNSIGNED(size_t, usize)
 } // namespace
 
 MirCEmission emit_mir_c_sections(const MirProgram& program, const SourceSnapshot& source,
-                                  bool external_linkage, std::function<int(Span)> source_line) {
+                                  bool external_linkage, std::function<int(Span)> source_line,
+                                  bool library_mode) {
     verify_mir(program);
     if (source.bytes().size() != program.source_bytes ||
         SemanticModel::fingerprint(source) != program.document_hash)
@@ -452,6 +453,8 @@ static int l001_fs_write(const l001_text *path, const unsigned char *bytes, size
     uint8_t writable;
 } l001_file;
 _Static_assert(sizeof(l001_file) == 16 && _Alignof(l001_file) == 8, "L001 File layout mismatch");
+#ifndef L001_SLICE_TYPES_DEFINED
+#define L001_SLICE_TYPES_DEFINED
 typedef struct { const uint8_t *data; size_t length; } l001_slice_const_bool;
 typedef struct { uint8_t *data; size_t length; } l001_slice_mut_bool;
 typedef struct { const int8_t *data; size_t length; } l001_slice_const_i8;
@@ -476,6 +479,7 @@ typedef struct { const float *data; size_t length; } l001_slice_const_f32;
 typedef struct { float *data; size_t length; } l001_slice_mut_f32;
 typedef struct { const double *data; size_t length; } l001_slice_const_f64;
 typedef struct { double *data; size_t length; } l001_slice_mut_f64;
+#endif
 static int l001_file_open(const l001_text *path, int writable, l001_file *output) {
     *output = (l001_file){NULL, 1, 0};
     char *name = NULL;
@@ -2714,27 +2718,220 @@ static uint64_t l001_hash_u64(uint64_t x) {
         out << "}\n";
         sections.function_definitions.emplace_back(function.symbol, body.str());
     }
-    sections.entry_adapter = "int l001_process_argc = 0;\n"
-        "char **l001_process_argv = NULL;\n"
-        "int main(int argc, char **argv) {\n"
-        "#ifdef _WIN32\n"
-        "    if (_setmode(_fileno(stdout), _O_BINARY) == -1 ||\n"
-        "        _setmode(_fileno(stderr), _O_BINARY) == -1) exit(103);\n"
-        "#endif\n"
-        "    l001_process_argc = argc > 0 ? argc - 1 : 0;\n"
-        "    l001_process_argv = argc > 0 ? argv + 1 : argv;\n"
-        "    return (int)l001_fn_main();\n}\n";
+    auto public_record_name = [&](const HirRecordLayout& rec) -> std::string {
+        std::string_view raw = rec.name;
+        if (!raw.starts_with("l001m_")) return std::string(raw);
+        raw.remove_prefix(6);
+        size_t sep = raw.find('_');
+        if (sep == std::string_view::npos) return std::string(rec.name);
+        auto decode_hex = [](std::string_view hex) -> std::string {
+            if (hex.size() % 2 != 0) return {};
+            auto val = [](char c) -> int {
+                if (c >= '0' && c <= '9') return c - '0';
+                if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                return -1;
+            };
+            std::string decoded;
+            for (size_t i = 0; i < hex.size(); i += 2) {
+                int hi = val(hex[i]), lo = val(hex[i + 1]);
+                if (hi < 0 || lo < 0) return {};
+                char ch = static_cast<char>((hi << 4) | lo);
+                decoded.push_back(ch == '.' ? '_' : ch);
+            }
+            return decoded;
+        };
+        std::string mod = decode_hex(raw.substr(0, sep));
+        std::string sym = decode_hex(raw.substr(sep + 1));
+        if (mod.empty() || sym.empty()) return std::string(rec.name);
+        return mod + "_" + sym;
+    };
+    auto find_record = [&](TypeId type) -> const HirRecordLayout* {
+        for (const auto& rec : program.records)
+            if (rec.type == type) return &rec;
+        return nullptr;
+    };
+    std::vector<const HirRecordLayout*> exported_records;
+    std::set<TypeId> exported_record_seen;
+    bool exported_uses_slices = false;
+    auto collect_export_type = [&](TypeId type) {
+        if (ffi_slice_type(type)) { exported_uses_slices = true; return; }
+        if (const auto* rec = find_record(type)) {
+            if (exported_record_seen.insert(rec->type).second) exported_records.push_back(rec);
+        }
+    };
+    for (const auto& function : program.functions) {
+        if (!function.exported_c) continue;
+        collect_export_type(function.result_type);
+        for (const auto& p : function.parameters) collect_export_type(p.type);
+    }
+    auto public_c_type = [&](TypeId type, bool is_result) -> std::string {
+        if (is_result && type == scalar_id(ScalarType::Unit)) return "void";
+        if (auto slice = ffi_slice_type(type)) return *slice;
+        if (const auto* rec = find_record(type)) return public_record_name(*rec);
+        return c_type(type, program);
+    };
+    std::ostringstream api_macro;
+    api_macro << "#ifndef L001_API\n"
+              << "#if defined(_WIN32)\n"
+              << "#if defined(L001_BUILDING_SHARED)\n"
+              << "#define L001_API __declspec(dllexport)\n"
+              << "#else\n"
+              << "#define L001_API\n"
+              << "#endif\n"
+              << "#elif defined(__GNUC__) || defined(__clang__)\n"
+              << "#define L001_API __attribute__((visibility(\"default\")))\n"
+              << "#else\n"
+              << "#define L001_API\n"
+              << "#endif\n"
+              << "#endif\n";
+    std::ostringstream record_defs;
+    for (const auto* rec : exported_records) {
+        std::string pname = public_record_name(*rec);
+        record_defs << "#ifndef L001_PUBLIC_RECORD_" << pname << "_DEFINED\n"
+                    << "#define L001_PUBLIC_RECORD_" << pname << "_DEFINED\n"
+                    << "typedef struct " << pname << " {\n";
+        for (const auto& field : rec->fields)
+            record_defs << "    " << c_type(field.type, program) << " " << field.name << ";\n";
+        record_defs << "} " << pname << ";\n#endif\n";
+    }
+    std::ostringstream hdr;
+    hdr << "/* Generated by L001, a RavenFrostStudios project. */\n"
+        << "/* Public C17 header for L001 export \"C\" declarations. */\n"
+        << "#ifndef L001_EXPORT_HEADER_H\n#define L001_EXPORT_HEADER_H\n\n"
+        << "#include <stddef.h>\n#include <stdint.h>\n#include <stdbool.h>\n\n"
+        << api_macro.str() << "\n"
+        << "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n";
+    if (exported_uses_slices) {
+        hdr << "#ifndef L001_SLICE_TYPES_DEFINED\n#define L001_SLICE_TYPES_DEFINED\n"
+            << "typedef struct { const uint8_t *data; size_t length; } l001_slice_const_bool;\n"
+            << "typedef struct { uint8_t *data; size_t length; } l001_slice_mut_bool;\n"
+            << "typedef struct { const int8_t *data; size_t length; } l001_slice_const_i8;\n"
+            << "typedef struct { int8_t *data; size_t length; } l001_slice_mut_i8;\n"
+            << "typedef struct { const int16_t *data; size_t length; } l001_slice_const_i16;\n"
+            << "typedef struct { int16_t *data; size_t length; } l001_slice_mut_i16;\n"
+            << "typedef struct { const int32_t *data; size_t length; } l001_slice_const_i32;\n"
+            << "typedef struct { int32_t *data; size_t length; } l001_slice_mut_i32;\n"
+            << "typedef struct { const int64_t *data; size_t length; } l001_slice_const_i64;\n"
+            << "typedef struct { int64_t *data; size_t length; } l001_slice_mut_i64;\n"
+            << "typedef struct { const uint8_t *data; size_t length; } l001_slice_const_u8;\n"
+            << "typedef struct { uint8_t *data; size_t length; } l001_slice_mut_u8;\n"
+            << "typedef struct { const uint16_t *data; size_t length; } l001_slice_const_u16;\n"
+            << "typedef struct { uint16_t *data; size_t length; } l001_slice_mut_u16;\n"
+            << "typedef struct { const uint32_t *data; size_t length; } l001_slice_const_u32;\n"
+            << "typedef struct { uint32_t *data; size_t length; } l001_slice_mut_u32;\n"
+            << "typedef struct { const uint64_t *data; size_t length; } l001_slice_const_u64;\n"
+            << "typedef struct { uint64_t *data; size_t length; } l001_slice_mut_u64;\n"
+            << "typedef struct { const size_t *data; size_t length; } l001_slice_const_usize;\n"
+            << "typedef struct { size_t *data; size_t length; } l001_slice_mut_usize;\n"
+            << "typedef struct { const float *data; size_t length; } l001_slice_const_f32;\n"
+            << "typedef struct { float *data; size_t length; } l001_slice_mut_f32;\n"
+            << "typedef struct { const double *data; size_t length; } l001_slice_const_f64;\n"
+            << "typedef struct { double *data; size_t length; } l001_slice_mut_f64;\n"
+            << "#endif\n\n";
+    }
+    if (!exported_records.empty()) hdr << record_defs.str() << "\n";
+    std::ostringstream wrappers;
+    bool has_exports = false;
+    for (const auto& function : program.functions) {
+        if (!function.exported_c) continue;
+        if (!has_exports) {
+            wrappers << api_macro.str() << record_defs.str();
+            has_exports = true;
+        }
+        std::string ret_c = public_c_type(function.result_type, true);
+        std::ostringstream proto;
+        proto << "L001_API " << ret_c << " " << function.name << "(";
+        if (function.parameters.empty()) proto << "void";
+        for (size_t i = 0; i < function.parameters.size(); ++i) {
+            if (i) proto << ", ";
+            proto << public_c_type(function.parameters[i].type, false)
+                  << " " << function.parameters[i].name;
+        }
+        proto << ")";
+        hdr << proto.str() << ";\n";
+        wrappers << proto.str() << " {\n";
+        int fn_line = source_line ? source_line(function.origin.span) :
+            static_cast<int>(source.line_column(function.origin.span.start).line);
+        std::vector<std::string> call_args;
+        for (size_t i = 0; i < function.parameters.size(); ++i) {
+            const auto& p = function.parameters[i];
+            if (ffi_slice_type(p.type)) {
+                TypeId arr_type{};
+                for (const auto& b : program.borrow_types)
+                    if (b.type == p.type) { arr_type = b.base; break; }
+                const auto* arr = arrays.at(arr_type);
+                std::string elem_c = c_type(arr->element, program);
+                std::string arr_c = c_type(arr_type, program);
+                std::string tmp_name = "l001_exp_arr_" + std::to_string(i);
+                wrappers << "    if (!" << p.name << ".data && " << p.name << ".length > 0) l001_trap(" << fn_line << ");\n"
+                         << "    " << arr_c << " " << tmp_name << " = { (" << elem_c << "*)"
+                         << p.name << ".data, " << p.name << ".length, " << p.name << ".length };\n";
+                call_args.push_back("&" + tmp_name);
+            } else if (const auto* rec = find_record(p.type)) {
+                std::string tmp_name = "l001_exp_rec_" + std::to_string(i);
+                wrappers << "    " << c_type(p.type, program) << " " << tmp_name << ";\n";
+                for (const auto& field : rec->fields)
+                    wrappers << "    " << tmp_name << "." << field_name(field.name)
+                             << " = " << p.name << "." << field.name << ";\n";
+                call_args.push_back(tmp_name);
+            } else {
+                call_args.push_back(p.name);
+            }
+        }
+        std::ostringstream call;
+        call << function_name(function.name) << "(";
+        for (size_t i = 0; i < call_args.size(); ++i) {
+            if (i) call << ", ";
+            call << call_args[i];
+        }
+        call << ")";
+        if (function.result_type == scalar_id(ScalarType::Unit)) {
+            wrappers << "    (void)" << call.str() << ";\n";
+        } else if (const auto* rec = find_record(function.result_type)) {
+            wrappers << "    " << c_type(function.result_type, program) << " l001_exp_res = " << call.str() << ";\n"
+                     << "    " << ret_c << " l001_exp_out;\n";
+            for (const auto& field : rec->fields)
+                wrappers << "    l001_exp_out." << field.name << " = l001_exp_res." << field_name(field.name) << ";\n";
+            wrappers << "    return l001_exp_out;\n";
+        } else {
+            wrappers << "    return " << call.str() << ";\n";
+        }
+        wrappers << "}\n";
+    }
+    hdr << "\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n";
+    sections.c_header = hdr.str();
+
+    if (library_mode) {
+        sections.entry_adapter = "int l001_process_argc = 0;\n"
+            "char **l001_process_argv = NULL;\n" + wrappers.str();
+    } else {
+        sections.entry_adapter = "int l001_process_argc = 0;\n"
+            "char **l001_process_argv = NULL;\n" + wrappers.str() +
+            "int main(int argc, char **argv) {\n"
+            "#ifdef _WIN32\n"
+            "    if (_setmode(_fileno(stdout), _O_BINARY) == -1 ||\n"
+            "        _setmode(_fileno(stderr), _O_BINARY) == -1) exit(103);\n"
+            "#endif\n"
+            "    l001_process_argc = argc > 0 ? argc - 1 : 0;\n"
+            "    l001_process_argv = argc > 0 ? argv + 1 : argv;\n"
+            "    return (int)l001_fn_main();\n}\n";
+    }
     return sections;
 }
 
-std::string emit_mir_c(const MirProgram& program, const SourceSnapshot& source) {
-    auto sections = emit_mir_c_sections(program, source, false);
+std::string emit_mir_c(const MirProgram& program, const SourceSnapshot& source, bool library_mode) {
+    auto sections = emit_mir_c_sections(program, source, false, {}, library_mode);
     std::string generated = sections.runtime_header + sections.prototypes;
     for (const auto& [symbol, definition] : sections.function_definitions) {
         (void)symbol;
         generated += definition;
     }
     return generated + sections.entry_adapter;
+}
+
+std::string emit_mir_c_header(const MirProgram& program, const SourceSnapshot& source) {
+    auto sections = emit_mir_c_sections(program, source, false, {}, true);
+    return sections.c_header;
 }
 
 } // namespace l001

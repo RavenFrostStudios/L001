@@ -246,7 +246,7 @@ SymbolMetadata build_symbol_metadata(const SourceSnapshot& source, const Cst& sy
         item.document_hash = hex(semantic.document_hash());
         item.source_hash = hash_text("l001-declaration-source-v1",
             std::string_view(source.bytes()).substr(node.span.start, node.span.end - node.span.start));
-        item.is_public = node.detail.starts_with("pub ");
+        item.is_public = node.detail.starts_with("pub ") || node.detail.starts_with("export_c ");
         item.signature = token_text(syntax, node.token_begin, signature_end(syntax, node));
         item.interface_hash = hash_text("l001-symbol-interface-v1",
             semantic.module_name() + "\n" + item.kind + "\n" + item.signature);
@@ -353,7 +353,9 @@ SymbolMetadata build_project_metadata(const ModuleBundle& bundle,
             std::string bare = item.qualified_name.substr(module.size() + 1);
             bool entry_main = item.kind == "function" &&
                               unit.path.lexically_normal() == absolute_entry && bare == "main";
-            return "l001_linked." + (item.kind == "extern_function" ? bare :
+            bool export_c = item.kind == "function" &&
+                            unit.declarations.contains(bare) && unit.declarations.at(bare).exported_c;
+            return "l001_linked." + ((item.kind == "extern_function" || export_c) ? bare :
                                       entry_main ? "main" : module_mangle(module, bare));
         };
         for (auto& item : original.functions) {

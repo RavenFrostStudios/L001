@@ -1,0 +1,23 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module main;
+
+import math;
+
+export "C" fn l001_multi_make_pair(a: I32, b: I32) -> math.Pair {
+    if a <= b {
+        return math.Pair {
+            lo: a,
+            hi: b,
+        };
+    }
+    return math.Pair {
+        lo: b,
+        hi: a,
+    };
+}
+
+export "C" fn l001_multi_scaled_sum(a: I32, b: I32, k: I64) -> I64 {
+    let p: math.Pair = l001_multi_make_pair(a, b);
+    return math.l001_multi_pair_sum(p) * k;
+}

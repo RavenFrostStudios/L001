@@ -50,7 +50,8 @@ std::string_view identity_kind(CstKind kind) {
 }
 
 std::string bare_name(std::string_view detail) {
-    if (detail.starts_with("pub ")) detail.remove_prefix(4);
+    if (detail.starts_with("export_c ")) detail.remove_prefix(9);
+    else if (detail.starts_with("pub ")) detail.remove_prefix(4);
     return std::string(detail);
 }
 
@@ -187,6 +188,11 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
             if (!concrete.children.empty()) hir.type = model.nodes_[concrete.children.front()].type;
         }
         if (concrete.kind == CstKind::Function || concrete.kind == CstKind::ExternFunction) {
+            if (concrete.kind == CstKind::Function && concrete.detail.starts_with("export_c ")) {
+                hir.name = name;
+                hir.exported_c = true;
+                hir.ffi_trust_boundary = true;
+            }
             model.functions_.emplace(name, symbol);
             size_t ordinal = 0;
             for (size_t child : concrete.children) {
@@ -671,7 +677,8 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
         }
         hir.declared_effects.assign(declared.begin(), declared.end());
         bool external = node.kind == CstKind::ExternFunction;
-        hir.ffi_trust_boundary = external;
+        bool exported_c = node.kind == CstKind::Function && node.detail.starts_with("export_c ");
+        hir.ffi_trust_boundary = external || exported_c;
         if (external && !declared.contains("ffi"))
             throw Diagnostic(node.span, "L001-EFFECT-002: extern declaration requires ffi effect");
         functions.emplace(bare_name(node.detail), FunctionEffects{id, external, declared, {}});

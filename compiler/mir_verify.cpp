@@ -298,11 +298,12 @@ void verify_mir(const MirProgram& program) {
             invalid("L001-MIR-007", "unsupported function result type", function.origin);
         if (function.symbol.value == 0 || !signatures.emplace(function.symbol, &function).second)
             invalid("L001-MIR-001", "duplicate or missing function symbol", function.origin);
-        if (function.external) {
+        if (function.external || function.exported_c) {
             auto ffi_type = [&](TypeId type, bool result) {
                 if (auto scalar = scalar_from_id(type)) return result || *scalar != ScalarType::Unit;
                 if (!result) {
                     if (auto borrow = borrows.find(type); borrow != borrows.end()) {
+                        if (function.exported_c && borrow->second.mutable_borrow) return false;
                         if (auto array = arrays.find(borrow->second.base); array != arrays.end()) {
                             auto element = scalar_from_id(array->second->element);
                             return element.has_value() && *element != ScalarType::Unit;
@@ -319,8 +320,9 @@ void verify_mir(const MirProgram& program) {
                 }
                 return true;
             };
-            if (!ffi_type(function.result_type, true) || !function.owners.empty() ||
-                !function.blocks.empty() || function.entry.value != 0)
+            if (!ffi_type(function.result_type, true) ||
+                (function.external && (!function.owners.empty() || !function.blocks.empty() ||
+                                       function.entry.value != 0)))
                 invalid("L001-MIR-011", "unsafe extern C signature or body", function.origin);
             for (const auto& parameter : function.parameters) {
                 verify_origin(program, parameter.origin);

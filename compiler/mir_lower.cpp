@@ -1913,6 +1913,7 @@ private:
         fn.name = node.name;
         fn.result_type = *node.type;
         fn.origin = node.origin;
+        fn.exported_c = node.exported_c;
         fn.entry = {1};
         fn.blocks.push_back({{1}, {}, {}, {}});
         next_block_ = 1;

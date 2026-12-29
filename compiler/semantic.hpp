@@ -81,6 +81,7 @@ struct HirNode {
     bool local_mutates = false;
     bool local_traps = false;
     bool ffi_trust_boundary = false;
+    bool exported_c = false;
     SpecificationSlots specifications;
     std::string verification_status = "not_requested";
 };

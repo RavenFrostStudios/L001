@@ -1,0 +1,52 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module single_lib;
+
+record Vec2 {
+    x: F64,
+    y: F64,
+}
+
+fn tensor_dot_inner(xs: &Array<F64>, ws: &Array<F64>) -> Result<F64, TensorError> {
+    let n: USize = std.array.len(xs);
+    let tx: Tensor = std.tensor.from_f64(1, n, xs, false)?;
+    let tw: Tensor = std.tensor.from_f64(n, 1, ws, false)?;
+    let prod: Tensor = std.tensor.matmul(&tx,&tw)?;
+    return std.tensor.item_f64(&prod);
+}
+
+export "C" fn l001_demo_add(a: I64, b: I64) -> I64 {
+    return a + b;
+}
+
+export "C" fn l001_demo_noop(x: I32) -> Unit {
+    let _y: I32 = x + 1;
+    return;
+}
+
+export "C" fn l001_demo_vec_add(a: Vec2, b: Vec2) -> Vec2 {
+    return Vec2 {
+        x: a.x + b.x,
+        y: a.y + b.y,
+    };
+}
+
+export "C" fn l001_demo_utf8_len(bytes: &Array<U8>) -> I64 {
+    let parsed: Result<Text,
+    Utf8Error> = std.text.from_utf8(bytes);
+    return match move parsed {
+        Ok(t) => std.num.to_i64_or_trap(std.text.byte_len(&t)),
+        Err(_e) => -1,
+    };
+}
+
+export "C" fn l001_demo_tensor_dot(xs: &Array<F64>, ws: &Array<F64>) -> F64 {
+    let n: USize = std.array.len(xs);
+    if n == 0 || n != std.array.len(ws) {
+        return -999.0;
+    }
+    return match tensor_dot_inner(xs, ws) {
+        Ok(v) => v,
+        Err(_e) => -998.0,
+    };
+}

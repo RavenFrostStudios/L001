@@ -52,7 +52,7 @@ inline std::string build_capabilities_json(JsonQuoteFn&& json_string) {
         "module_private_public_visibility", "deterministic_module_discovery",
         "public_interface_hashes", "transitive_external_effect_checks",
         "hir_ffi_trust_boundaries", "restricted_extern_c_scalar_unit_plain_record_calls",
-        "extern_c_scoped_scalar_array_views",
+        "extern_c_scoped_scalar_array_views", "export_c_library_emission",
         "m3_integrated_required_std_modules_io_and_c_ffi", "versioned_json_diagnostics",
         "cst_trivia_preserving_formatter", "versioned_checked_symbol_metadata",
         "checked_symbol_callers_layout_inspection", "checked_function_cost_site_inspection",

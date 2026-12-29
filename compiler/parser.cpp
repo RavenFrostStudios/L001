@@ -95,7 +95,7 @@ private:
     }
     bool starter() const {
         return at("import") || at("pub") || at("fn") || at("record") ||
-               at("enum") || at("const") || at("extern") || at("module");
+               at("enum") || at("const") || at("extern") || at("export") || at("module");
     }
     void synchronize(bool block) {
         pending_gt = 0;
@@ -137,10 +137,14 @@ private:
             if (pub) fail("L001-SYN-005", "public extern declaration is unsupported", current().span);
             return extern_function();
         }
+        if (at("export")) {
+            if (pub) fail("L001-SYN-005", "public export declaration is unsupported", current().span);
+            return export_function();
+        }
         check_future();
         fail("L001-SYN-001", "expected declaration", current().span);
     }
-    size_t function(size_t b, bool pub, bool external) {
+    size_t function(size_t b, bool pub, bool external, bool exported_c = false) {
         expect("fn");
         auto name = identifier();
         expect("(");
@@ -154,7 +158,7 @@ private:
         if (external) expect(";");
         else children.push_back(block());
         return node(external ? CstKind::ExternFunction : CstKind::Function, b, std::move(children),
-                    (pub ? "pub " : "") + name);
+                    (exported_c ? "export_c " : pub ? "pub " : "") + name);
     }
     size_t extern_function() {
         size_t b = pos;
@@ -163,6 +167,14 @@ private:
             fail("L001-SYN-005", "only extern \"C\" is supported", current().span);
         ++pos;
         return function(b, false, true);
+    }
+    size_t export_function() {
+        size_t b = pos;
+        expect("export");
+        if (current().kind != TokenKind::Text || current().decoded != "C")
+            fail("L001-SYN-005", "only export \"C\" is supported", current().span);
+        ++pos;
+        return function(b, false, false, true);
     }
     size_t parameter() {
         size_t b = pos;

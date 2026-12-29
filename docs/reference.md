@@ -366,18 +366,31 @@ enums, callbacks, variadics, nested/empty records, and Unit parameters before
 code generation. C definitions, calling conventions, and memory behavior are
 trusted; wrappers must use the generated target-specific header and must not
 retain scoped buffer pointers after returning. See
-[decision 0034](decisions/0034-c-ffi.md) and
-[decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md).
+[decision 0034](decisions/0034-c-ffi.md),
+[decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md), and
+[decision 0076](decisions/0076-export-c-library-emission.md).
+
+`export "C" fn` exports an L001 function with unmangled C17 linkage and
+public visibility (`L001_API`) without requiring `main`. Exported signatures
+support non-Unit scalars, `Unit` returns (`void`), nonempty plain scalar Copy
+records, and read-only scoped scalar array views (`&Array<S>` ->
+`l001_slice_const_<s>`); mutable borrowed arrays (`&mut Array<S>`) are rejected
+so L001 resizing cannot reallocate caller-owned buffers. `l001c build PATH
+--c-lib shared|static -o LIB` builds a shared or static native library with a
+companion public C17/C++ header (`<LIB>.h`), and `l001c emit PATH --kind
+c-lib|c-header` emits reentrant library C source (no `main`) or the standalone
+header. See [C library export suite](../tests/c_lib_export.sh) and
+[decision 0076](decisions/0076-export-c-library-emission.md).
 
 | Command | Contract and example |
 | --- | --- |
 | `l001c init NAME` | Creates manifest and entry source without replacing paths; [driver suite](../tests/driver.sh). |
 | `l001c check [PATH]` | Checks source/project without running user code; [M3 project](../tests/fixtures/m3_integration/project). |
 | `l001c check [PATH] --library` | Checks the reachable library graph without requiring `main`; also supported by inspection, edits and HIR/MIR emission, not native builds; [technical update](technical-update.md). |
-| `l001c build [PATH] -o FILE --cc gcc [--release]` | Emits per-module C17 units, private runtime headers, native executable, lock/build metadata; no user-code execution. GCC is a fallback, not parity. |
+| `l001c build [PATH] -o FILE --cc gcc [--release] [--c-lib shared\|static]` | Emits per-module C17 units, private runtime headers, native executable or C library (`<FILE>.h`), lock/build metadata; no user-code execution. GCC is a fallback, not parity. |
 | `l001c run PROJECT -- args` | Builds then executes, forwarding argv, bounding child streams and time; [driver suite](../tests/driver.sh). |
 | `l001c doctor [PROJECT] --cc gcc` | Probes host compiler/SDK; default probes Clang/LLD. |
-| `l001c emit PATH --kind hir\|mir\|c` | Checked, inspectable intermediate or C output; [inspection suite](../tests/inspect.sh). |
+| `l001c emit PATH --kind hir\|mir\|c\|c-lib\|c-header` | Checked, inspectable intermediate, C executable/library, or public C17 header output; [inspection suite](../tests/inspect.sh). |
 | `l001c fmt [PATH] [--check]` | CST/trivia-preserving formatting; check mode does not write; [formatter suite](../tests/formatter.sh). |
 | `l001c inspect symbol\|callers\|layout\|cost NAME [PATH] --json` | Resolved, bounded, versioned summaries; layouts are target-labeled private ABI; [inspection schema](../schemas/inspection-v1.json). |
 | `l001c edit REQUEST.json [PROJECT] --json` | Preview by default; apply validates document hash/symbol, rechecks dependents, atomically replaces the target declaration; [edit schemas](../schemas/edit-request-v1.json). |

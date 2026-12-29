@@ -1,0 +1,12 @@
+// L001 - Created by RavenFrostStudios.
+// Copyright (c) 2026 RavenFrostStudios.
+module math;
+
+pub record Pair {
+    lo: I32,
+    hi: I32,
+}
+
+export "C" fn l001_multi_pair_sum(p: Pair) -> I64 {
+    return std.num.to_i64_or_trap(p.lo) + std.num.to_i64_or_trap(p.hi);
+}

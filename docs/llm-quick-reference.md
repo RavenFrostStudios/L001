@@ -117,7 +117,11 @@ fn demo(path: &Text) -> Result<I32, IoError> !{io} {
   `zero_grad`, `sgd_step`, `rows`, `cols`, `is_f64`, `to_f64/to_f32`,
   `grad_f64/grad_f32`, `item_f64/item_f32`, `argmax_row`.
 - **`extern "C"` (`!{ffi}`):** accepts scalars, `Unit` return, nonempty plain
-  scalar records, and scoped `&Array<S>` / `&mut Array<S>` views
+  scalar records, and scoped `&Array<S>` / `&mut Array<S>` views.
+- **`export "C" fn` (`--c-lib shared|static`, `emit --kind c-lib|c-header`):**
+  exports reentrant C ABI functions with a generated `<out>.h` header (no `main`
+  required); accepts scalars, `Unit` return, plain scalar records, and read-only
+  `&Array<S>` (`l001_slice_const_<s>`) views.
   (`l001_slice_const_<s>` / `l001_slice_mut_<s>` `{ data, length }` without capacity).
 
 ## Recommended Agent Workflow

@@ -70,7 +70,7 @@
       "section": "evaluation-ownership-and-effects",
       "suite": "tests/m3_integration.sh",
       "example": "tests/fixtures/m3_integration/project",
-      "implemented": ["qualified_modules_and_imports", "module_private_public_visibility", "deterministic_module_discovery", "public_interface_hashes", "transitive_external_effect_checks", "hir_ffi_trust_boundaries", "restricted_extern_c_scalar_unit_plain_record_calls", "extern_c_scoped_scalar_array_views", "m3_integrated_required_std_modules_io_and_c_ffi"]
+      "implemented": ["qualified_modules_and_imports", "module_private_public_visibility", "deterministic_module_discovery", "public_interface_hashes", "transitive_external_effect_checks", "hir_ffi_trust_boundaries", "restricted_extern_c_scalar_unit_plain_record_calls", "extern_c_scoped_scalar_array_views", "export_c_library_emission", "m3_integrated_required_std_modules_io_and_c_ffi"]
     },
     {
       "name": "m4_diagnostics_and_tools",

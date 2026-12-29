@@ -162,6 +162,7 @@ struct Function {
     Type result;
     std::vector<Statement> statements;
     bool external = false;
+    bool exported_c = false;
 };
 struct Record { std::string name; Span span; std::vector<Param> fields; };
 struct EnumVariant { std::string name; Span span; std::vector<Type> payload; };
@@ -184,6 +185,7 @@ public:
             else if (at("enum")) program.enums.push_back(enumeration());
             else if (at("const")) program.constants.push_back(constant());
             else if (at("extern")) program.functions.push_back(extern_function());
+            else if (at("export")) program.functions.push_back(export_function());
             else program.functions.push_back(function());
         }
         return program;
@@ -378,6 +380,17 @@ private:
         }
         Token end = expect(";");
         return {name.text, {start.span.start, end.span.end}, std::move(params), result, {}, true};
+    }
+    Function export_function() {
+        Token start = expect("export");
+        Token abi = current();
+        if (abi.kind != TokenKind::Text || abi.decoded != "C")
+            throw Diagnostic(abi.span, "only export \"C\" is supported");
+        ++cursor;
+        Function fn = function();
+        fn.span.start = start.span.start;
+        fn.exported_c = true;
+        return fn;
     }
     std::pair<std::vector<Statement>, Token> block() {
         DepthGuard guard(depth, current().span);
@@ -869,7 +882,7 @@ public:
                 throw Diagnostic(fn.span, "duplicate function '" + fn.name + "'");
         }
     }
-    void check(bool library = false) {
+    void check(bool library = false, bool c_lib = false) {
         for (auto& record : program.records) {
             if (l001::scalar_from_name(record.name) || record_declarations.contains(record.name) ||
                 semantic.enum_layout(record.name) || semantic.function_symbol(record.name))
@@ -976,11 +989,19 @@ public:
         for (auto& constant : program.constants) evaluate_constant(constant.name);
         auto main_symbol = semantic.function_symbol("main");
         auto main = main_symbol ? functions.find(*main_symbol) : functions.end();
-        if (main == functions.end() && !library)
+        if (main == functions.end() && !library && !c_lib)
             throw Diagnostic({0, 0}, "missing fn main() -> I32");
-        if (main != functions.end() && (main->second->external || !main->second->params.empty() ||
+        if (main != functions.end() && (main->second->external || main->second->exported_c ||
+                                       !main->second->params.empty() ||
                                        main->second->result != Type::I32))
             throw Diagnostic(main->second->span, "main must have signature fn main() -> I32");
+        if (c_lib) {
+            bool has_export = false;
+            for (const auto& fn : program.functions)
+                if (fn.exported_c) { has_export = true; break; }
+            if (!has_export)
+                throw Diagnostic({0, 0}, "L001-CHECK-001: C library mode requires at least one export \"C\" function");
+        }
         auto ffi_type = [&](Type type, Span at, bool result) {
             if (type.borrowed) {
                 if (!result && type.is_array()) {
@@ -1005,7 +1026,7 @@ public:
             }
         };
         for (auto& fn : program.functions) {
-            if (fn.external) {
+            if (fn.external || fn.exported_c) {
                 static const std::set<std::string> c_keywords = {
                     "auto", "break", "case", "char", "const", "continue", "default", "do",
                     "double", "else", "enum", "extern", "float", "for", "goto", "if",
@@ -1032,8 +1053,13 @@ public:
                     fn.name == "panic" || fn.name == "main")
                     throw Diagnostic(fn.span, "L001-FFI-001: extern C symbol is reserved by C or the compiler");
                 ffi_type(fn.result, fn.span, true);
-                for (const auto& param : fn.params) ffi_type(param.type, param.span, false);
-                continue;
+                for (const auto& param : fn.params) {
+                    ffi_type(param.type, param.span, false);
+                    if (fn.exported_c && param.type.borrowed && param.type.mutable_borrow)
+                        throw Diagnostic(param.span,
+                            "L001-FFI-001: mutable borrowed arrays cannot cross export C; use &Array<T> for read-only views");
+                }
+                if (fn.external) continue;
             }
             current_result = fn.result;
             Environment locals;
@@ -3192,10 +3218,10 @@ void preflight_checked_syntax(const l001::Cst& cst, const SemanticModel& semanti
 
 } // namespace
 
-void check_program(const Cst& cst, SemanticModel& semantic, bool library) {
-    preflight_checked_syntax(cst, semantic, library);
+void check_program(const Cst& cst, SemanticModel& semantic, bool library, bool c_lib) {
+    preflight_checked_syntax(cst, semantic, library || c_lib);
     Program program = M0Parser(cst.lexed.tokens, semantic).parse();
-    Checker(program, semantic).check(library);
+    Checker(program, semantic).check(library, c_lib);
 }
 
 } // namespace l001

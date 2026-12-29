@@ -47,6 +47,7 @@ struct ModuleDeclaration {
     CstKind kind;
     bool exported = false;
     size_t node = 0;
+    bool exported_c = false;
 };
 
 struct ModuleUnit {
@@ -332,15 +333,17 @@ private:
                 unit.imports.push_back(node.detail);
             } else {
                 std::string detail = node.detail;
-                bool exported = detail.starts_with("pub ");
-                if (exported) detail.erase(0, 4);
+                bool exported_c = node.kind == CstKind::Function && detail.starts_with("export_c ");
+                bool exported = exported_c || detail.starts_with("pub ");
+                if (exported_c) detail.erase(0, 9);
+                else if (exported) detail.erase(0, 4);
                 if (detail.starts_with("l001m_"))
                     fail(path, unit.source, node.span, "L001-MOD-005", "reserved linked declaration prefix");
                 if (node.kind != CstKind::Function && node.kind != CstKind::ExternFunction &&
                     node.kind != CstKind::Record &&
                     node.kind != CstKind::Enum && node.kind != CstKind::Constant)
                     continue;
-                ModuleDeclaration declaration{detail, node.kind, exported, child};
+                ModuleDeclaration declaration{detail, node.kind, exported, child, exported_c};
                 if (!unit.declarations.emplace(detail, declaration).second)
                     fail(path, unit.source, node.span, "L001-MOD-005", "duplicate declaration '" + detail + "'");
             }
@@ -497,7 +500,7 @@ private:
             if (module != unit.name && !declaration->second.exported)
                 fail_at(token, "L001-MOD-008", "private name '" + std::string(symbol) + "' in module '" +
                         std::string(module) + "'");
-            return module_mangle(module, symbol);
+            return declaration->second.exported_c ? std::string(symbol) : module_mangle(module, symbol);
         };
         auto replace_range = [&](size_t first, size_t last, std::string value) {
             replacements[first] = {std::move(value), false};
@@ -506,10 +509,12 @@ private:
         bool entry_main = unit.path == entry_ && unit.declarations.contains("main") &&
                           unit.declarations.at("main").kind == CstKind::Function &&
                           unit.declarations.at("main").node < unit.syntax.nodes.size();
+        bool is_export_c = node.kind == CstKind::Function && node.detail.starts_with("export_c ");
         size_t declaration_name = node.token_begin +
-            (node.kind == CstKind::ExternFunction ? 3 : tokens[node.token_begin].text == "pub" ? 2 : 1);
+            ((node.kind == CstKind::ExternFunction || is_export_c) ? 3 :
+             tokens[node.token_begin].text == "pub" ? 2 : 1);
         std::string original_name = tokens[declaration_name].text;
-        replacements[declaration_name] = {node.kind == CstKind::ExternFunction ? original_name :
+        replacements[declaration_name] = {(node.kind == CstKind::ExternFunction || is_export_c) ? original_name :
                                           entry_main && original_name == "main" ? "main" :
                                           module_mangle(unit.name, original_name), false};
         if (tokens[node.token_begin].text == "pub") replacements[node.token_begin] = {{}, true};
@@ -576,7 +581,7 @@ private:
                 (tokens[i + 1].text == "(" || tokens[i + 1].text == "{" ||
                  (tokens[i + 1].text == "." && local->second.kind == CstKind::Enum));
             if (constructor_or_call || local->second.kind == CstKind::Constant)
-                replacements[i] = {local->second.kind == CstKind::ExternFunction ? tokens[i].text :
+                replacements[i] = {(local->second.kind == CstKind::ExternFunction || local->second.exported_c) ? tokens[i].text :
                                    entry_main && tokens[i].text == "main" ? "main" :
                                    module_mangle(unit.name, tokens[i].text), false};
         }

@@ -112,6 +112,7 @@
     "hir_ffi_trust_boundaries",
     "restricted_extern_c_scalar_unit_plain_record_calls",
     "extern_c_scoped_scalar_array_views",
+    "export_c_library_emission",
     "m3_integrated_required_std_modules_io_and_c_ffi",
     "versioned_json_diagnostics",
     "cst_trivia_preserving_formatter",

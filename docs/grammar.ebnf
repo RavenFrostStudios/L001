@@ -8,11 +8,13 @@ module_decl      = "module", qualified_name, ";" ;
 import_decl      = "import", qualified_name, ";" ;
 qualified_name   = identifier, { ".", identifier } ;
 declaration      = [ "pub" ], ( function | record | enumeration | constant )
-                 | extern_function ;
+                 | extern_function | export_function ;
 function         = "fn", identifier, "(", [ parameters ], ")", "->", type,
                    [ effects ], block ;
 extern_function  = "extern", '"C"', "fn", identifier, "(", [ parameters ], ")",
                    "->", type, [ effects ], ";" ;
+export_function  = "export", '"C"', "fn", identifier, "(", [ parameters ], ")",
+                   "->", type, [ effects ], block ;
 parameters       = parameter, { ",", parameter }, [ "," ] ;
 parameter        = identifier, ":", parameter_type ;
 parameter_type   = [ "&", [ "mut" ] ], type ;
