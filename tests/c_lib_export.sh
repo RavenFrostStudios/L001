@@ -81,15 +81,15 @@ if rg -q '^int main\(' "$tmp/emitted_lib.c"; then
 fi
 rg -Fq 'l001_demo_add(' "$tmp/emitted_lib.c"
 "$tmp/l001c" emit "$fixtures/single.l001" --kind c-header >"$tmp/emitted_hdr.h"
-printf '#include "emitted_hdr.h"\nint l001_hdr_ok(void) { return 0; }\n' >"$tmp/hdr_probe.c"
-l001_native_cc -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -I"$tmp" -c "$tmp/hdr_probe.c" -o "$tmp/hdr_probe.o"
+printf '#include "emitted_hdr.h"\nint main(void) { return 0; }\n' >"$tmp/hdr_probe.c"
+l001_native_cc -std=c17 -O2 -Wall -Wextra -Wpedantic -Werror -I"$tmp" "$tmp/hdr_probe.c" -o "$tmp/hdr_probe"
 count=$((count + 2))
 
 # 4. ASan/UBSan leak and UB verification at -O0 and -O2 on emitted c-lib + host caller.
 if "$cc" -std=c17 -fsanitize=address,undefined -x c - -o "$tmp/asan_probe" <<<'int main(void){return 0;}' 2>/dev/null; then
     cp "$tmp/emitted_hdr.h" "$tmp/single_lib.h"
     for opt in -O0 -O2; do
-        "$cc" -std=c17 "$opt" -g -fsanitize=address,undefined -pthread \
+        l001_native_cc -std=c17 "$opt" -g -fsanitize=address,undefined -pthread \
             -I"$tmp" "$fixtures/host_single.c" "$tmp/emitted_lib.c" -lm -o "$tmp/asan-single$opt"
         ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
             "$tmp/asan-single$opt"

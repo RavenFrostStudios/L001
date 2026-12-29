@@ -2,6 +2,7 @@
 # L001 - Created by RavenFrostStudios.
 # Copyright (c) 2026 RavenFrostStudios.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/native_cc.sh"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/l001-io-cap.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
@@ -233,7 +234,7 @@ pass
 "$compiler" emit "$tmp/mock_app.l001" --kind c >"$tmp/mock_app.c"
 if "$cc" -std=c17 -fsanitize=address,undefined -x c - -o "$tmp/asan_probe" <<<'int main(void){return 0;}' 2>/dev/null; then
     for opt in -O0 -O2; do
-        "$cc" -std=c17 "$opt" -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+        l001_native_cc -std=c17 "$opt" -g -fsanitize=address,undefined -fno-omit-frame-pointer \
             "$tmp/mock_app.c" -o "$tmp/mock_app-asan$opt"
         asan_out="$("$tmp/mock_app-asan$opt" a b)"
         [[ "$asan_out" == $'host-restored\n2' ]]
