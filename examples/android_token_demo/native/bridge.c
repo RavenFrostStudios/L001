@@ -1,8 +1,6 @@
 /* L001 - Created by RavenFrostStudios. */
-/* The private adapter and UTF-8 validator belong to this generated translation unit. */
-#define main l001_demo_generated_main
+/* Native bridge calling the exported C17 L001 prediction function (ADR 0076). */
 #include "model.c"
-#undef main
 #include "bridge.h"
 #include <pthread.h>
 
@@ -37,21 +35,13 @@ l001_demo_prediction l001_demo_predict(const unsigned char *path, size_t path_si
         !valid_arg(path, path_size) || path[0] != '/') return failure("invalid_checkpoint_path");
     if (!valid_arg(prompt, prompt_size)) return failure("invalid_prompt_encoding");
 
-    char path_arg[L001_DEMO_MAX_INPUT + 1];
-    char prompt_arg[L001_DEMO_MAX_INPUT + 1];
-    memcpy(path_arg, path, path_size);
-    path_arg[path_size] = 0;
-    memcpy(prompt_arg, prompt, prompt_size);
-    prompt_arg[prompt_size] = 0;
-    char program[] = "l001_android_demo";
-    char *argv[] = { program, path_arg, prompt_arg, NULL };
+    l001_slice_const_u8 path_view = { path, path_size };
+    l001_slice_const_u8 prompt_view = { prompt, prompt_size };
 
     if (pthread_mutex_lock(&prediction_lock) != 0) return failure("bridge_failure");
     reply = (l001_demo_prediction){ .status = -1 };
     replies = 0;
-    int exit_code = l001_demo_generated_main(3, argv);
-    l001_process_argc = 0;
-    l001_process_argv = NULL;
+    int exit_code = (int)l001_demo_run_predict(path_view, prompt_view);
     l001_demo_prediction prediction = replies == 1 && exit_code == reply.status
         ? reply : failure("bridge_failure");
     replies = 0;

@@ -19,7 +19,8 @@ for module in ckpt layers tokenizer prediction; do
     cp "$demo/../tiny_transformer/src/$module.l001" "$out/model/src/"
 done
 cp "$demo/../tiny_transformer/l001.toml" "$out/model/l001.toml"
-"$compiler" emit "$out/model" --kind c > "$out/generated/model.c"
+"$compiler" emit "$out/model" --kind c-lib > "$out/generated/model.c"
+"$compiler" emit "$out/model" --kind c-header > "$out/generated/model.h"
 cp "$weights" "$out/assets/weights.json"
 (
     cd "$out/assets"

@@ -29,14 +29,20 @@ for profile in debug release; do
     count=$((count + 9))
 done
 
-# 2. ASan/UBSan leak and UB verification at -O0 and -O2.
+# 2. ASan/UBSan leak and UB verification at -O0 and -O2 (ops_and_grad and training_edges).
 if "$cc" -std=c17 -fsanitize=address,undefined -x c - -o "$tmp/asan_probe" <<<'int main(void){return 0;}' 2>/dev/null; then
     "$tmp/l001c" emit "$root/tests/fixtures/tensor_autodiff/ops_and_grad.l001" --kind c >"$tmp/ops.c"
+    "$tmp/l001c" emit "$root/tests/fixtures/tensor_autodiff/training_edges.l001" --kind c >"$tmp/edges.c"
     for opt in -O0 -O2; do
-        "$cc" -std=c17 "$opt" -g -fsanitize=address,undefined "$tmp/ops.c" -lm -o "$tmp/ops-asan$opt"
+        l001_native_cc -std=c17 "$opt" -g -fsanitize=address,undefined "$tmp/ops.c" -lm -o "$tmp/ops-asan$opt"
         ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
             "$tmp/ops-asan$opt" >"$tmp/out-asan$opt"
         python3 "$root/tests/tensor_autodiff.py" <"$tmp/out-asan$opt" >/dev/null
+        count=$((count + 1))
+
+        l001_native_cc -std=c17 "$opt" -g -fsanitize=address,undefined "$tmp/edges.c" -lm -o "$tmp/edges-asan$opt"
+        ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+            "$tmp/edges-asan$opt"
         count=$((count + 1))
     done
 fi
