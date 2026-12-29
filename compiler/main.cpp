@@ -801,9 +801,12 @@ int doctor(const std::string& cc, int timeout_ms, size_t output_limit) {
 std::vector<std::filesystem::path> write_module_units(
     const l001::ModuleBundle& bundle, const l001::MirProgram& mir,
     const SourceSnapshot& snapshot, const std::filesystem::path& output,
-    bool library_mode = false, std::string* c_header_out = nullptr) {
+    bool library_mode = false, std::string* c_header_out = nullptr,
+    l001::CEntryMode entry_mode = l001::CEntryMode::Executable) {
+    if (library_mode && entry_mode == l001::CEntryMode::Executable)
+        entry_mode = l001::CEntryMode::Library;
     auto sections = l001::emit_mir_c_sections(mir, snapshot, true,
-        [&](Span span) { return bundle.original_line(span, snapshot); }, library_mode);
+        [&](Span span) { return bundle.original_line(span, snapshot); }, library_mode, entry_mode);
     if (c_header_out) *c_header_out = sections.c_header;
     std::filesystem::path directory = output.string() + ".units";
     write_file(directory / "l001_runtime.h",
@@ -822,6 +825,7 @@ std::vector<std::filesystem::path> write_module_units(
     std::string first_export_module;
     for (const auto& function : mir.functions) {
         if (function.external) continue;
+        if (function.is_test && entry_mode != l001::CEntryMode::TestRunner) continue;
         const auto* origin = bundle.origin_at(function.origin.span);
         if (!origin) throw std::logic_error("MIR function has no module source origin");
         by_module[origin->module].push_back(&function);
@@ -832,7 +836,7 @@ std::vector<std::filesystem::path> write_module_units(
         }
     }
     if (entry_module.empty()) {
-        if (library_mode) {
+        if (entry_mode != l001::CEntryMode::Executable) {
             entry_module = !first_export_module.empty() ? first_export_module :
                 (!bundle.units.empty() ? bundle.units.begin()->first : "");
         }
@@ -1172,7 +1176,7 @@ std::string capabilities_json() {
 
 int run(int argc, char** argv) {
     if (argc < 2) {
-        std::cerr << "usage: l001c <version|capabilities|doctor|init|check|emit|build|run|fmt|inspect|edit> ...\n";
+        std::cerr << "usage: l001c <version|capabilities|doctor|init|check|emit|build|run|test|fmt|inspect|edit> ...\n";
         add_record("configuration", "missing command", "L001-CLI-001");
         return 2;
     }
@@ -1195,7 +1199,7 @@ int run(int argc, char** argv) {
         edit_response_emitted = true;
         return 0;
     }
-    if (command == "test" || command == "verify" || command == "eval") {
+    if (command == "verify" || command == "eval") {
         std::string message = "reserved command '" + command + "' is not implemented";
         if (!json_diagnostics) std::cerr << "l001c: " << message << "\n";
         add_record("configuration", message, "L001-UNSUPPORTED-001");
@@ -1249,7 +1253,7 @@ int run(int argc, char** argv) {
         return status;
     }
     if (command != "check" && command != "emit" && command != "build" &&
-        command != "run" && command != "inspect") {
+        command != "run" && command != "test" && command != "inspect") {
         std::cerr << "l001c: unsupported command '" << command << "'\n";
         add_record("configuration", "unsupported command '" + command + "'", "L001-CLI-001");
         return 2;
@@ -1304,6 +1308,8 @@ int run(int argc, char** argv) {
     bool metadata_version_set = false;
     bool incremental = false;
     bool dump_invalidation = false;
+    bool test_json = false;
+    std::string test_filter;
     std::string emit_kind = "c";
     std::string tensor_backend = "cpu";
     int timeout_ms = 120000;
@@ -1317,7 +1323,7 @@ int run(int argc, char** argv) {
         }
         if (option == "-o" && i + 1 < argc) { output = argv[++i]; output_set = true; }
         else if (option == "--cc" && i + 1 < argc) cc = argv[++i];
-        else if (option == "--tensor-backend" && (command == "build" || command == "run")) {
+        else if (option == "--tensor-backend" && (command == "build" || command == "run" || command == "test")) {
             if (i + 1 >= argc ||
                 (std::string_view(argv[i + 1]) != "cpu" &&
                  std::string_view(argv[i + 1]) != "simd" &&
@@ -1353,7 +1359,9 @@ int run(int argc, char** argv) {
             metadata_version_set = true;
         }
         else if (option == "--incremental" &&
-                 (command == "check" || command == "build" || command == "run")) incremental = true;
+                 (command == "check" || command == "build" || command == "run" || command == "test")) incremental = true;
+        else if (option == "--filter" && command == "test" && i + 1 < argc) test_filter = argv[++i];
+        else if (option == "--json" && command == "test") test_json = true;
         else if (option == "--dump-invalidation" &&
                  (command == "check" || command == "build")) dump_invalidation = true;
         else if (option == "--kind" && command == "emit" && i + 1 < argc) emit_kind = argv[++i];
@@ -1433,7 +1441,7 @@ int run(int argc, char** argv) {
         add_record("configuration", "run requires a manifest project", "L001-CLI-001");
         return 2;
     }
-    if (incremental && !manifest) {
+    if (incremental && !manifest && command != "test") {
         add_record("configuration", "--incremental requires a manifest project", "L001-CLI-001");
         if (!json_diagnostics) std::cerr << "l001c: --incremental requires a manifest project\n";
         return 2;
@@ -1495,7 +1503,8 @@ int run(int argc, char** argv) {
         semantic.analyze_effects(cst);
         bool c_lib_mode = !c_lib.empty() ||
             (command == "emit" && (emit_kind == "c-lib" || emit_kind == "c-header"));
-        l001::check_program(cst, semantic, library, c_lib_mode);
+        bool test_mode = command == "test";
+        l001::check_program(cst, semantic, library, c_lib_mode, test_mode);
         auto mir = l001::lower_m0_mir(semantic, snapshot);
         l001::verify_mir(mir);
         if (inspection) {
@@ -1555,6 +1564,258 @@ int run(int argc, char** argv) {
                 else std::cout << generated;
             }
             return 0;
+        }
+        if (test_mode) {
+            struct TestCase {
+                size_t index = 0;
+                std::string module;
+                std::string display;
+                std::string stamp;
+                std::string status = "pending";
+                int exit_code = 0;
+                long long elapsed_ms = 0;
+                std::string stderr_text;
+            };
+            std::vector<TestCase> selected_tests;
+            size_t test_index = 0;
+            for (const auto& fn : mir.functions) {
+                if (!fn.is_test) continue;
+                TestCase tc;
+                tc.index = test_index++;
+                if (module_bundle) {
+                    const auto* origin = module_bundle->origin_at(fn.origin.span);
+                    tc.module = origin ? origin->module : semantic.module_name();
+                    tc.display = fn.test_name;
+                } else {
+                    tc.module = semantic.module_name();
+                    tc.display = tc.module + "::" + fn.test_name;
+                }
+                if (test_filter.empty() || tc.display.find(test_filter) != std::string::npos)
+                    selected_tests.push_back(std::move(tc));
+            }
+            auto version = compiler_version(cc, timeout_ms, output_limit);
+            if (version.status != 0 || version.stdout_text.empty()) {
+                forward_process_output(version);
+                add_record("toolchain", "native toolchain unavailable or timed out", "L001-TOOL-001");
+                return version.was_cancelled ? 130 : 3;
+            }
+            std::string backend_ver = version.stdout_text.substr(0, version.stdout_text.find('\n'));
+            std::filesystem::path test_cache_dir = manifest
+                ? (manifest->root / ".l001-cache")
+                : (std::filesystem::absolute(input).parent_path() / ".l001-cache");
+            std::filesystem::path test_cache_file = test_cache_dir / "test-state-v1.txt";
+            std::map<std::string, std::string> cached_stamps;
+            if (incremental) {
+                if (std::filesystem::is_regular_file(test_cache_file)) {
+                    std::istringstream in(read_file(test_cache_file));
+                    std::string line;
+                    while (std::getline(in, line)) {
+                        size_t tab = line.find('\t');
+                        if (tab != std::string::npos && tab > 0)
+                            cached_stamps[line.substr(tab + 1)] = line.substr(0, tab);
+                    }
+                }
+                std::string ctx = manifest ? cache_context_base(*manifest, release, cc)
+                    : ("compiler=" + l001::compiler_binary_hash() + "\nruntime=" +
+                       l001::runtime_cache_epoch() + "\ncc=" + cc + "\nrelease=" +
+                       (release ? "1" : "0") + "\n");
+                ctx += "mode=test\ntensor_backend=" + tensor_backend + "\nbackend_version=" + backend_ver + "\n";
+                auto module_transitive_hash = [&](const std::string& mod) -> std::string {
+                    if (!module_bundle)
+                        return l001::cache_hash("l001-test-stamp-v1", ctx + source);
+                    std::set<std::string> visited;
+                    std::vector<std::string> work{mod};
+                    while (!work.empty()) {
+                        std::string cur = std::move(work.back());
+                        work.pop_back();
+                        if (!visited.insert(cur).second) continue;
+                        auto found = module_bundle->units.find(cur);
+                        if (found == module_bundle->units.end()) continue;
+                        for (const auto& imp : found->second.imports)
+                            if (module_bundle->units.contains(imp)) work.push_back(imp);
+                    }
+                    std::string acc = ctx;
+                    for (const auto& dep : visited) {
+                        acc += "mod=" + dep + ":" +
+                               l001::cache_hash("l001-module-source-v1", module_bundle->units.at(dep).source) + "\n";
+                    }
+                    return l001::cache_hash("l001-test-stamp-v1", acc);
+                };
+                std::map<std::string, std::string> mod_stamps;
+                for (auto& tc : selected_tests) {
+                    auto it = mod_stamps.find(tc.module);
+                    if (it == mod_stamps.end())
+                        it = mod_stamps.emplace(tc.module, module_transitive_hash(tc.module)).first;
+                    tc.stamp = l001::cache_hash("l001-test-case-v1", it->second + "\n" + tc.display);
+                    auto hit = cached_stamps.find(tc.display);
+                    if (hit != cached_stamps.end() && hit->second == tc.stamp)
+                        tc.status = "cached";
+                }
+            }
+            bool need_run = false;
+            for (const auto& tc : selected_tests)
+                if (tc.status != "cached") { need_run = true; break; }
+            std::filesystem::path runner_dir;
+            bool cleanup_runner_dir = false;
+            if (need_run) {
+                if (manifest) {
+                    runner_dir = manifest->root / "build" / "test-runner";
+                    std::filesystem::create_directories(runner_dir);
+                } else {
+                    runner_dir = std::filesystem::temp_directory_path() /
+                        ("l001-test-" + std::to_string(process_id()));
+                    std::filesystem::create_directories(runner_dir);
+                    cleanup_runner_dir = true;
+                }
+                bool msvc = is_msvc_compiler(cc);
+                std::filesystem::path runner_bin = runner_dir / (msvc ? "runner.exe" : "runner");
+                std::vector<std::filesystem::path> t_paths;
+                if (module_bundle) {
+                    t_paths = write_module_units(*module_bundle, mir, snapshot, runner_bin, false,
+                                                 nullptr, l001::CEntryMode::TestRunner);
+                } else {
+                    std::filesystem::path c_file = runner_bin.string() + ".c";
+                    write_file(c_file, l001::emit_mir_c(mir, snapshot, false, l001::CEntryMode::TestRunner));
+                    t_paths.push_back(c_file);
+                }
+                std::vector<std::string> t_args = msvc
+                    ? std::vector<std::string>{cc, "/nologo", "/std:c17", "/TC",
+                                               release ? "/O2" : "/Od", "/fp:strict"}
+                    : std::vector<std::string>{cc, "-std=c17", release ? "-O2" : "-O0",
+                                               "-fno-fast-math", "-fno-unsafe-math-optimizations",
+                                               "-ffp-contract=off"};
+                if (tensor_backend == "simd")
+                    t_args.push_back(msvc ? "/DL001_TENSOR_BACKEND_SIMD" : "-DL001_TENSOR_BACKEND_SIMD");
+                else if (tensor_backend == "blas")
+                    t_args.push_back(msvc ? "/DL001_TENSOR_BACKEND_BLAS" : "-DL001_TENSOR_BACKEND_BLAS");
+                if (module_bundle) {
+                    if (msvc) t_args.push_back("/I" + runner_bin.string() + ".units");
+                    else { t_args.push_back("-I"); t_args.push_back(runner_bin.string() + ".units"); }
+                }
+                for (const auto& p : t_paths) t_args.push_back(p.string());
+                if (manifest) {
+                    for (const auto* pkg : l001::manifest_packages(*manifest)) {
+                        for (const auto& native : pkg->native_sources)
+                            t_args.push_back((pkg->root / native.path).string());
+                        for (const auto& inc : pkg->native_include_dirs) {
+                            auto p = (pkg->root / inc.path).string();
+                            if (msvc) t_args.push_back("/I" + p);
+                            else { t_args.push_back("-I"); t_args.push_back(std::move(p)); }
+                        }
+                    }
+                    for (const auto* pkg : l001::manifest_packages(*manifest))
+                        for (const auto& lib : pkg->native_libraries)
+                            t_args.push_back(lib.local_file ? (pkg->root / lib.value).string() :
+                                             msvc ? lib.value + ".lib" : "-l" + lib.value);
+                }
+                if (msvc) {
+                    std::filesystem::path objs = runner_dir / "objects";
+                    std::filesystem::create_directories(objs);
+                    t_args.push_back("/Fo:" + objs.string() + std::string(1, std::filesystem::path::preferred_separator));
+                    t_args.push_back("/Fe:" + runner_bin.string());
+                } else {
+                    bool uses_math = false;
+                    for (const auto& fn : mir.functions)
+                        for (const auto& blk : fn.blocks)
+                            for (const auto& op : blk.operations)
+                                if (op.kind == l001::MirOpKind::Tensor || op.kind == l001::MirOpKind::Json ||
+                                    op.kind == l001::MirOpKind::Math) uses_math = true;
+                    if (uses_math && std::find(t_args.begin(), t_args.end(), "-lm") == t_args.end())
+                        t_args.push_back("-lm");
+                    if (tensor_backend == "blas" &&
+                        std::find(t_args.begin(), t_args.end(), "-lopenblas") == t_args.end() &&
+                        std::find(t_args.begin(), t_args.end(), "-lblas") == t_args.end())
+                        t_args.push_back("-lopenblas");
+                    t_args.push_back("-o");
+                    t_args.push_back(runner_bin.string());
+                    if (std::filesystem::path(cc).filename().string().find("clang") != std::string::npos)
+                        t_args.insert(t_args.begin() + 3, "-fuse-ld=lld");
+                }
+                auto built = process(t_args, timeout_ms, output_limit);
+                if (built.status != 0 || !std::filesystem::is_regular_file(runner_bin)) {
+                    forward_process_output(built, true);
+                    if (cleanup_runner_dir) {
+                        std::error_code ignored;
+                        std::filesystem::remove_all(runner_dir, ignored);
+                    }
+                    add_record("toolchain", "native C compile or link failed for test runner", "L001-TOOL-002");
+                    return built.was_cancelled ? 130 : 3;
+                }
+                for (auto& tc : selected_tests) {
+                    if (tc.status == "cached") continue;
+                    auto start = std::chrono::steady_clock::now();
+                    auto res = process({std::filesystem::absolute(runner_bin).string(),
+                                        std::to_string(tc.index)}, timeout_ms, output_limit);
+                    auto end = std::chrono::steady_clock::now();
+                    tc.elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+                    tc.exit_code = res.status;
+                    tc.stderr_text = res.stderr_text;
+                    if (res.status == 0 && !res.timed_out && !res.was_cancelled) {
+                        tc.status = "passed";
+                        if (incremental) cached_stamps[tc.display] = tc.stamp;
+                    } else {
+                        tc.status = "failed";
+                        if (incremental) cached_stamps.erase(tc.display);
+                    }
+                }
+                if (cleanup_runner_dir) {
+                    std::error_code ignored;
+                    std::filesystem::remove_all(runner_dir, ignored);
+                }
+                if (incremental) {
+                    std::ostringstream cache_out;
+                    for (const auto& [name, stamp] : cached_stamps)
+                        cache_out << stamp << '\t' << name << '\n';
+                    write_atomic(test_cache_file, cache_out.str());
+                }
+            }
+            size_t n_passed = 0, n_failed = 0, n_cached = 0;
+            for (const auto& tc : selected_tests) {
+                if (tc.status == "passed") ++n_passed;
+                else if (tc.status == "cached") ++n_cached;
+                else ++n_failed;
+            }
+            if (test_json || json_diagnostics) {
+                std::ostringstream js;
+                js << "{\"schema_version\":1,\"status\":" << json_string(n_failed == 0 ? "ok" : "failed")
+                   << ",\"total\":" << selected_tests.size()
+                   << ",\"passed\":" << n_passed
+                   << ",\"failed\":" << n_failed
+                   << ",\"cached\":" << n_cached
+                   << ",\"tests\":[";
+                for (size_t i = 0; i < selected_tests.size(); ++i) {
+                    const auto& tc = selected_tests[i];
+                    if (i) js << ',';
+                    js << "{\"module\":" << json_string(tc.module)
+                       << ",\"name\":" << json_string(tc.display)
+                       << ",\"status\":" << json_string(tc.status)
+                       << ",\"exit_code\":" << tc.exit_code
+                       << ",\"elapsed_ms\":" << tc.elapsed_ms
+                       << ",\"stderr\":" << json_string(tc.stderr_text) << "}";
+                }
+                js << "]}\n";
+                std::cout << js.str();
+                edit_response_emitted = true;
+            } else {
+                for (const auto& tc : selected_tests) {
+                    if (tc.status == "passed")
+                        std::cout << "PASS   " << tc.display << " (" << tc.elapsed_ms << " ms)\n";
+                    else if (tc.status == "cached")
+                        std::cout << "CACHED " << tc.display << " (0 ms)\n";
+                    else {
+                        std::string detail = tc.stderr_text;
+                        while (!detail.empty() && (detail.back() == '\n' || detail.back() == '\r'))
+                            detail.pop_back();
+                        std::cout << "FAIL   " << tc.display << " (exit " << tc.exit_code
+                                  << ", " << tc.elapsed_ms << " ms)";
+                        if (!detail.empty()) std::cout << ": " << detail;
+                        std::cout << "\n";
+                    }
+                }
+                std::cout << "summary: " << n_passed << " passed, " << n_failed << " failed, "
+                          << n_cached << " cached (" << selected_tests.size() << " total)\n";
+            }
+            return n_failed == 0 ? 0 : 1;
         }
         std::vector<std::filesystem::path> c_paths;
         std::filesystem::path c_path = output.string() + ".c";

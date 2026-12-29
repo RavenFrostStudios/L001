@@ -87,9 +87,11 @@ public:
                 if (item.kind == HirKind::Parameter) types.push_back(*item.type);
             }
         }
+        size_t test_ordinal = 0;
         for (const auto& declaration : semantic_.declarations()) {
             const auto& node = semantic_.node(declaration.node);
             if (node.kind == HirKind::Function) program.functions.push_back(function(declaration, node));
+            else if (node.kind == HirKind::Test) program.functions.push_back(function(declaration, node, test_ordinal++));
             else if (node.kind == HirKind::ExternFunction) {
                 if (!node.type) throw std::logic_error("extern HIR function lacks result type");
                 MirFunction fn;
@@ -991,6 +993,24 @@ private:
             if (node.name == "panic")
                 throw std::logic_error("panic must be a diverging statement");
             if (node.children.empty()) throw std::logic_error("MIR call has no callee");
+            if (node.name == "test_assert") {
+                size_t held = in_flight_.size();
+                MirOperation op;
+                op.kind = MirOpKind::Assert;
+                op.type = scalar_id(ScalarType::Unit);
+                op.origin = node.origin;
+                op.arithmetic_op = "assert";
+                for (size_t i = 1; i < node.children.size(); ++i) {
+                    ValueId value = expression(semantic_.node(node.children[i]));
+                    op.inputs.push_back(value);
+                    hold_during_expression(value);
+                }
+                refresh_in_flight(op.inputs, held);
+                ValueId result = add(std::move(op));
+                drop_borrowed_temporaries(held, node.origin);
+                release_in_flight(held);
+                return result;
+            }
             if (node.name == "result_discard") {
                 if (node.children.size() != 3) throw std::logic_error("invalid Result discard");
                 ValueId discarded = consuming_subject(semantic_.node(node.children[1]));
@@ -1906,11 +1926,14 @@ private:
         return finish(false);
     }
 
-    MirFunction function(const HirDeclaration& declaration, const HirNode& node) {
+    MirFunction function(const HirDeclaration& declaration, const HirNode& node,
+                         std::optional<size_t> test_ordinal = std::nullopt) {
         if (!node.type) throw std::logic_error("M0 HIR function lacks result type");
         MirFunction fn;
         fn.symbol = declaration.symbol;
-        fn.name = node.name;
+        fn.is_test = test_ordinal.has_value();
+        fn.name = fn.is_test ? ("l001_test_" + std::to_string(*test_ordinal)) : node.name;
+        if (fn.is_test) fn.test_name = node.name;
         fn.result_type = *node.type;
         fn.origin = node.origin;
         fn.exported_c = node.exported_c;
@@ -1946,8 +1969,21 @@ private:
                 }
             } else if (child.kind == HirKind::Block) body = &child;
         }
-        if (!body || !statements(*body))
-            throw std::logic_error("checked HIR function body has no return statement");
+        if (!body)
+            throw std::logic_error("checked HIR function body is missing");
+        if (!statements(*body)) {
+            if (!fn.is_test)
+                throw std::logic_error("checked HIR function body has no return statement");
+            MirOperation unit;
+            unit.kind = MirOpKind::Constant;
+            unit.type = scalar_id(ScalarType::Unit);
+            unit.origin = node.origin;
+            MirTerminator ret;
+            ret.kind = MirTerminatorKind::Return;
+            ret.origin = node.origin;
+            ret.value = add(std::move(unit));
+            block().terminator = std::move(ret);
+        }
         active_ = nullptr;
         return fn;
     }

@@ -7,6 +7,6 @@
 
 namespace l001 {
 
-void check_program(const Cst& cst, SemanticModel& semantic, bool library = false, bool c_lib = false);
+void check_program(const Cst& cst, SemanticModel& semantic, bool library = false, bool c_lib = false, bool test_mode = false);
 
 } // namespace l001

@@ -506,6 +506,9 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                 case MirOpKind::Check:
                     add(lowered, "trap", op.arithmetic_op.empty() ? "check" : op.arithmetic_op, op.origin);
                     break;
+                case MirOpKind::Assert:
+                    add(lowered, "trap", "test_assert", op.origin);
+                    break;
                 case MirOpKind::Call:
                     if (native.contains(op.callee)) add(lowered, "native_call", "extern_c", op.origin, true);
                     break;
@@ -628,6 +631,7 @@ std::string_view op_name(MirOpKind kind) {
     case MirOpKind::FieldBorrow: return "field_borrow";
     case MirOpKind::IndexBorrow: return "index_borrow";
     case MirOpKind::Check: return "check";
+    case MirOpKind::Assert: return "assert";
     case MirOpKind::Unary: return "unary";
     case MirOpKind::Binary: return "binary";
     case MirOpKind::Compare: return "compare";

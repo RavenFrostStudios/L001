@@ -29,12 +29,12 @@ int hex_value(char c) {
 
 TokenKind word_kind(std::string_view word) {
     static const std::set<std::string_view> future = {
-        "requires", "ensures", "invariant", "old", "result", "test", "property", "comptime", "verify"
+        "requires", "ensures", "invariant", "old", "result", "property", "comptime", "verify"
     };
     static const std::set<std::string_view> keywords = {
         "module", "import", "fn", "record", "enum", "const", "pub", "let", "var",
         "return", "if", "else", "while", "for", "in", "match", "break", "continue",
-        "move", "mut", "true", "false", "extern", "Some", "None", "Ok", "Err",
+        "move", "mut", "true", "false", "extern", "test", "Some", "None", "Ok", "Err",
         "I8", "I16", "I32", "I64", "U8", "U16", "U32", "U64", "USize", "F32", "F64",
         "Bool", "Unit", "Text", "Array", "Option", "Result"
     };

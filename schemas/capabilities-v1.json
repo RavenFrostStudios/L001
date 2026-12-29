@@ -141,6 +141,7 @@
     "bounded_argv_subprocesses",
     "build_and_run_metadata",
     "native_c17_emission",
+    "native_test_blocks_and_incremental_runner",
     "text_source_diagnostics",
     "capabilities_json",
     "reserved_future_commands_and_keywords"
@@ -152,6 +153,6 @@
     "array_float_and_stable_sort",
     "ffi_owned_values_borrows_variadics_callbacks",
     "contracts", "formal_verification", "windows_target",
-    "test_command", "verify_command", "eval_command"
+    "verify_command", "eval_command"
   ]
 }

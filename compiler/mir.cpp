@@ -216,7 +216,8 @@ L001_WRAP_UNSIGNED(size_t, usize)
 
 MirCEmission emit_mir_c_sections(const MirProgram& program, const SourceSnapshot& source,
                                   bool external_linkage, std::function<int(Span)> source_line,
-                                  bool library_mode) {
+                                  bool library_mode, CEntryMode entry_mode) {
+    if (library_mode && entry_mode == CEntryMode::Executable) entry_mode = CEntryMode::Library;
     verify_mir(program);
     if (source.bytes().size() != program.source_bytes ||
         SemanticModel::fingerprint(source) != program.document_hash)
@@ -1684,10 +1685,14 @@ static uint64_t l001_hash_u64(uint64_t x) {
     };
     out.str({});
     out.clear();
-    for (const auto& function : program.functions) { signature(out, function); out << ";\n"; }
+    for (const auto& function : program.functions) {
+        if (function.is_test && entry_mode != CEntryMode::TestRunner) continue;
+        signature(out, function); out << ";\n";
+    }
     sections.prototypes = out.str();
     for (const auto& function : program.functions) {
         if (function.external) continue;
+        if (function.is_test && entry_mode != CEntryMode::TestRunner) continue;
         std::ostringstream body;
         std::ostream& out = body;
         signature(out, function); out << " {\n";
@@ -1740,6 +1745,11 @@ static uint64_t l001_hash_u64(uint64_t x) {
                 } else if (op.kind == MirOpKind::Own) {
                     out << "    " << live_name(op.owner) << " = 1;\n";
                     out << "    " << result << " = 0;\n";
+                } else if (op.kind == MirOpKind::Assert) {
+                    out << "    if (!" << value_name(op.inputs[0]) << ") l001_panic(" << line
+                        << ", " << value_name(op.inputs[1]) << "->data, "
+                        << value_name(op.inputs[1]) << "->length);\n"
+                        << "    " << result << " = 0;\n";
                 } else if (op.kind == MirOpKind::Drop) {
                     out << "    if (" << live_name(op.owner) << ") {\n"
                         << "        " << drop_name(owner_types.at(op.owner)) << "("
@@ -2901,7 +2911,32 @@ static uint64_t l001_hash_u64(uint64_t x) {
     hdr << "\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n";
     sections.c_header = hdr.str();
 
-    if (library_mode) {
+    if (entry_mode == CEntryMode::TestRunner) {
+        std::ostringstream runner;
+        runner << "int l001_process_argc = 0;\n"
+               << "char **l001_process_argv = NULL;\n"
+               << wrappers.str()
+               << "int main(int argc, char **argv) {\n"
+               << "#ifdef _WIN32\n"
+               << "    if (_setmode(_fileno(stdout), _O_BINARY) == -1 ||\n"
+               << "        _setmode(_fileno(stderr), _O_BINARY) == -1) exit(103);\n"
+               << "#endif\n"
+               << "    l001_process_argc = 0;\n"
+               << "    l001_process_argv = NULL;\n"
+               << "    if (argc != 2) return 2;\n"
+               << "    char *endp = NULL;\n"
+               << "    long idx = strtol(argv[1], &endp, 10);\n"
+               << "    if (!endp || *endp != '\\0' || idx < 0) return 2;\n"
+               << "    switch (idx) {\n";
+        size_t test_idx = 0;
+        for (const auto& function : program.functions) {
+            if (!function.is_test) continue;
+            runner << "    case " << test_idx++ << ": (void)" << function_name(function.name)
+                   << "(); return 0;\n";
+        }
+        runner << "    default: return 2;\n    }\n}\n";
+        sections.entry_adapter = runner.str();
+    } else if (entry_mode == CEntryMode::Library) {
         sections.entry_adapter = "int l001_process_argc = 0;\n"
             "char **l001_process_argv = NULL;\n" + wrappers.str();
     } else {
@@ -2919,8 +2954,9 @@ static uint64_t l001_hash_u64(uint64_t x) {
     return sections;
 }
 
-std::string emit_mir_c(const MirProgram& program, const SourceSnapshot& source, bool library_mode) {
-    auto sections = emit_mir_c_sections(program, source, false, {}, library_mode);
+std::string emit_mir_c(const MirProgram& program, const SourceSnapshot& source,
+                       bool library_mode, CEntryMode entry_mode) {
+    auto sections = emit_mir_c_sections(program, source, false, {}, library_mode, entry_mode);
     std::string generated = sections.runtime_header + sections.prototypes;
     for (const auto& [symbol, definition] : sections.function_definitions) {
         (void)symbol;
@@ -2930,7 +2966,7 @@ std::string emit_mir_c(const MirProgram& program, const SourceSnapshot& source, 
 }
 
 std::string emit_mir_c_header(const MirProgram& program, const SourceSnapshot& source) {
-    auto sections = emit_mir_c_sections(program, source, false, {}, true);
+    auto sections = emit_mir_c_sections(program, source, false, {}, true, CEntryMode::Library);
     return sections.c_header;
 }
 

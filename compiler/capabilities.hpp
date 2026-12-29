@@ -67,14 +67,14 @@ inline std::string build_capabilities_json(JsonQuoteFn&& json_string) {
         "cross_module_c_prototypes", "std_num_decimal_integer_parsing",
         "std_num_result_numeric_conversions", "std_num_numeric_text_formatting",
         "std_num_typed_numeric_error", "std_math_f64_primitives", "manifest_cli_driver", "bounded_argv_subprocesses",
-        "build_and_run_metadata", "native_c17_emission", "text_source_diagnostics",
+        "build_and_run_metadata", "native_c17_emission", "native_test_blocks_and_incremental_runner", "text_source_diagnostics",
         "capabilities_json", "reserved_future_commands_and_keywords"
     });
     static constexpr auto unsupported = std::to_array<std::string_view>({
         "general_compile_time_evaluation",
         "implicit_numeric_conversions", "array_float_and_stable_sort",
         "ffi_owned_values_borrows_variadics_callbacks", "contracts", "formal_verification",
-        "windows_target", "test_command", "verify_command", "eval_command"
+        "windows_target", "verify_command", "eval_command"
     });
     auto append_list = [&](std::ostringstream& out, const auto& values) {
         out << '[';

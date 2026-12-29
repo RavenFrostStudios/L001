@@ -395,7 +395,8 @@ header. See [C library export suite](../tests/c_lib_export.sh) and
 | `l001c inspect symbol\|callers\|layout\|cost NAME [PATH] --json` | Resolved, bounded, versioned summaries; layouts are target-labeled private ABI; [inspection schema](../schemas/inspection-v1.json). |
 | `l001c edit REQUEST.json [PROJECT] --json` | Preview by default; apply validates document hash/symbol, rechecks dependents, atomically replaces the target declaration; [edit schemas](../schemas/edit-request-v1.json). |
 | `l001c capabilities --json` | Built-in support registry; [schema](../schemas/capabilities-report-v1.json). |
-| `l001c test`, `verify`, `eval` | Reserved, unsupported, nonzero; no placeholder proof or test result. |
+| `l001c test [PATH] [--cc gcc] [--release] [--filter SUBSTR] [--incremental] [--json]` | Compiles and runs `test "name" [!{effects}] { ... }` blocks in isolated subprocesses with `std.assert(Bool, &Text)` and per-module transitive incremental caching; [native test suite](../tests/native_test_runner.sh) and [decision 0077](decisions/0077-native-test-blocks-and-incremental-runner.md). |
+| `l001c verify`, `eval` | Reserved, unsupported, nonzero; no placeholder proof result. |
 
 `check/build PROJECT --incremental` keys caches on source/interface/body graph,
 compiler/runtime versions, target, flags, native inputs, and output path. A

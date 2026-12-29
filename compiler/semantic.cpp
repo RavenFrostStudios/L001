@@ -35,6 +35,7 @@ uint64_t hash_parts(std::initializer_list<std::string_view> parts) {
 
 bool declaration_kind(CstKind kind) {
     return kind == CstKind::Function || kind == CstKind::ExternFunction ||
+           kind == CstKind::Test ||
            kind == CstKind::Record || kind == CstKind::Enum || kind == CstKind::Constant;
 }
 
@@ -42,6 +43,7 @@ std::string_view identity_kind(CstKind kind) {
     switch (kind) {
     case CstKind::Function: return "fn";
     case CstKind::ExternFunction: return "extern-fn";
+    case CstKind::Test: return "test";
     case CstKind::Record: return "record";
     case CstKind::Enum: return "enum";
     case CstKind::Constant: return "const";
@@ -141,10 +143,15 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
         model.nodes_.push_back(std::move(node));
     }
 
+    std::set<std::string> seen_tests;
     for (size_t i = 0; i < syntax.nodes.size(); ++i) {
         const auto& concrete = syntax.nodes[i];
         if (!declaration_kind(concrete.kind)) continue;
-        std::string name = bare_name(concrete.detail);
+        std::string name = concrete.kind == CstKind::Test ? concrete.detail : bare_name(concrete.detail);
+        if (concrete.kind == CstKind::Test) {
+            if (!seen_tests.insert(name).second)
+                throw Diagnostic(concrete.span, "L001-CHECK-001: duplicate test name '" + name + "'");
+        }
         SymbolId symbol{hash_parts({"l001-symbol-v1", model.module_name_, identity_kind(concrete.kind), name})};
         HirDeclaration declaration{symbol, {static_cast<uint32_t>(i + 1)}, model.module_name_ + "." + name, {}};
         auto& hir = model.nodes_[i];
@@ -187,13 +194,19 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
             model.constants_.emplace(name, symbol);
             if (!concrete.children.empty()) hir.type = model.nodes_[concrete.children.front()].type;
         }
-        if (concrete.kind == CstKind::Function || concrete.kind == CstKind::ExternFunction) {
-            if (concrete.kind == CstKind::Function && concrete.detail.starts_with("export_c ")) {
+        if (concrete.kind == CstKind::Function || concrete.kind == CstKind::ExternFunction ||
+            concrete.kind == CstKind::Test) {
+            if (concrete.kind == CstKind::Test) {
+                hir.type = intern_type("Unit");
                 hir.name = name;
-                hir.exported_c = true;
-                hir.ffi_trust_boundary = true;
+            } else {
+                if (concrete.kind == CstKind::Function && concrete.detail.starts_with("export_c ")) {
+                    hir.name = name;
+                    hir.exported_c = true;
+                    hir.ffi_trust_boundary = true;
+                }
+                model.functions_.emplace(name, symbol);
             }
-            model.functions_.emplace(name, symbol);
             size_t ordinal = 0;
             for (size_t child : concrete.children) {
                 const auto& item = syntax.nodes[child];
@@ -660,7 +673,8 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
     };
     for (size_t id : syntax.nodes.at(syntax.root).children) {
         const auto& node = syntax.nodes[id];
-        if (node.kind != CstKind::Function && node.kind != CstKind::ExternFunction) continue;
+        if (node.kind != CstKind::Function && node.kind != CstKind::ExternFunction &&
+            node.kind != CstKind::Test) continue;
         auto& hir = nodes_[id];
         std::set<std::string> declared;
         for (size_t child : node.children) {
@@ -681,7 +695,8 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
         hir.ffi_trust_boundary = external || exported_c;
         if (external && !declared.contains("ffi"))
             throw Diagnostic(node.span, "L001-EFFECT-002: extern declaration requires ffi effect");
-        functions.emplace(bare_name(node.detail), FunctionEffects{id, external, declared, {}});
+        std::string key = node.kind == CstKind::Test ? ("$test$" + node.detail) : bare_name(node.detail);
+        functions.emplace(std::move(key), FunctionEffects{id, external, declared, {}});
     }
     for (auto& [name, function] : functions) {
         if (function.external) continue;
@@ -711,7 +726,7 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
                         summary.local_allocates = true;
                     if (callee == "std.array.push" || callee == "std.array.reserve")
                         summary.local_mutates = true;
-                    if (callee == "panic" || callee == "std.text.from_utf8" ||
+                    if (callee == "panic" || callee == "std.assert" || callee == "std.text.from_utf8" ||
                         callee == "std.text.to_bytes" || callee == "std.text.slice_utf8" ||
                         callee.starts_with("std.num.format_") ||
                         (callee.starts_with("std.num.to_") && callee.ends_with("_or_trap")))

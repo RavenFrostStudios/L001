@@ -25,7 +25,7 @@ assert {'capabilities_json', 'reserved_future_commands_and_keywords',
         'checked_symbol_callers_layout_inspection', 'checked_function_cost_site_inspection',
         'versioned_preview_and_apply_declaration_replacement',
         'project_scoped_incremental_check_and_native_artifact_cache'} <= groups[0]
-assert {'test_command', 'verify_command', 'eval_command', 'contracts',
+assert {'verify_command', 'eval_command', 'contracts',
         'formal_verification', 'general_compile_time_evaluation'} <= groups[2]
 assert actual['verification']['M4'] == 'local_gcc_tooling_gate_passed_external_parity_pending'
 assert actual['verification']['full_baseline'] == 'not_implemented'
@@ -40,7 +40,7 @@ status=0
 rg -q 'requires --json' "$tmp/missing-json.err"
 count=$((count + 1))
 
-for command in test verify eval; do
+for command in verify eval; do
     status=0
     "$tmp/l001c" "$command" --diagnostics json >"$tmp/$command.json" || status=$?
     [[ "$status" -eq 2 ]]
@@ -59,7 +59,7 @@ PY
     count=$((count + 1))
 done
 
-for word in requires ensures invariant old result test property comptime verify; do
+for word in requires ensures invariant old result property comptime verify; do
     printf 'module future;\n%s fn main() -> I32 { return 0; }\n' "$word" >"$tmp/future.l001"
     status=0
     "$tmp/l001c" emit "$tmp/future.l001" -o "$tmp/future.c" \

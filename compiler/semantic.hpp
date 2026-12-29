@@ -27,7 +27,7 @@ struct NodeId { uint32_t value = 0; auto operator<=>(const NodeId&) const = defa
 enum class HirKind {
     File = static_cast<int>(CstKind::File), Module = static_cast<int>(CstKind::Module),
     Import = static_cast<int>(CstKind::Import), Function = static_cast<int>(CstKind::Function),
-    ExternFunction = static_cast<int>(CstKind::ExternFunction), Record = static_cast<int>(CstKind::Record),
+    ExternFunction = static_cast<int>(CstKind::ExternFunction), Test = static_cast<int>(CstKind::Test), Record = static_cast<int>(CstKind::Record),
     Enum = static_cast<int>(CstKind::Enum), Constant = static_cast<int>(CstKind::Constant),
     Field = static_cast<int>(CstKind::Field), Variant = static_cast<int>(CstKind::Variant),
     Parameter = static_cast<int>(CstKind::Parameter), Type = static_cast<int>(CstKind::Type),

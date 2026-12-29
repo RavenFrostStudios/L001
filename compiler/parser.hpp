@@ -11,7 +11,7 @@
 namespace l001 {
 
 enum class CstKind {
-    File, Module, Import, Function, ExternFunction, Record, Enum, Constant,
+    File, Module, Import, Function, ExternFunction, Test, Record, Enum, Constant,
     Field, Variant, Parameter, Type, Effects, Block, Binding, Assignment,
     Return, IfStatement, While, For, Match, MatchArm, Break, Continue,
     ExpressionStatement, Pattern, IfExpression, MatchExpression, ArrayExpression,

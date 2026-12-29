@@ -566,6 +566,17 @@ void verify_mir(const MirProgram& program) {
                         invalid("L001-MIR-007", "comparison operand mismatch", op.origin);
                     break;
                 }
+                case MirOpKind::Assert: {
+                    TypeId borrowed_text = SemanticModel::intern_type("&Text");
+                    if (op.type != scalar_id(ScalarType::Unit) || op.inputs.size() != 2 ||
+                        available.at(op.inputs[0]) != scalar_id(ScalarType::Bool) ||
+                        available.at(op.inputs[1]) != borrowed_text ||
+                        !borrows.contains(borrowed_text) ||
+                        borrows.at(borrowed_text).base != text_type() ||
+                        borrows.at(borrowed_text).mutable_borrow)
+                        invalid("L001-MIR-007", "invalid std.test.assert operation", op.origin);
+                    break;
+                }
                 case MirOpKind::Wrap:
                     if (!integer_mir_type(op.type) || op.inputs.size() != 2 ||
                         (op.arithmetic_op != "wrapping_add" && op.arithmetic_op != "wrapping_sub" &&

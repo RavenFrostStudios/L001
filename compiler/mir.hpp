@@ -20,7 +20,7 @@ struct BlockId { uint32_t value = 0; auto operator<=>(const BlockId&) const = de
 struct ValueId { uint32_t value = 0; auto operator<=>(const ValueId&) const = default; };
 
 enum class MirOpKind { Constant, ParameterLoad, Copy, Move, Own, Drop, DropValue, Borrow, Deref, StoreRef, FieldBorrow, IndexBorrow,
-                       Check, Unary, Binary, Compare, Call, Wrap, Convert, Text, Console, Process, Env, Path, Fs, Tensor, Json, Math,
+                       Check, Assert, Unary, Binary, Compare, Call, Wrap, Convert, Text, Console, Process, Env, Path, Fs, Tensor, Json, Math,
                        NumParse, NumConvert, NumFormat,
                        ArrayConstruct, ArrayGet, ArraySet, ArrayCall, MapCall,
                        RecordConstruct, RecordField, EnumConstruct, EnumTag, EnumPayload };
@@ -83,6 +83,8 @@ struct MirFunction {
     SourceOrigin origin;
     bool external = false;
     bool exported_c = false;
+    bool is_test = false;
+    std::string test_name;
     std::vector<MirParameter> parameters;
     struct Owner { SymbolId symbol; TypeId type; SourceOrigin origin; bool parameter = false; };
     std::vector<Owner> owners;
@@ -148,16 +150,19 @@ struct MirCEmission {
     std::string c_header;
 };
 
+enum class CEntryMode { Executable, Library, TestRunner };
+
 MirProgram lower_m0_mir(const SemanticModel& semantic, const SourceSnapshot& source);
 std::vector<MirTypeLayout> compute_mir_layouts(const MirProgram& program);
 std::optional<std::pair<size_t, size_t>> mir_builtin_dimensions(TypeId type);
 void verify_mir(const MirProgram& program);
 std::string emit_mir_c(const MirProgram& program, const SourceSnapshot& source,
-                       bool library_mode = false);
+                       bool library_mode = false, CEntryMode entry_mode = CEntryMode::Executable);
 std::string emit_mir_c_header(const MirProgram& program, const SourceSnapshot& source);
 MirCEmission emit_mir_c_sections(const MirProgram& program, const SourceSnapshot& source,
                                   bool external_linkage,
                                   std::function<int(Span)> source_line = {},
-                                  bool library_mode = false);
+                                  bool library_mode = false,
+                                  CEntryMode entry_mode = CEntryMode::Executable);
 
 } // namespace l001

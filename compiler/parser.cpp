@@ -95,7 +95,7 @@ private:
     }
     bool starter() const {
         return at("import") || at("pub") || at("fn") || at("record") ||
-               at("enum") || at("const") || at("extern") || at("export") || at("module");
+               at("enum") || at("const") || at("extern") || at("export") || at("test") || at("module");
     }
     void synchronize(bool block) {
         pending_gt = 0;
@@ -141,6 +141,10 @@ private:
             if (pub) fail("L001-SYN-005", "public export declaration is unsupported", current().span);
             return export_function();
         }
+        if (at("test")) {
+            if (pub) fail("L001-SYN-005", "public test declaration is unsupported", current().span);
+            return test_decl();
+        }
         check_future();
         fail("L001-SYN-001", "expected declaration", current().span);
     }
@@ -175,6 +179,18 @@ private:
             fail("L001-SYN-005", "only export \"C\" is supported", current().span);
         ++pos;
         return function(b, false, false, true);
+    }
+    size_t test_decl() {
+        size_t b = pos;
+        expect("test");
+        if (current().kind != TokenKind::Text || current().decoded.empty())
+            fail("L001-SYN-005", "test declaration requires a nonempty quoted name", current().span);
+        std::string name = current().decoded;
+        ++pos;
+        std::vector<size_t> children;
+        if (at("!")) children.push_back(effects());
+        children.push_back(block());
+        return node(CstKind::Test, b, std::move(children), std::move(name));
     }
     size_t parameter() {
         size_t b = pos;
@@ -466,6 +482,7 @@ const char* cst_kind_name(CstKind kind) {
     case CstKind::Import: return "import";
     case CstKind::Function: return "function";
     case CstKind::ExternFunction: return "extern function";
+    case CstKind::Test: return "test";
     case CstKind::Record: return "record";
     case CstKind::Enum: return "enum";
     case CstKind::Constant: return "constant";

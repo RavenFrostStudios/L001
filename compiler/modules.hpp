@@ -320,6 +320,7 @@ private:
             fail(path, unit.source, unit.syntax.errors.front().span,
                  unit.syntax.errors.front().code, unit.syntax.errors.front().message);
         bool declared = false;
+        std::set<std::string> seen_tests;
         for (size_t child : unit.syntax.nodes[unit.syntax.root].children) {
             const auto& node = unit.syntax.nodes[child];
             if (node.kind == CstKind::Module) {
@@ -332,6 +333,12 @@ private:
             } else if (node.kind == CstKind::Import) {
                 unit.imports.push_back(node.detail);
             } else {
+                if (node.kind == CstKind::Test) {
+                    if (!seen_tests.insert(node.detail).second)
+                        fail(path, unit.source, node.span, "L001-CHECK-001",
+                             "duplicate test name '" + node.detail + "'");
+                    continue;
+                }
                 std::string detail = node.detail;
                 bool exported_c = node.kind == CstKind::Function && detail.starts_with("export_c ");
                 bool exported = exported_c || detail.starts_with("pub ");
@@ -438,6 +445,7 @@ private:
                 const auto& node = unit.syntax.nodes[child];
                 if (node.kind == CstKind::Module || node.kind == CstKind::Import) continue;
                 if (node.kind != CstKind::Function && node.kind != CstKind::ExternFunction &&
+                    node.kind != CstKind::Test &&
                     node.kind != CstKind::Record &&
                     node.kind != CstKind::Enum && node.kind != CstKind::Constant) continue;
                 append_declaration(unit, node);
@@ -477,7 +485,7 @@ private:
                 }
                 for (size_t child : current.children) collect_locals(unit.syntax.nodes[child], scope_end);
             };
-        if (node.kind == CstKind::Function) collect_locals(node, node.token_end);
+        if (node.kind == CstKind::Function || node.kind == CstKind::Test) collect_locals(node, node.token_end);
         auto local_at = [&](const std::string& name, size_t token) {
             auto found = locals.find(name);
             return found != locals.end() && std::any_of(found->second.begin(), found->second.end(),
@@ -506,18 +514,33 @@ private:
             replacements[first] = {std::move(value), false};
             for (size_t i = first + 1; i < last; ++i) replacements[i] = {{}, true};
         };
-        bool entry_main = unit.path == entry_ && unit.declarations.contains("main") &&
-                          unit.declarations.at("main").kind == CstKind::Function &&
-                          unit.declarations.at("main").node < unit.syntax.nodes.size();
-        bool is_export_c = node.kind == CstKind::Function && node.detail.starts_with("export_c ");
-        size_t declaration_name = node.token_begin +
-            ((node.kind == CstKind::ExternFunction || is_export_c) ? 3 :
-             tokens[node.token_begin].text == "pub" ? 2 : 1);
-        std::string original_name = tokens[declaration_name].text;
-        replacements[declaration_name] = {(node.kind == CstKind::ExternFunction || is_export_c) ? original_name :
-                                          entry_main && original_name == "main" ? "main" :
-                                          module_mangle(unit.name, original_name), false};
-        if (tokens[node.token_begin].text == "pub") replacements[node.token_begin] = {{}, true};
+        if (node.kind == CstKind::Test) {
+            std::string qualified = unit.name + "::" + node.detail;
+            std::string quoted = "\"";
+            for (unsigned char ch : qualified) {
+                if (ch == '\\') quoted += "\\\\";
+                else if (ch == '"') quoted += "\\\"";
+                else if (ch == '\n') quoted += "\\n";
+                else if (ch == '\r') quoted += "\\r";
+                else if (ch == '\t') quoted += "\\t";
+                else quoted.push_back(static_cast<char>(ch));
+            }
+            quoted += "\"";
+            replacements[node.token_begin + 1] = {std::move(quoted), false};
+        } else {
+            bool entry_main = unit.path == entry_ && unit.declarations.contains("main") &&
+                              unit.declarations.at("main").kind == CstKind::Function &&
+                              unit.declarations.at("main").node < unit.syntax.nodes.size();
+            bool is_export_c = node.kind == CstKind::Function && node.detail.starts_with("export_c ");
+            size_t declaration_name = node.token_begin +
+                ((node.kind == CstKind::ExternFunction || is_export_c) ? 3 :
+                 tokens[node.token_begin].text == "pub" ? 2 : 1);
+            std::string original_name = tokens[declaration_name].text;
+            replacements[declaration_name] = {(node.kind == CstKind::ExternFunction || is_export_c) ? original_name :
+                                              entry_main && original_name == "main" ? "main" :
+                                              module_mangle(unit.name, original_name), false};
+            if (tokens[node.token_begin].text == "pub") replacements[node.token_begin] = {{}, true};
+        }
 
         for (const auto& type : unit.syntax.nodes) {
             if (type.kind != CstKind::Type || type.token_begin < node.token_begin ||
@@ -580,10 +603,14 @@ private:
             bool constructor_or_call = i + 1 < node.token_end &&
                 (tokens[i + 1].text == "(" || tokens[i + 1].text == "{" ||
                  (tokens[i + 1].text == "." && local->second.kind == CstKind::Enum));
-            if (constructor_or_call || local->second.kind == CstKind::Constant)
+            if (constructor_or_call || local->second.kind == CstKind::Constant) {
+                bool entry_main_ref = unit.path == entry_ && unit.declarations.contains("main") &&
+                                      unit.declarations.at("main").kind == CstKind::Function &&
+                                      unit.declarations.at("main").node < unit.syntax.nodes.size();
                 replacements[i] = {(local->second.kind == CstKind::ExternFunction || local->second.exported_c) ? tokens[i].text :
-                                   entry_main && tokens[i].text == "main" ? "main" :
+                                   entry_main_ref && tokens[i].text == "main" ? "main" :
                                    module_mangle(unit.name, tokens[i].text), false};
+            }
         }
 
         for (size_t i = node.token_begin; i < node.token_end; ++i) {

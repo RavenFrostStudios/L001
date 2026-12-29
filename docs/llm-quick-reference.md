@@ -122,6 +122,10 @@ fn demo(path: &Text) -> Result<I32, IoError> !{io} {
   exports reentrant C ABI functions with a generated `<out>.h` header (no `main`
   required); accepts scalars, `Unit` return, plain scalar records, and read-only
   `&Array<S>` (`l001_slice_const_<s>`) views.
+- **Native tests (`test "name" [!{io}] { ... }`, `std.assert(cond, &msg)`, `l001c test`):**
+  run isolated unit tests on single files or manifest projects with `--filter`,
+  `--json`, and `--incremental` (skips tests in modules whose transitive source
+  dependencies have not changed).
   (`l001_slice_const_<s>` / `l001_slice_mut_<s>` `{ data, length }` without capacity).
 
 ## Recommended Agent Workflow

@@ -163,6 +163,8 @@ struct Function {
     std::vector<Statement> statements;
     bool external = false;
     bool exported_c = false;
+    bool is_test = false;
+    std::string test_name;
 };
 struct Record { std::string name; Span span; std::vector<Param> fields; };
 struct EnumVariant { std::string name; Span span; std::vector<Type> payload; };
@@ -186,6 +188,7 @@ public:
             else if (at("const")) program.constants.push_back(constant());
             else if (at("extern")) program.functions.push_back(extern_function());
             else if (at("export")) program.functions.push_back(export_function());
+            else if (at("test")) program.functions.push_back(test_decl());
             else program.functions.push_back(function());
         }
         return program;
@@ -347,8 +350,13 @@ private:
             expect("}");
         }
         auto [statements, end] = block();
-        return {name.text, {start.span.start, end.span.end}, std::move(params), result,
-                std::move(statements)};
+        Function fn;
+        fn.name = name.text;
+        fn.span = {start.span.start, end.span.end};
+        fn.params = std::move(params);
+        fn.result = result;
+        fn.statements = std::move(statements);
+        return fn;
     }
     Function extern_function() {
         Token start = expect("extern");
@@ -379,7 +387,13 @@ private:
             expect("}");
         }
         Token end = expect(";");
-        return {name.text, {start.span.start, end.span.end}, std::move(params), result, {}, true};
+        Function fn;
+        fn.name = name.text;
+        fn.span = {start.span.start, end.span.end};
+        fn.params = std::move(params);
+        fn.result = result;
+        fn.external = true;
+        return fn;
     }
     Function export_function() {
         Token start = expect("export");
@@ -390,6 +404,30 @@ private:
         Function fn = function();
         fn.span.start = start.span.start;
         fn.exported_c = true;
+        return fn;
+    }
+    Function test_decl() {
+        Token start = expect("test");
+        Token name = current();
+        if (name.kind != TokenKind::Text || name.decoded.empty())
+            throw Diagnostic(name.span, "test declaration requires a nonempty quoted name");
+        ++cursor;
+        if (take("!")) {
+            expect("{");
+            while (!at("}") && !at("<end>")) {
+                identifier();
+                if (!take(",")) break;
+            }
+            expect("}");
+        }
+        auto [statements, end] = block();
+        Function fn;
+        fn.name = "$test$" + name.decoded;
+        fn.test_name = name.decoded;
+        fn.span = {start.span.start, end.span.end};
+        fn.result = Type::Unit;
+        fn.statements = std::move(statements);
+        fn.is_test = true;
         return fn;
     }
     std::pair<std::vector<Statement>, Token> block() {
@@ -874,6 +912,7 @@ public:
     Checker(Program& input, SemanticModel& model) : program(input), semantic(model) {
         std::set<std::string> names;
         for (auto& fn : program.functions) {
+            if (fn.is_test) continue;
             if (!names.insert(fn.name).second)
                 throw Diagnostic(fn.span, "duplicate function '" + fn.name + "'");
             auto symbol = semantic.function_symbol(fn.name);
@@ -882,7 +921,7 @@ public:
                 throw Diagnostic(fn.span, "duplicate function '" + fn.name + "'");
         }
     }
-    void check(bool library = false, bool c_lib = false) {
+    void check(bool library = false, bool c_lib = false, bool test_mode = false) {
         for (auto& record : program.records) {
             if (l001::scalar_from_name(record.name) || record_declarations.contains(record.name) ||
                 semantic.enum_layout(record.name) || semantic.function_symbol(record.name))
@@ -989,7 +1028,7 @@ public:
         for (auto& constant : program.constants) evaluate_constant(constant.name);
         auto main_symbol = semantic.function_symbol("main");
         auto main = main_symbol ? functions.find(*main_symbol) : functions.end();
-        if (main == functions.end() && !library && !c_lib)
+        if (main == functions.end() && !library && !c_lib && !test_mode)
             throw Diagnostic({0, 0}, "missing fn main() -> I32");
         if (main != functions.end() && (main->second->external || main->second->exported_c ||
                                        !main->second->params.empty() ||
@@ -1063,7 +1102,19 @@ public:
             }
             current_result = fn.result;
             Environment locals;
-            SymbolId owner = *semantic.function_symbol(fn.name);
+            SymbolId owner{};
+            if (fn.is_test) {
+                for (const auto& decl : semantic.declarations()) {
+                    const auto& hnode = semantic.node(decl.node);
+                    if (hnode.kind == l001::HirKind::Test && hnode.name == fn.test_name) {
+                        owner = decl.symbol;
+                        break;
+                    }
+                }
+                if (!owner.value) throw Diagnostic(fn.span, "internal test resolution error");
+            } else {
+                owner = *semantic.function_symbol(fn.name);
+            }
             for (const auto& param : fn.params) {
                 if (constant_declarations.contains(param.name))
                     throw Diagnostic(param.span, "shadowing or duplicate local '" + param.name + "'");
@@ -1072,7 +1123,7 @@ public:
                 if (!locals.emplace(param.name, LocalInfo{param.type, param.type.mutable_borrow, *symbol}).second)
                     throw Diagnostic(param.span, "duplicate parameter '" + param.name + "'");
             }
-            if (check_statements(fn.statements, locals, owner, fn.result, 0) & Falls)
+            if ((check_statements(fn.statements, locals, owner, fn.result, 0) & Falls) && !fn.is_test)
                 throw Diagnostic(fn.span, "missing return in function '" + fn.name + "'");
             MoveState move_state;
             for (const auto& param : fn.params)
@@ -1966,6 +2017,7 @@ private:
         }
         if (expr.kind == Expr::Kind::Call) {
             if (expr.value == "std.discard_result") return Type::Unit;
+            if (expr.value == "std.assert") return Type::Unit;
             if (expr.value == "std.array.len" || expr.value == "std.array.capacity") return Type::USize;
             if (expr.value == "std.array.push" || expr.value == "std.array.reserve" ||
                 expr.value == "std.array.sort" || expr.value == "std.array.extend") return Type::Unit;
@@ -2422,6 +2474,20 @@ private:
                 require_expected(Type::Unit, expected, expr.span);
                 semantic.annotate_text_literal(expr.args[1]->span, expr.args[1]->value);
                 semantic.annotate_intrinsic(expr.span, "result_discard", hir_type(Type::Unit));
+                expr.type = Type::Unit;
+                return Type::Unit;
+            }
+            if (expr.value == "std.assert") {
+                if (expr.args.size() != 2)
+                    throw Diagnostic(expr.span, "std.assert requires condition (Bool) and message (&Text)");
+                Type cond = expression(*expr.args[0], Type::Bool, locals, owner);
+                if (cond != Type::Bool)
+                    throw Diagnostic(expr.args[0]->span, "std.assert condition must be Bool");
+                Type msg = expression(*expr.args[1], borrow_type(Type("Text", false, true), false), locals, owner);
+                if (!msg.borrowed || msg.mutable_borrow || !msg.is_text())
+                    throw Diagnostic(expr.args[1]->span, "std.assert message must be &Text");
+                require_expected(Type::Unit, expected, expr.span);
+                semantic.annotate_intrinsic(expr.span, "test_assert", hir_type(Type::Unit));
                 expr.type = Type::Unit;
                 return Type::Unit;
             }
@@ -3218,10 +3284,10 @@ void preflight_checked_syntax(const l001::Cst& cst, const SemanticModel& semanti
 
 } // namespace
 
-void check_program(const Cst& cst, SemanticModel& semantic, bool library, bool c_lib) {
-    preflight_checked_syntax(cst, semantic, library || c_lib);
+void check_program(const Cst& cst, SemanticModel& semantic, bool library, bool c_lib, bool test_mode) {
+    preflight_checked_syntax(cst, semantic, library || c_lib || test_mode);
     Program program = M0Parser(cst.lexed.tokens, semantic).parse();
-    Checker(program, semantic).check(library, c_lib);
+    Checker(program, semantic).check(library, c_lib, test_mode);
 }
 
 } // namespace l001

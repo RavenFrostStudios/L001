@@ -124,11 +124,12 @@ void test_punctuation_and_keywords() {
         expect(lexed.tokens[i].kind == TokenKind::Punctuation && lexed.tokens[i].text == expected[i],
                "punctuation spelling is wrong: " + expected[i]);
 
-    SourceSnapshot words("fn thing requires ensures invariant old result test property comptime verify");
+    SourceSnapshot words("fn test thing requires ensures invariant old result property comptime verify");
     auto classified = l001::lex(words);
     expect(classified.tokens[0].kind == TokenKind::Keyword, "fn is not a keyword");
-    expect(classified.tokens[1].kind == TokenKind::Identifier, "ordinary identifier is reserved");
-    for (size_t i = 2; i + 1 < classified.tokens.size(); ++i)
+    expect(classified.tokens[1].kind == TokenKind::Keyword, "test is not a keyword");
+    expect(classified.tokens[2].kind == TokenKind::Identifier, "ordinary identifier is reserved");
+    for (size_t i = 3; i + 1 < classified.tokens.size(); ++i)
         expect(classified.tokens[i].kind == TokenKind::FutureKeyword,
                "future word was not reserved: " + classified.tokens[i].text);
 }
