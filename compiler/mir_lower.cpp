@@ -1128,10 +1128,11 @@ private:
                 release_in_flight(held);
                 return result;
             }
-            if (node.name.starts_with("fs_")) {
+            if (node.name.starts_with("fs_") || node.name.starts_with("io_")) {
                 size_t held = in_flight_.size();
                 MirOperation op;
-                op.kind = MirOpKind::Fs;
+                bool is_io = node.name.starts_with("io_");
+                op.kind = is_io ? MirOpKind::IoMock : MirOpKind::Fs;
                 op.type = checked_type(node);
                 op.origin = node.origin;
                 op.arithmetic_op = node.name.substr(3);

@@ -752,6 +752,41 @@ void verify_mir(const MirProgram& program) {
                         invalid("L001-MIR-007", "math operation type mismatch", op.origin);
                     break;
                 }
+                case MirOpKind::IoMock: {
+                    const auto& iop = op.arithmetic_op;
+                    TypeId ref_io = SemanticModel::intern_type("&IoMock");
+                    TypeId mut_io = SemanticModel::intern_type("&mut IoMock");
+                    TypeId ref_text = SemanticModel::intern_type("&Text");
+                    TypeId ref_arr_text = SemanticModel::intern_type("&Array<Text>");
+                    TypeId opt_text = SemanticModel::intern_type("Option<Text>");
+                    bool ok = false;
+                    if (iop == "mock_begin") {
+                        ok = op.inputs.empty() && op.type == io_mock_type();
+                    } else if (iop == "mock_set_file" || iop == "mock_set_env") {
+                        ok = op.inputs.size() == 3 && op.type == scalar_id(ScalarType::Unit) &&
+                             available.at(op.inputs[0]) == mut_io &&
+                             available.at(op.inputs[1]) == ref_text &&
+                             available.at(op.inputs[2]) == ref_text;
+                    } else if (iop == "mock_set_cwd") {
+                        ok = op.inputs.size() == 2 && op.type == scalar_id(ScalarType::Unit) &&
+                             available.at(op.inputs[0]) == mut_io &&
+                             available.at(op.inputs[1]) == ref_text;
+                    } else if (iop == "mock_set_args") {
+                        ok = op.inputs.size() == 2 && op.type == scalar_id(ScalarType::Unit) &&
+                             available.at(op.inputs[0]) == mut_io &&
+                             available.at(op.inputs[1]) == ref_arr_text;
+                    } else if (iop == "mock_stdout" || iop == "mock_stderr") {
+                        ok = op.inputs.size() == 1 && op.type == text_type() &&
+                             available.at(op.inputs[0]) == ref_io;
+                    } else if (iop == "mock_get_file") {
+                        ok = op.inputs.size() == 2 && op.type == opt_text &&
+                             enum_layouts.contains(opt_text) &&
+                             available.at(op.inputs[0]) == ref_io &&
+                             available.at(op.inputs[1]) == ref_text;
+                    }
+                    if (!ok) invalid("L001-MIR-007", "invalid io mock operation", op.origin);
+                    break;
+                }
                 case MirOpKind::Fs: {
                     bool read_bytes = op.arithmetic_op == "read_bytes";
                     bool read_text = op.arithmetic_op == "read_text";

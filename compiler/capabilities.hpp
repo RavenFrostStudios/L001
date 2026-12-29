@@ -44,6 +44,7 @@ inline std::string build_capabilities_json(JsonQuoteFn&& json_string) {
         "std_text_byte_extraction_and_utf8_slicing", "std_text_search_trim_and_split",
         "std_console_stdout_stderr_newline", "std_process_argv_option_text", "std_env_and_path",
         "std_fs_byte_text_result_io", "std_fs_dir_and_metadata", "owned_native_file_handles_and_streaming_fs",
+        "swappable_io_mock_capabilities",
         "in_repo_cpu_tensor_and_reverse_mode_autodiff", "tensor_backend_vtable_and_simd_blas_dispatch",
         "tensor_transformer_primitives_and_adamw", "tensor_shape_partition_and_multihead_ops",
         "tensor_grad_norm_and_clipping",

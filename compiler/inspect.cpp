@@ -448,7 +448,8 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     name == "std.map.insert" || name == "std.map.remove" || name == "std.map.clear" ||
                     name == "std.tensor.backward" || name == "std.tensor.zero_grad" ||
                     name == "std.tensor.sgd_step" || name == "std.tensor.adamw_step" ||
-                    name == "std.tensor.clip_grad_norm")
+                    name == "std.tensor.clip_grad_norm" ||
+                    name.starts_with("std.io.mock_set_"))
                     add(intent, "mutation", name, node.origin);
                 if (name == "std.text.concat" || name == "std.text.from_utf8" ||
                     name == "std.text.to_bytes" || name == "std.text.slice_utf8" ||
@@ -461,7 +462,7 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                     name == "std.fs.read_bytes" ||
                     name == "std.fs.read_text" || name == "std.fs.open_read" ||
                     name == "std.fs.open_write" || name == "std.fs.read_chunk" ||
-                    name == "std.fs.list_dir" ||
+                    name == "std.fs.list_dir" || name.starts_with("std.io.") ||
                     (name.starts_with("std.tensor.") && name != "std.tensor.rows" &&
                      name != "std.tensor.cols" && name != "std.tensor.is_f64" &&
                      name != "std.tensor.zero_grad" && name != "std.tensor.sgd_step" &&
@@ -565,6 +566,11 @@ std::string cost_result(const InspectionRequest& request, const MetadataSummary&
                         op.arithmetic_op == "list_dir")
                         add(lowered, "allocation", "fs_" + op.arithmetic_op, op.origin);
                     break;
+                case MirOpKind::IoMock:
+                    if (op.arithmetic_op.starts_with("mock_set_"))
+                        add(lowered, "mutation", "io_" + op.arithmetic_op, op.origin);
+                    add(lowered, "allocation", "io_" + op.arithmetic_op, op.origin);
+                    break;
                 case MirOpKind::Tensor:
                     if (op.arithmetic_op == "backward" || op.arithmetic_op == "zero_grad" ||
                         op.arithmetic_op == "sgd_step" || op.arithmetic_op == "adamw_step" ||
@@ -644,6 +650,7 @@ std::string_view op_name(MirOpKind kind) {
     case MirOpKind::Env: return "env";
     case MirOpKind::Path: return "path";
     case MirOpKind::Fs: return "fs";
+    case MirOpKind::IoMock: return "io_mock";
     case MirOpKind::Tensor: return "tensor";
     case MirOpKind::Json: return "json";
     case MirOpKind::Math: return "math";

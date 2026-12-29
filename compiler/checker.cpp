@@ -2067,8 +2067,14 @@ private:
             if (expr.value == "std.process.arg_count") return Type::USize;
             if (expr.value == "std.process.arg" || expr.value == "std.env.get" ||
                 expr.value == "std.path.file_name" || expr.value == "std.path.parent" ||
-                expr.value == "std.path.extension")
+                expr.value == "std.path.extension" || expr.value == "std.io.mock_get_file")
                 return Type("Option<Text>", true);
+            if (expr.value == "std.io.mock_begin") return Type("IoMock", false, false, true);
+            if (expr.value == "std.io.mock_set_file" || expr.value == "std.io.mock_set_env" ||
+                expr.value == "std.io.mock_set_cwd" || expr.value == "std.io.mock_set_args")
+                return Type::Unit;
+            if (expr.value == "std.io.mock_stdout" || expr.value == "std.io.mock_stderr")
+                return Type("Text", false, true);
             if (expr.value == "std.env.current_dir") return Type("Result<Text,IoError>", true);
             if (expr.value == "std.path.join") return Type("Text", false, true);
             if (expr.value == "std.path.is_absolute") return Type::Bool;
@@ -2744,6 +2750,58 @@ private:
                               is_abs ? Type(Type::Bool) : Type("Option<Text>", true);
                 require_expected(result, expected, expr.span);
                 semantic.annotate_intrinsic(expr.span, "path_" + operation, hir_type(result));
+                expr.type = result;
+                return result;
+            }
+            constexpr std::string_view io_prefix = "std.io.";
+            if (expr.value.starts_with(io_prefix)) {
+                std::string operation = expr.value.substr(io_prefix.size());
+                Type io_mock_t("IoMock", false, false, true);
+                Type ref_text = borrow_type(Type("Text", false, true), false);
+                Type result = Type::Unit;
+                if (operation == "mock_begin") {
+                    if (!expr.args.empty())
+                        throw Diagnostic(expr.span, "io intrinsic argument count mismatch");
+                    result = io_mock_t;
+                } else if (operation == "mock_set_file" || operation == "mock_set_env") {
+                    if (expr.args.size() != 3U)
+                        throw Diagnostic(expr.span, "io intrinsic argument count mismatch");
+                    expression(*expr.args[0], borrow_type(io_mock_t, true), locals, owner);
+                    expression(*expr.args[1], ref_text, locals, owner);
+                    expression(*expr.args[2], ref_text, locals, owner);
+                    result = Type::Unit;
+                } else if (operation == "mock_set_cwd") {
+                    if (expr.args.size() != 2U)
+                        throw Diagnostic(expr.span, "io intrinsic argument count mismatch");
+                    expression(*expr.args[0], borrow_type(io_mock_t, true), locals, owner);
+                    expression(*expr.args[1], ref_text, locals, owner);
+                    result = Type::Unit;
+                } else if (operation == "mock_set_args") {
+                    if (expr.args.size() != 2U)
+                        throw Diagnostic(expr.span, "io intrinsic argument count mismatch");
+                    Type text_t("Text", false, true);
+                    semantic.register_array("Text", hir_type(text_t),
+                        {semantic.file_id(), expr.span, 0, semantic.document_hash(), std::nullopt, {}});
+                    expression(*expr.args[0], borrow_type(io_mock_t, true), locals, owner);
+                    expression(*expr.args[1], borrow_type(array_of(text_t), false), locals, owner);
+                    result = Type::Unit;
+                } else if (operation == "mock_stdout" || operation == "mock_stderr") {
+                    if (expr.args.size() != 1U)
+                        throw Diagnostic(expr.span, "io intrinsic argument count mismatch");
+                    expression(*expr.args[0], borrow_type(io_mock_t, false), locals, owner);
+                    result = Type("Text", false, true);
+                } else if (operation == "mock_get_file") {
+                    if (expr.args.size() != 2U)
+                        throw Diagnostic(expr.span, "io intrinsic argument count mismatch");
+                    expression(*expr.args[0], borrow_type(io_mock_t, false), locals, owner);
+                    expression(*expr.args[1], ref_text, locals, owner);
+                    semantic.mark_enum_owned("Option<Text>");
+                    result = Type("Option<Text>", true);
+                } else {
+                    throw Diagnostic(expr.span, "unknown io intrinsic '" + expr.value + "'");
+                }
+                require_expected(result, expected, expr.span);
+                semantic.annotate_intrinsic(expr.span, "io_" + operation, hir_type(result));
                 expr.type = result;
                 return result;
             }

@@ -31,7 +31,7 @@ fast verification.
    `E`, or `Option<T>?` in `Option`-returning functions), consume with `match` / `match move`, or call
    `std.discard_result(res, "reason")`.
 8. **Effects are explicit and transitive:** functions calling `std.console.*`,
-   `std.process.*`, or `std.fs.*` must declare `!{io}`; calling `extern "C"`
+   `std.process.*`, `std.env.*`, `std.fs.*`, or `std.io.*` must declare `!{io}`; calling `extern "C"`
    requires `!{ffi}`; combine as `!{io, ffi}`.
 9. **No local shadowing:** an inner variable or match binding cannot reuse a name
    already visible in the enclosing function scope.
@@ -117,7 +117,8 @@ fn demo(path: &Text) -> Result<I32, IoError> !{io} {
   `zero_grad`, `sgd_step`, `rows`, `cols`, `is_f64`, `to_f64/to_f32`,
   `grad_f64/grad_f32`, `item_f64/item_f32`, `argmax_row`.
 - **`extern "C"` (`!{ffi}`):** accepts scalars, `Unit` return, nonempty plain
-  scalar records, and scoped `&Array<S>` / `&mut Array<S>` views.
+  scalar records, and scoped `&Array<S>` / `&mut Array<S>` views
+  (`l001_slice_const_<s>` / `l001_slice_mut_<s>` `{ data, length }` without capacity).
 - **`export "C" fn` (`--c-lib shared|static`, `emit --kind c-lib|c-header`):**
   exports reentrant C ABI functions with a generated `<out>.h` header (no `main`
   required); accepts scalars, `Unit` return, plain scalar records, and read-only
@@ -126,7 +127,10 @@ fn demo(path: &Text) -> Result<I32, IoError> !{io} {
   run isolated unit tests on single files or manifest projects with `--filter`,
   `--json`, and `--incremental` (skips tests in modules whose transitive source
   dependencies have not changed).
-  (`l001_slice_const_<s>` / `l001_slice_mut_<s>` `{ data, length }` without capacity).
+- **`std.io` (`!{io}`, `IoMock` RAII handle):** `mock_begin() -> IoMock`,
+  `mock_set_{file,env,cwd,args}`, `mock_{stdout,stderr,get_file}` swap active
+  `std.console.*`, `std.fs.*`, `std.env.*`, and `std.process.*` to an isolated
+  in-memory sandbox that nests and restores host I/O deterministically on drop.
 
 ## Recommended Agent Workflow
 

@@ -20,7 +20,7 @@ struct BlockId { uint32_t value = 0; auto operator<=>(const BlockId&) const = de
 struct ValueId { uint32_t value = 0; auto operator<=>(const ValueId&) const = default; };
 
 enum class MirOpKind { Constant, ParameterLoad, Copy, Move, Own, Drop, DropValue, Borrow, Deref, StoreRef, FieldBorrow, IndexBorrow,
-                       Check, Assert, Unary, Binary, Compare, Call, Wrap, Convert, Text, Console, Process, Env, Path, Fs, Tensor, Json, Math,
+                       Check, Assert, Unary, Binary, Compare, Call, Wrap, Convert, Text, Console, Process, Env, Path, Fs, IoMock, Tensor, Json, Math,
                        NumParse, NumConvert, NumFormat,
                        ArrayConstruct, ArrayGet, ArraySet, ArrayCall, MapCall,
                        RecordConstruct, RecordField, EnumConstruct, EnumTag, EnumPayload };

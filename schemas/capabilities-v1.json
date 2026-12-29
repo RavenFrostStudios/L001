@@ -96,6 +96,7 @@
     "std_fs_byte_text_result_io",
     "std_fs_dir_and_metadata",
     "owned_native_file_handles_and_streaming_fs",
+    "swappable_io_mock_capabilities",
     "in_repo_cpu_tensor_and_reverse_mode_autodiff",
     "tensor_backend_vtable_and_simd_blas_dispatch",
     "tensor_transformer_primitives_and_adamw",

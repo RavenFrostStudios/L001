@@ -4,6 +4,7 @@
 #include "mir_internal.hpp"
 #include "tensor_runtime.hpp"
 #include "json_runtime.hpp"
+#include "io_mock_runtime.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -362,26 +363,82 @@ static l001_text l001_text_trim(const l001_text *source, int line) {
     if (len) memcpy(res.owner->bytes, source->data + start, len);
     return res;
 }
-extern int l001_process_argc;
+typedef struct { unsigned char *data; size_t length; size_t capacity; } l001_fs_buffer;
+)C";
+    bool uses_io_mock = false;
+    TypeId ref_io_mock = SemanticModel::intern_type("&IoMock");
+    TypeId mut_io_mock = SemanticModel::intern_type("&mut IoMock");
+    auto is_io_mock_or_ref = [&](TypeId t) {
+        return t == io_mock_type() || t == ref_io_mock || t == mut_io_mock;
+    };
+    for (const auto& record : program.records)
+        for (const auto& f : record.fields) if (is_io_mock_or_ref(f.type)) uses_io_mock = true;
+    for (const auto& en : program.enums)
+        for (const auto& v : en.variants)
+            for (TypeId p : v.payload) if (is_io_mock_or_ref(p)) uses_io_mock = true;
+    for (const auto& arr : program.arrays)
+        if (is_io_mock_or_ref(arr.element)) uses_io_mock = true;
+    for (const auto& m : program.maps)
+        if (is_io_mock_or_ref(m.value)) uses_io_mock = true;
+    for (const auto& fn : program.functions) {
+        if (is_io_mock_or_ref(fn.result_type)) uses_io_mock = true;
+        for (const auto& p : fn.parameters) if (is_io_mock_or_ref(p.type)) uses_io_mock = true;
+        for (const auto& o : fn.owners) if (is_io_mock_or_ref(o.type)) uses_io_mock = true;
+        for (const auto& blk : fn.blocks)
+            for (const auto& op : blk.operations)
+                if (op.kind == MirOpKind::IoMock || is_io_mock_or_ref(op.type)) uses_io_mock = true;
+    }
+    if (uses_io_mock)
+        for (const char* part : kL001IoMockRuntimeC17Parts) out << part;
+    out << R"C(extern int l001_process_argc;
 extern char **l001_process_argv;
 static L001_NORETURN void l001_console_write_failure(int line) {
     fprintf(stderr, "L001 console write failure at source line %d\n", line);
     exit(102);
 }
 static void l001_console_print_i64(FILE *stream, int64_t value, int line) {
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) {
+        char buf[32];
+        int n = snprintf(buf, sizeof(buf), "%" PRId64 "\n", value);
+        if (n < 0 || !l001_io_mock_append_console(l001_active_io_mock, stream == stderr,
+                                                  (const unsigned char *)buf, (size_t)n))
+            l001_console_write_failure(line);
+        return;
+    }
+#endif
     if (fprintf(stream, "%" PRId64 "\n", value) < 0 || fflush(stream) == EOF)
         l001_console_write_failure(line);
 }
 static void l001_console_print_usize(FILE *stream, size_t value, int line) {
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) {
+        char buf[32];
+        int n = snprintf(buf, sizeof(buf), "%zu\n", value);
+        if (n < 0 || !l001_io_mock_append_console(l001_active_io_mock, stream == stderr,
+                                                  (const unsigned char *)buf, (size_t)n))
+            l001_console_write_failure(line);
+        return;
+    }
+#endif
     if (fprintf(stream, "%zu\n", value) < 0 || fflush(stream) == EOF)
         l001_console_write_failure(line);
 }
 static void l001_console_print_text(FILE *stream, const l001_text *value, int line) {
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) {
+        unsigned char nl = '\n';
+        if ((value->length && !l001_io_mock_append_console(l001_active_io_mock, stream == stderr,
+                                                           value->data, value->length)) ||
+            !l001_io_mock_append_console(l001_active_io_mock, stream == stderr, &nl, 1))
+            l001_console_write_failure(line);
+        return;
+    }
+#endif
     if ((value->length && fwrite(value->data, 1, value->length, stream) != value->length) ||
         fputc('\n', stream) == EOF || fflush(stream) == EOF)
         l001_console_write_failure(line);
 }
-typedef struct { unsigned char *data; size_t length; size_t capacity; } l001_fs_buffer;
 static int l001_fs_path(const l001_text *path, char **output) {
     if (path->length && memchr(path->data, 0, path->length)) return EINVAL;
     if (path->length == SIZE_MAX) return ENAMETOOLONG;
@@ -393,6 +450,9 @@ static int l001_fs_path(const l001_text *path, char **output) {
     return 0;
 }
 static int l001_fs_read(const l001_text *path, l001_fs_buffer *output) {
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) return l001_io_mock_fs_read(l001_active_io_mock, path, output);
+#endif
     char *name = NULL;
     int error = l001_fs_path(path, &name);
     if (error) return error;
@@ -434,6 +494,9 @@ static int l001_fs_read(const l001_text *path, l001_fs_buffer *output) {
     return error;
 }
 static int l001_fs_write(const l001_text *path, const unsigned char *bytes, size_t length) {
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) return l001_io_mock_fs_write(l001_active_io_mock, path, bytes, length);
+#endif
     char *name = NULL;
     int error = l001_fs_path(path, &name);
     if (error) return error;
@@ -483,6 +546,9 @@ typedef struct { double *data; size_t length; } l001_slice_mut_f64;
 #endif
 static int l001_file_open(const l001_text *path, int writable, l001_file *output) {
     *output = (l001_file){NULL, 1, 0};
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) return ENOSYS;
+#endif
     char *name = NULL;
     int error = l001_fs_path(path, &name);
     if (error) return error;
@@ -699,6 +765,9 @@ static void *l001_array_grow(void *data, size_t length, size_t *capacity,
 #endif
 static int l001_env_var(const l001_text *name, l001_text *out, int line) {
     *out = (l001_text){NULL, 0, NULL};
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) return l001_io_mock_env_get(l001_active_io_mock, name, out, line);
+#endif
     if (!name || name->length == 0) return 0;
     if (memchr(name->data, 0, name->length) || memchr(name->data, '=', name->length)) return 0;
     if (name->length == SIZE_MAX) l001_text_resource_trap(line, "allocation overflow");
@@ -714,6 +783,9 @@ static int l001_env_var(const l001_text *name, l001_text *out, int line) {
 }
 static int l001_env_current_dir(l001_text *out) {
     *out = (l001_text){NULL, 0, NULL};
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) return l001_io_mock_cwd_get(l001_active_io_mock, out);
+#endif
     size_t cap = 256;
     for (;;) {
         char *buf = (char *)malloc(cap);
@@ -765,6 +837,9 @@ static int l001_fs_stat_kind(const char *name) {
 static int l001_host_mkdir(const char *name) { return mkdir(name, 0777); }
 #endif
 static uint8_t l001_fs_exists(const l001_text *path) {
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) return l001_io_mock_fs_exists(l001_active_io_mock, path);
+#endif
     if (!path || path->length == 0) return 0;
     char *name = NULL;
     if (l001_fs_path(path, &name) != 0) return 0;
@@ -773,6 +848,9 @@ static uint8_t l001_fs_exists(const l001_text *path) {
     return kind != 0 ? 1 : 0;
 }
 static uint8_t l001_fs_is_file(const l001_text *path) {
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) return l001_io_mock_fs_is_file(l001_active_io_mock, path);
+#endif
     if (!path || path->length == 0) return 0;
     char *name = NULL;
     if (l001_fs_path(path, &name) != 0) return 0;
@@ -781,6 +859,9 @@ static uint8_t l001_fs_is_file(const l001_text *path) {
     return kind == 1 ? 1 : 0;
 }
 static uint8_t l001_fs_is_dir(const l001_text *path) {
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) return l001_io_mock_fs_is_dir(l001_active_io_mock, path);
+#endif
     if (!path || path->length == 0) return 0;
     char *name = NULL;
     if (l001_fs_path(path, &name) != 0) return 0;
@@ -789,6 +870,9 @@ static uint8_t l001_fs_is_dir(const l001_text *path) {
     return kind == 2 ? 1 : 0;
 }
 static int l001_fs_mkdir_all(const l001_text *path) {
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) return l001_io_mock_fs_mkdir_all(l001_active_io_mock, path);
+#endif
     if (!path || path->length == 0) return ENOENT;
     char *name = NULL;
     int err = l001_fs_path(path, &name);
@@ -866,6 +950,9 @@ static int l001_fs_list_dir(const l001_text *path, l001_text **out_items, size_t
     *out_items = NULL;
     *out_len = 0;
     *out_cap = 0;
+#ifdef L001_HAS_IO_MOCK
+    if (l001_active_io_mock) return l001_io_mock_fs_list_dir(l001_active_io_mock, path, out_items, out_len, out_cap);
+#endif
     if (!path || path->length == 0) return ENOENT;
     char *name = NULL;
     int err = l001_fs_path(path, &name);
@@ -1177,6 +1264,12 @@ static uint64_t l001_hash_u64(uint64_t x) {
                "    l001_json_release_node(value.node);\n"
                "}\n";
         emitted_drops.insert(json_type());
+    }
+    if (uses_io_mock) {
+        out << "static void " << drop_name(io_mock_type()) << "(l001_io_mock value) {\n"
+               "    l001_io_mock_release(value.state);\n"
+               "}\n";
+        emitted_drops.insert(io_mock_type());
     }
     std::function<void(TypeId)> emit_drop = [&](TypeId type) {
         if (emitted_drops.contains(type)) return;
@@ -2098,10 +2191,23 @@ static uint64_t l001_hash_u64(uint64_t x) {
                         << "    " << result << " = 0;\n";
                 } else if (op.kind == MirOpKind::Process) {
                     if (op.arithmetic_op == "arg_count") {
-                        out << "    " << result << " = (size_t)l001_process_argc;\n";
+                        out << "#ifdef L001_HAS_IO_MOCK\n"
+                            << "    if (l001_active_io_mock) { " << result << " = l001_active_io_mock->args_len; } else\n"
+                            << "#endif\n"
+                            << "    { " << result << " = (size_t)l001_process_argc; }\n";
                     } else {
                         std::string index = value_name(op.inputs[0]);
                         out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
+                            << "#ifdef L001_HAS_IO_MOCK\n"
+                            << "    if (l001_active_io_mock) {\n"
+                            << "        if (" << index << " < l001_active_io_mock->args_len) {\n"
+                            << "            " << result << ".l001_tag = 0U;\n"
+                            << "            " << result << ".l001_payload.l001_variant_Some.l001_slot_0 = "
+                            << "l001_text_from_utf8(l001_active_io_mock->args[" << index << "].data, "
+                            << "l001_active_io_mock->args[" << index << "].len, " << line << ");\n"
+                            << "        } else { " << result << ".l001_tag = 1U; }\n"
+                            << "    } else\n"
+                            << "#endif\n"
                             << "    if (" << index << " < (size_t)l001_process_argc) {\n"
                             << "        const char *l001_arg = l001_process_argv[" << index << "];\n"
                             << "        " << result << ".l001_tag = 0U;\n"
@@ -2155,6 +2261,42 @@ static uint64_t l001_hash_u64(uint64_t x) {
                     } else {
                         std::string fn = mop == "ln" ? "log" : mop == "abs" ? "fabs" : mop;
                         out << "    " << result << " = " << fn << "(" << value_name(op.inputs[0]) << ");\n";
+                    }
+                } else if (op.kind == MirOpKind::IoMock) {
+                    const auto& iop = op.arithmetic_op;
+                    if (iop == "mock_begin") {
+                        out << "    " << result << " = l001_io_mock_begin(" << line << ");\n";
+                    } else if (iop == "mock_set_file") {
+                        out << "    l001_io_mock_set_file(" << value_name(op.inputs[0]) << ", "
+                            << value_name(op.inputs[1]) << ", " << value_name(op.inputs[2])
+                            << ", " << line << ");\n    " << result << " = 0;\n";
+                    } else if (iop == "mock_set_env") {
+                        out << "    l001_io_mock_set_env(" << value_name(op.inputs[0]) << ", "
+                            << value_name(op.inputs[1]) << ", " << value_name(op.inputs[2])
+                            << ", " << line << ");\n    " << result << " = 0;\n";
+                    } else if (iop == "mock_set_cwd") {
+                        out << "    l001_io_mock_set_cwd(" << value_name(op.inputs[0]) << ", "
+                            << value_name(op.inputs[1]) << ", " << line << ");\n    " << result << " = 0;\n";
+                    } else if (iop == "mock_set_args") {
+                        std::string arr = value_name(op.inputs[1]);
+                        out << "    l001_io_mock_set_args(" << value_name(op.inputs[0]) << ", "
+                            << arr << "->data, " << arr << "->length, " << line << ");\n    "
+                            << result << " = 0;\n";
+                    } else if (iop == "mock_stdout") {
+                        out << "    " << result << " = l001_io_mock_stdout(" << value_name(op.inputs[0])
+                            << ", " << line << ");\n";
+                    } else if (iop == "mock_stderr") {
+                        out << "    " << result << " = l001_io_mock_stderr(" << value_name(op.inputs[0])
+                            << ", " << line << ");\n";
+                    } else if (iop == "mock_get_file") {
+                        out << "    " << result << " = (" << c_type(op.type, program) << "){0};\n"
+                            << "    { l001_text l001_mf = {NULL, 0, NULL};\n"
+                            << "      if (l001_io_mock_get_file(" << value_name(op.inputs[0]) << ", "
+                            << value_name(op.inputs[1]) << ", &l001_mf, " << line << ")) {\n"
+                            << "          " << result << ".l001_tag = 0U;\n"
+                            << "          " << result << ".l001_payload.l001_variant_Some.l001_slot_0 = l001_mf;\n"
+                            << "      } else { " << result << ".l001_tag = 1U; }\n"
+                            << "    }\n";
                     }
                 } else if (op.kind == MirOpKind::Fs) {
                     if (op.arithmetic_op == "exists" || op.arithmetic_op == "is_file" ||
@@ -2911,10 +3053,12 @@ static uint64_t l001_hash_u64(uint64_t x) {
     hdr << "\n#ifdef __cplusplus\n}\n#endif\n\n#endif\n";
     sections.c_header = hdr.str();
 
+    std::string io_mock_global = uses_io_mock ? "l001_io_mock_state *l001_active_io_mock = NULL;\n" : "";
     if (entry_mode == CEntryMode::TestRunner) {
         std::ostringstream runner;
         runner << "int l001_process_argc = 0;\n"
                << "char **l001_process_argv = NULL;\n"
+               << io_mock_global
                << wrappers.str()
                << "int main(int argc, char **argv) {\n"
                << "#ifdef _WIN32\n"
@@ -2938,10 +3082,10 @@ static uint64_t l001_hash_u64(uint64_t x) {
         sections.entry_adapter = runner.str();
     } else if (entry_mode == CEntryMode::Library) {
         sections.entry_adapter = "int l001_process_argc = 0;\n"
-            "char **l001_process_argv = NULL;\n" + wrappers.str();
+            "char **l001_process_argv = NULL;\n" + io_mock_global + wrappers.str();
     } else {
         sections.entry_adapter = "int l001_process_argc = 0;\n"
-            "char **l001_process_argv = NULL;\n" + wrappers.str() +
+            "char **l001_process_argv = NULL;\n" + io_mock_global + wrappers.str() +
             "int main(int argc, char **argv) {\n"
             "#ifdef _WIN32\n"
             "    if (_setmode(_fileno(stdout), _O_BINARY) == -1 ||\n"

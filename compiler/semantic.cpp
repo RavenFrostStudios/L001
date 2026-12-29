@@ -307,6 +307,11 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
     if (auto found = model.enums_.find("File"); found != model.enums_.end())
         throw Diagnostic(found->second.origin.span, "File is a reserved standard type");
 
+    if (auto found = model.records_.find("IoMock"); found != model.records_.end())
+        throw Diagnostic(found->second.origin.span, "IoMock is a reserved standard type");
+    if (auto found = model.enums_.find("IoMock"); found != model.enums_.end())
+        throw Diagnostic(found->second.origin.span, "IoMock is a reserved standard type");
+
     if (auto found = model.records_.find("Tensor"); found != model.records_.end())
         throw Diagnostic(found->second.origin.span, "Tensor is a reserved standard type");
     if (auto found = model.enums_.find("Tensor"); found != model.enums_.end())
@@ -417,9 +422,11 @@ SemanticModel SemanticModel::build(const SourceSnapshot& source, const Cst& synt
                 model.enums_.emplace(result_name, std::move(layout));
             }
         }
+        if (name == "std.io.mock_set_args")
+            model.register_array("Text", intern_type("Text"), model.nodes_.front().origin);
         if (name == "std.process.arg" || name == "std.env.get" ||
             name == "std.path.file_name" || name == "std.path.parent" ||
-            name == "std.path.extension") {
+            name == "std.path.extension" || name == "std.io.mock_get_file") {
             constexpr std::string_view option_name = "Option<Text>";
             HirEnumLayout layout;
             layout.symbol = {hash_parts({"l001-builtin-sum-v1", option_name})};
@@ -711,7 +718,8 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
                     if (auto found = functions.find(callee); found != functions.end() && found->second.external)
                         hir.ffi_trust_boundary = true;
                     if (callee.starts_with("std.console.") || callee.starts_with("std.fs.") ||
-                        callee.starts_with("std.process.") || callee.starts_with("std.env."))
+                        callee.starts_with("std.process.") || callee.starts_with("std.env.") ||
+                        callee.starts_with("std.io."))
                         function.required.insert("io");
                     if (callee.starts_with("std.num.format_") ||
                         callee == "std.text.from_utf8" || callee == "std.text.to_bytes" ||
@@ -722,9 +730,10 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
                         callee == "std.env.get" || callee == "std.env.current_dir" ||
                         callee == "std.path.join" || callee == "std.path.file_name" ||
                         callee == "std.path.parent" || callee == "std.path.extension" ||
-                        callee == "std.fs.list_dir")
+                        callee == "std.fs.list_dir" || callee.starts_with("std.io."))
                         summary.local_allocates = true;
-                    if (callee == "std.array.push" || callee == "std.array.reserve")
+                    if (callee == "std.array.push" || callee == "std.array.reserve" ||
+                        callee.starts_with("std.io.mock_set_"))
                         summary.local_mutates = true;
                     if (callee == "panic" || callee == "std.assert" || callee == "std.text.from_utf8" ||
                         callee == "std.text.to_bytes" || callee == "std.text.slice_utf8" ||
@@ -765,7 +774,8 @@ void SemanticModel::analyze_effects(const Cst& syntax) {
             std::set<std::string> needed;
             if (auto found = functions.find(callee); found != functions.end()) needed = found->second.required;
             if (callee.starts_with("std.console.") || callee.starts_with("std.fs.") ||
-                callee.starts_with("std.process.") || callee.starts_with("std.env."))
+                callee.starts_with("std.process.") || callee.starts_with("std.env.") ||
+                callee.starts_with("std.io."))
                 needed.insert("io");
             for (const auto& effect : needed)
                 if (!declared.contains(effect))

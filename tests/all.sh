@@ -53,6 +53,7 @@ required_suites=(
     tests/c_ffi.sh
     tests/c_lib_export.sh
     tests/native_test_runner.sh
+    tests/io_capabilities.sh
     tests/native_resources.sh
     tests/tensor_autodiff.sh
     tests/tensor_m07a.sh

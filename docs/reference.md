@@ -268,6 +268,23 @@ are not atomic and can leave partial files on failure. See
 [decision 0061](decisions/0061-native-resources-and-cpu-model-decisions.md), and
 [decision 0074](decisions/0074-std-fs-dir-and-metadata.md).
 
+Scoped hermetic I/O mocking uses the built-in move-only owned handle `IoMock`
+and `std.io.*` (all requiring `io`): `std.io.mock_begin()` returns `IoMock` and
+activates an isolated in-memory virtual environment (default `cwd = "/mock"`,
+empty virtual files/env/argv/console); `std.io.mock_set_file(&mut io, &path, &text)`,
+`std.io.mock_set_env(&mut io, &key, &val)`, `std.io.mock_set_cwd(&mut io, &dir)`,
+and `std.io.mock_set_args(&mut io, &args)` configure virtual state;
+`std.io.mock_stdout(&io)`, `std.io.mock_stderr(&io)`, and
+`std.io.mock_get_file(&io, &path)` (`Option<Text>`) inspect captured outputs
+and virtual files. While active, `std.console.*`, `std.fs.*` (with streaming
+`open_read`/`open_write` returning `ENOSYS`), `std.env.*`, and `std.process.*`
+operate hermetically on the active `IoMock` without touching the host OS.
+Nested `IoMock` scopes stack cleanly and restore the prior scope (or real host
+I/O) deterministically on drop, early return, or `?` propagation. Programs that
+do not use `IoMock` emit zero mock runtime code. See
+[io capabilities suite](../tests/io_capabilities.sh) and
+[decision 0078](decisions/0078-swappable-io-capabilities.md).
+
 `std.discard_result(value, "reason")` deliberately consumes an otherwise
 forbidden discarded Result; the reason must be a nonempty literal, and source
 should explain the decision at the call site. See

@@ -18,6 +18,7 @@ inline TypeId i64_type() { return scalar_id(ScalarType::I64); }
 inline TypeId bool_type() { return scalar_id(ScalarType::Bool); }
 inline TypeId text_type() { return SemanticModel::intern_type("Text"); }
 inline TypeId file_type() { return SemanticModel::intern_type("File"); }
+inline TypeId io_mock_type() { return SemanticModel::intern_type("IoMock"); }
 inline TypeId tensor_type() { return SemanticModel::intern_type("Tensor"); }
 inline TypeId json_type() { return SemanticModel::intern_type("Json"); }
 inline TypeId numeric_error_type() { return SemanticModel::intern_type("NumericError"); }

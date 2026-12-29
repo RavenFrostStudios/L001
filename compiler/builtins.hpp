@@ -19,10 +19,11 @@ struct BuiltinHandleSpec {
 };
 
 // Single source of truth for compiler-managed owned opaque handle types.
-inline constexpr std::array<BuiltinHandleSpec, 3> kBuiltinHandles = {{
-    {"File",   "l001_file",   16, 8, false},
-    {"Tensor", "l001_tensor",  8, 8, false},
-    {"Json",   "l001_json",    8, 8, true},
+inline constexpr std::array<BuiltinHandleSpec, 4> kBuiltinHandles = {{
+    {"File",   "l001_file",    16, 8, false},
+    {"Tensor", "l001_tensor",   8, 8, false},
+    {"Json",   "l001_json",     8, 8, true},
+    {"IoMock", "l001_io_mock",  8, 8, false},
 }};
 
 inline const BuiltinHandleSpec* find_builtin_handle(std::string_view name) {

@@ -7,8 +7,9 @@ Dual-licensed under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your 
 
 L001 is designed for explicit, deterministic code that both humans and AI coding agents can write, audit, and verify cleanly:
 
-- **Explicit ownership without lifetimes:** Move-only owned resources (`Text`, `Array<T>`, `Map<K, V>`, `Json`, `File`, `Tensor`) with `&T` / `&mut T` scoped borrows, explicit `move`, no garbage collector, no hidden copies, and no lifetime annotations.
-- **Explicit effects & errors:** Side effects are declared in function signatures (`!{ io, ffi }`), arithmetic traps on overflow, and fallible operations return explicit `Result<T, E>` / `Option<T>` with `?` propagation.
+- **Explicit ownership without lifetimes:** Move-only owned resources (`Text`, `Array<T>`, `Map<K, V>`, `Json`, `File`, `IoMock`, `Tensor`) with `&T` / `&mut T` scoped borrows, explicit `move`, no garbage collector, no hidden copies, and no lifetime annotations.
+- **Explicit effects, testing & swappable I/O:** Side effects are declared in function signatures (`!{ io, ffi }`), arithmetic traps on overflow, fallible operations return explicit `Result<T, E>` / `Option<T>` with `?` propagation, native `test "name" { ... }` blocks run incrementally via `l001c test`, and `IoMock` (`std.io.*`) swaps `!{ io }` to a scoped hermetic sandbox with zero overhead when unused.
+- **C17 interoperability & library emission:** Call C via `extern "C"` (`!{ ffi }`) or export reentrant C ABI shared/static libraries with generated C17/C++ headers via `export "C" fn` and `l001c build --c-lib shared|static`.
 - **Built-in differentiable `Tensor` & autodiff:** In-repo C17 CPU `Tensor` handle (`F64`/`F32`) with reverse-mode automatic differentiation, AdamW/SGD optimizers, gradient norm/clipping, selectable `--tensor-backend <cpu|simd|blas>`, and standalone zero-Python inference binaries.
 - **Agent- & tool-friendly compiler:** Canonical formatter (`fmt`), structured JSON diagnostics (`--diagnostics json`), machine-readable capability snapshot (`capabilities --json`), static allocation/mutation inspection (`inspect cost`), checked edits (`edit`), and incremental per-module interface caching.
 
@@ -47,7 +48,7 @@ mkdir -p build
 bash tests/build_compiler.sh build/l001c
 ```
 
-The full aggregate runs 102 registered test suites (defaulting to GCC; `L001_TEST_CC=clang bash tests/all.sh` selects Clang/LLD). Isolated benchmark tests fail closed when their sandbox is unavailable and never fall back to host execution. See [setup and reproduction](docs/local-handoff.md).
+The full aggregate runs 105 registered test suites (defaulting to GCC; `L001_TEST_CC=clang bash tests/all.sh` selects Clang/LLD). Isolated benchmark tests fail closed when their sandbox is unavailable and never fall back to host execution. See [setup and reproduction](docs/local-handoff.md).
 
 ## Run a Program
 
@@ -70,11 +71,11 @@ build/m0_exit
 
 ## Scope, Evidence, and Limits
 
-L001 is an active, intentionally scoped experimental compiler — not a drop-in C++/Rust replacement, formal verifier, or GPU runtime yet (`test`, `verify`, `eval`, contracts, general compile-time evaluation, and GPU execution — proposed in [ADR 0075](docs/decisions/0075-m07b-gpu-tensor-backend-contract.md) — remain unimplemented).
+L001 is an active, intentionally scoped experimental compiler — not a drop-in C++/Rust replacement, formal verifier, or GPU runtime yet (`verify`, `eval`, contracts, general compile-time evaluation, and GPU execution — proposed in [ADR 0075](docs/decisions/0075-m07b-gpu-tensor-backend-contract.md) — remain unimplemented).
 
 Verification claims are always bound to their recorded revision, target, tools, and flags:
 
-- Manual GitHub Actions workflows (`.github/workflows/external-gates.yml`) exercise clean-checkout Linux GCC, Clang/LLD compiler & full 102-suite parity, ASan/UBSan compiler instrumentation, live OpenBLAS (`--tensor-backend blas`), and Windows Server 2022 MSVC compilation probes.
+- Manual GitHub Actions workflows (`.github/workflows/external-gates.yml`) exercise clean-checkout Linux GCC, Clang/LLD compiler & full 105-suite parity, ASan/UBSan compiler instrumentation, live OpenBLAS (`--tensor-backend blas`), and Windows Server 2022 MSVC compilation probes.
 - The portable [evidence index](docs/evidence/gates-v1.json) starts unrun on a fresh checkout; historical snapshots do not automatically verify modified revisions.
 - See [limitations](docs/limitations.md), [evidence scope](docs/evidence/README.md), [conformance](docs/conformance.md), [differential fuzzing](docs/differential-fuzz.md), and the [technical decision log](docs/decisions/0001-m0.md).
 - [Agent](benchmarks/agent/README.md) and [runtime](benchmarks/runtime/README.md) benchmark harnesses run local mock/isolation checks in CI and never invoke paid providers.
