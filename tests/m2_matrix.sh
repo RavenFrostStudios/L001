@@ -115,7 +115,9 @@ expect_error nonexhaustive_enum 'nonexhaustive enum match'
 "$tmp/array-owned-element"
 count=$((count + 1))
 expect_error unsupported_contract 'unsupported syntax: requires'
-expect_error unsupported_test 'unsupported syntax: test'
+"$tmp/l001c" check "$root/tests/fixtures/m2_matrix/unsupported_test.l001"
+"$tmp/l001c" test "$root/tests/fixtures/m2_matrix/unsupported_test.l001" --cc "${L001_TEST_CC:-gcc}"
+count=$((count + 1))
 
 echo 'M2 local ownership matrix passed (external sanitizer evidence tracked separately)'
 echo "L001_CASES=$count"
